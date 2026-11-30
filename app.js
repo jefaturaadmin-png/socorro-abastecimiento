@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202611271400";
+const VERSION_PROY = "202611301000";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -2783,10 +2783,10 @@ function pintarRep() {
   if (!R.sucs.length) { $("rpRes").innerHTML = ""; $("rpLista").hidden = true; pintarRpCmp(); return; }
   rpCalcular(); pintarRpCmp();
   $("rpRes").innerHTML = R.sucs.map(r => { const l = R.res.filter(p => p.r === r);
-    return `<button type="button" class="card ent-card${R.suc === r.archivo ? " act" : ""}" data-rpsuc="${esc(r.archivo)}"><b>${esc(rpNomSuc(r))}</b>
+    return `<button type="button" class="card ent-card${R.suc === rpKey(r) ? " act" : ""}" data-rpsuc="${esc(rpKey(r))}"><b>${esc(rpNomSuc(r))}</b>
       <small>Entregar <b>${nf(l.length)}</b> productos · ${nf(l.reduce((a, p) => a + p.q, 0))} unidades</small></button>`; }).join("");
   $("rpLista").hidden = false;
-  $("rpSuc").innerHTML = `<option value="">Todas</option>` + R.sucs.map(r => `<option value="${esc(r.archivo)}">${esc(rpNomSuc(r))}</option>`).join(""); $("rpSuc").value = R.suc;
+  $("rpSuc").innerHTML = `<option value="">Todas</option>` + R.sucs.map(r => `<option value="${esc(rpKey(r))}">${esc(rpNomSuc(r))}</option>`).join(""); $("rpSuc").value = R.suc;
   const filas = rpFilas(), uno = R.suc || R.sucs.length === 1, det = R.det, n2 = v => nf(Math.round(v * 100) / 100);
   $("rpTit").textContent = `Lo que se va a entregar · ${nf(filas.length)} productos`;
   $("rpTabla").innerHTML = `<thead><tr>${uno ? "" : "<th>Sucursal</th>"}<th>Código</th><th>Medicamento</th><th>Laboratorio</th><th class="der">Cantidad</th>${det ? `<th class="der">Vendió</th><th class="der">Stock</th>` : ""}</tr></thead><tbody>` +
@@ -2796,7 +2796,7 @@ function pintarRep() {
 }
 function rpFilas() {
   const R = S.rp, q = norm(R.q || "").trim();
-  return (R.res || []).filter(p => (!R.suc || p.r.archivo === R.suc) && (!q || norm(`${p.it.c} ${p.it.n} ${p.it.lab}`).includes(q)))
+  return (R.res || []).filter(p => (!R.suc || rpKey(p.r) === R.suc) && (!q || norm(`${p.it.c} ${p.it.n} ${p.it.lab}`).includes(q)))
     .sort((a, b) => rpNomSuc(a.r).localeCompare(rpNomSuc(b.r)) || a.it.lab.localeCompare(b.it.lab) || a.it.n.localeCompare(b.it.n));
 }
 // GUARDADO: cada reporte de sucursal (y su Excel para comparar) se guarda en proy_config/rp_… y se lee en vivo
@@ -2811,7 +2811,7 @@ const rpDesempacar = d => { const f = t => t ? new Date(t + "T12:00:00") : null;
 function escucharRp() {
   if (S.rpSub) return; S.rpSub = true;
   S.subs.push(onSnapshot(query(collection(db, "proy_config"), where("tipo", "in", ["rp", "rpcmp", "rpel"])), sn => {
-    const todos = sn.docs.filter(d => d.data().tipo === "rp").map(d => ({ ...rpDesempacar(d.data()), id: d.id })).sort((a, b) => rpNomSuc0(a).localeCompare(rpNomSuc0(b)) || (a.desde || 0) - (b.desde || 0));
+    const todos = sn.docs.filter(d => d.data().tipo === "rp").map(d => ({ ...rpDesempacar(d.data()), id: d.id })).sort((a, b) => String(b.subido || "").localeCompare(String(a.subido || "")));   // el último subido primero
     S.rp.sucs = todos.filter(r => !r.archivado); S.rp.arch = todos.filter(r => r.archivado);
     S.rpCmps = new Map(sn.docs.filter(d => d.data().tipo === "rpcmp").map(d => { const c = d.data();
       return [c.sk || c.suc || "", { id: d.id, subido: c.subido || "", archivo: c.archivo, suc: c.suc, items: new Map(JSON.parse(c.items || "[]").map(([cod, n, l, q]) => [cod, { c: cod, n, l, q }])) }]; }));
@@ -2843,7 +2843,7 @@ async function rpCargar(files) {
     try { const r = await rpLeerArchivo(a);
       if (/\.txt$/i.test(a.name)) { const f = await pedirFechasRp(r); if (!f) { msg("rpMsg", `«${a.name}»: no se subió (faltan las fechas).`, true); continue; } Object.assign(r, f); }
       // cada reporte es un trabajo aparte: NO reemplaza al anterior de la misma sucursal (solo si es el mismo archivo otra vez)
-      const mismo = [...S.rp.sucs, ...(S.rp.arch || [])].find(x => x.k && x.archivo === r.archivo && x.suc === r.suc);
+      const mismo = [...S.rp.sucs, ...(S.rp.arch || [])].find(x => x.k && x.archivo === r.archivo && x.suc === r.suc && rpISO(x.desde) === rpISO(r.desde) && rpISO(x.hasta) === rpISO(r.hasta));   // el mismo archivo y el mismo período: se reemplaza
       r.k = mismo?.k || "rp_" + norm(r.suc || r.est || r.archivo).replace(/[^A-Z0-9]+/g, "_") + "_" + Date.now().toString(36); r.id = r.k;
       S.rp.sucs = S.rp.sucs.filter(x => x.id !== r.id); S.rp.sucs.push(r);
       if (!S.prev) await setDoc(doc(db, "proy_config", r.id), rpEmpacar(r));
@@ -2881,7 +2881,7 @@ $("rpSucsTxt").addEventListener("click", async e => {
       for (const k of elKeys) S.rpEleg.delete(k);
       await setDoc(doc(db, "proy_config", "rp_elegido"), { tipo: "rpel", datos: JSON.stringify([...S.rpEleg]) });
       S.rp.sucs = S.rp.sucs.filter(x => !misma(x)); S.rp.arch = (S.rp.arch || []).filter(x => !misma(x)); for (const [k] of exs) S.rpCmps.delete(k);
-      if (reps.some(x => x.archivo === S.rpCmpSuc)) S.rpCmpSuc = ""; if (reps.some(x => x.archivo === S.rp.suc)) S.rp.suc = "";
+      if (reps.some(x => rpKey(x) === S.rpCmpSuc)) S.rpCmpSuc = ""; if (reps.some(x => rpKey(x) === S.rp.suc)) S.rp.suc = "";
       pintarRep(); toast(`Se eliminó todo lo de ${nom}. Ya puede subir su reporte de nuevo.`);
     } catch (x) { avisar(x); }
     return; }
@@ -2889,7 +2889,7 @@ $("rpSucsTxt").addEventListener("click", async e => {
   if (a) { const v = a.dataset.v === "1", r = [...S.rp.sucs, ...(S.rp.arch || [])].find(x => x.id === a.dataset.rparch); if (!r) return;
     if (v && !confirm(`¿Archivar el reporte de ${rpNomSuc(r)} (${r.desde?.toLocaleDateString("es-PE") || "?"} al ${r.hasta?.toLocaleDateString("es-PE") || "?"})? Sale de la lista y de lo que se va a entregar, pero queda guardado con sus decisiones y su Excel.`)) return;
     const todos = [...S.rp.sucs, ...(S.rp.arch || [])]; r.archivado = v; S.rp.sucs = todos.filter(x => !x.archivado); S.rp.arch = todos.filter(x => x.archivado);
-    if (S.rpCmpSuc === r.archivo) S.rpCmpSuc = ""; pintarRep();
+    if (S.rpCmpSuc === rpKey(r)) S.rpCmpSuc = ""; pintarRep();
     if (!S.prev) try { await setDoc(doc(db, "proy_config", r.id), { archivado: v }, { merge: true }); toast(v ? "Reporte archivado" : "Reporte activo otra vez"); } catch (x) { avisar(x); }
     return; }
   const r = S.rp.sucs.find(x => x.id === sp.dataset.rpsep); if (!r) return; const t0 = Date.parse(r.subido), pre = rpElKey(r, ""), base = rpSk(r);
@@ -2923,7 +2923,9 @@ $("rpXls").addEventListener("click", () => {
 S.rpCmps = new Map(); S.rpCmpVer = ""; S.rpCmpSuc = "";
 // cada sucursal se compara con SU Excel (se guarda uno por sucursal: proy_config/rpcmp_…)
 const rpSk = r => r?.k || r?.suc || r?.est || r?.archivo || "";
-const rpCmpR = () => S.rp.sucs.find(x => x.archivo === S.rpCmpSuc) || S.rp.sucs[0];
+// cada reporte se reconoce por su id guardado (no por el nombre del archivo: dos reportes pueden llamarse igual)
+const rpKey = r => r?.id || r?.k || r?.archivo || "";
+const rpCmpR = () => S.rp.sucs.find(x => rpKey(x) === S.rpCmpSuc) || S.rp.sucs[0];
 const rpCmpDe = r => S.rpCmps.get(rpSk(r)) || null;
 // cantidad elegida (reporte o su Excel) para los de «Cantidad distinta»: rp_elegido = { «sucursal|código»: { q, de } }
 S.rpEleg = new Map();
@@ -2951,7 +2953,7 @@ $("rpBlDesh").addEventListener("click", async () => { const a = S.rpBlUlt; if (!
   for (const [k, v] of a) v ? S.rpEleg.set(k, v) : S.rpEleg.delete(k); S.rpBlUlt = null; pintarRep(); toast("Se deshizo el último bloque");
   if (!S.prev) try { await setDoc(doc(db, "proy_config", "rp_elegido"), { tipo: "rpel", datos: JSON.stringify([...S.rpEleg]) }); } catch (x) { avisar(x); } });
 async function rpElegir(c, q, de, info) {
-  const r = S.rp.sucs.find(x => x.archivo === S.rpCmpSuc) || S.rp.sucs[0]; if (!r) return;
+  const r = rpCmpR(); if (!r) return;
   let e = info || rpCmpDe(r)?.items.get(c);
   if (!e) { const pc = prodCat(c), u = (S.ped?.datos || []).find(d => d.cod === c); if (pc || u) e = { n: pc?.n || u?.nom || "", l: pc?.ln || u?.lab || "" }; }
   const k = rpElKey(r, c); if (de) S.rpEleg.set(k, { q, de, ...(e ? { n: e.n, l: e.l } : {}), por: S.perfil?.nombre || S.perfil?.usuario || "", fecha: new Date().toISOString() }); else S.rpEleg.delete(k);
@@ -3059,15 +3061,15 @@ const rpAt = x => x.el ? x.el.q : x.res === "dif" || x.res === "urg" ? null : x.
 const rpDeTxt = de => ({ rep: "del reporte", exc: "de su Excel", man: "escrita a mano", add: "añadido", del: "eliminado", pen: "pendiente" })[de] || "";
 function pintarRpCmp() {
   const R = S.rp, box = $("rpCmpBox"); box.hidden = !R.sucs.length; if (!R.sucs.length) return;
-  if (!S.rpCmpSuc || !R.sucs.some(x => x.archivo === S.rpCmpSuc)) S.rpCmpSuc = R.sucs[0].archivo;
-  $("rpCmpSuc").innerHTML = R.sucs.map(r => `<option value="${esc(r.archivo)}">${esc(rpNomSuc(r))}</option>`).join(""); $("rpCmpSuc").value = S.rpCmpSuc;
+  if (!S.rpCmpSuc || !R.sucs.some(x => rpKey(x) === S.rpCmpSuc)) S.rpCmpSuc = rpKey(R.sucs[0]);
+  $("rpCmpSuc").innerHTML = R.sucs.map(r => `<option value="${esc(rpKey(r))}">${esc(rpNomSuc(r))}</option>`).join(""); $("rpCmpSuc").value = S.rpCmpSuc;
   const E = rpCmpDe(rpCmpR());
   if (!E) $("rpBloque").hidden = true;
   if (!E) { $("rpCmpTxt").innerHTML = `Todavía no subió su Excel de <b>${esc(rpNomSuc(rpCmpR()))}</b>. Súbalo para compararlo (cada sucursal se compara con su propio Excel y queda guardado).`; $("rpCmpRes").innerHTML = ""; $("rpCmpTabla").innerHTML = ""; return; }
   // stock de droguería (solo para ver; del último kardex del sistema)
   if (!S.drogStk) cargarDrogStk().then(() => { if (S.vista === "vRep") pintarRpCmp(); });
   const sdV = c => S.drogStk ? +(S.drogStk[c]?.[0] || 0) : null, sdTxt = c => { const v = sdV(c); return v == null ? "…" : v > 0 ? `<b>${nf(Math.round(v * 100) / 100)}</b>` : '<span class="rojo-t">0</span>'; };
-  escucharRpNotas(); const sucCmp = (R.sucs.find(x => x.archivo === S.rpCmpSuc) || {}).suc || "";
+  escucharRpNotas(); const sucCmp = (rpCmpR() || {}).suc || "";
   const todos = rpComparar();
   // filtros de línea y familia (opciones: las de los productos de esta comparación)
   const opc = (k, sel, act) => { const v = [...new Set(todos.map(x => rpClasDe(x.n)[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -3075,7 +3077,7 @@ function pintarRpCmp() {
   opc("t", "rpLin", S.rpLin); opc("f", "rpFam", S.rpFam);
   const l = todos.filter(rpPasaClas), cuenta = k => l.filter(x => x.res === k).length, n2 = v => v == null ? "–" : nf(Math.round(v * 100) / 100);
   const dias = rpCmpR()?.dias || 0, leDura = x => { const d = rpDiasDura(x, dias); return d == null ? (x.stock > 0 ? '<span class="muted">sin venta</span>' : '<span class="muted">·</span>') : `<span class="${d < 7 ? "rojo-t" : ""}">${nf(d)} d</span>`; };
-  $("rpCmpTxt").innerHTML = `Su Excel <b>${esc(E.archivo)}</b> (${nf(E.items.size)} productos) contra lo que sale del reporte de <b>${esc(rpNomSuc(R.sucs.find(x => x.archivo === S.rpCmpSuc)))}</b>.`;
+  $("rpCmpTxt").innerHTML = `Su Excel <b>${esc(E.archivo)}</b> (${nf(E.items.size)} productos) contra lo que sale del reporte de <b>${esc(rpNomSuc(rpCmpR()))}</b>.`;
   $("rpCmpRes").innerHTML = ["ok", "dif", "rep", "exc", "urg", "man", "pen", "del"].map(k => `<button type="button" class="card ent-card${S.rpCmpVer === k ? " act" : ""}" data-rpcmpver="${k}"><b>${nf(cuenta(k))}</b><small><span class="chip ${RP_RES[k][1]}">${RP_RES[k][0]}</span></small></button>`).join("");
   $("rpCmpVer").value = S.rpCmpVer;
   $("rpBloque").hidden = false; $("rpBlDesh").hidden = !S.rpBlUlt;
@@ -3092,8 +3094,10 @@ function pintarRpCmp() {
 $("rpCmp").addEventListener("change", async e => { const a = e.target.files[0]; e.target.value = ""; if (!a) return;
   try { const x = await rpLeerMiExcel(a);
     // ¿de qué sucursal es? la del nombre del archivo si tiene su reporte; si no, la que está elegida en «Sucursal»
-    const r = S.rp.sucs.find(y => x.suc && y.suc === x.suc) || rpCmpR(); if (!r) return toast("Suba primero el reporte de la sucursal.");
-    S.rpCmpSuc = r.archivo; S.rpCmpVer = ""; const sk = rpSk(r), id = "rpcmp_" + norm(sk).replace(/[^A-Z0-9]+/g, "_");
+    // se compara con el reporte ELEGIDO en «Sucursal» (cada reporte es un trabajo aparte, aunque sea de la misma sucursal)
+    const r = rpCmpR(); if (!r) return toast("Suba primero el reporte de la sucursal.");
+    if (x.suc && r.suc && x.suc !== r.suc && !confirm(`El Excel «${a.name}» parece de ${corto(x.suc)}, pero está elegido el reporte de ${rpNomSuc(r)}. ¿Compararlo con ${rpNomSuc(r)}?`)) return;
+    S.rpCmpSuc = rpKey(r); S.rpCmpVer = ""; const sk = rpSk(r), id = "rpcmp_" + norm(sk).replace(/[^A-Z0-9]+/g, "_");
     S.rpCmps.set(sk, { ...x, id }); pintarRep();
     if (!S.prev) await setDoc(doc(db, "proy_config", id), { tipo: "rpcmp", sk, archivo: x.archivo, suc: r.suc || "", items: JSON.stringify([...x.items.values()].map(y => [y.c, y.n, y.l, y.q])), subido: new Date().toISOString() });
     toast(`Su Excel quedó guardado para comparar con ${rpNomSuc(r)}`);
@@ -3123,8 +3127,8 @@ $("rpCmpRes").addEventListener("click", e => { const b = e.target.closest("[data
 $("rpCmpXls").addEventListener("click", () => {
   const l = rpComparar().filter(x => (!S.rpCmpVer || x.res === S.rpCmpVer) && rpPasaClas(x)); if (!l.length) return toast("No hay nada para descargar con estos filtros.");
   const r2 = v => v == null ? "" : Math.round(v * 100) / 100;
-  excelDe(l.map(x => ({ "Código": x.c, Medicamento: x.n, Laboratorio: x.l, "Reporte (vendió − stock)": x.qr, "Su Excel": x.qe ?? "", Atender: rpAt(x) ?? "", Diferencia: (x.qe || 0) - x.qr, "Vendió": r2(x.venta), Stock: r2(x.stock), "Stock en el reporte": x.stkHoy ? r2(x.stockRep) : r2(x.stock), "Le dura (días)": rpDiasDura(x, rpCmpR()?.dias || 0) ?? (x.stock > 0 ? "sin venta" : ""), "Stock droguería": S.drogStk ? r2(+(S.drogStk[x.c]?.[0] || 0)) : "", "Notas y comentarios": rpNotas((S.rp.sucs.find(y => y.archivo === S.rpCmpSuc) || {}).suc || "", x.c).map(n => n.t.replace(/^\S+ /, "") + (n.q ? " (" + n.q + ")" : "")).join(" · "), Resultado: RP_RES[x.res][0] + (x.por ? ": " + x.por : "") })),
-    "Comparación", "comparacion_" + rpNomSuc(S.rp.sucs.find(x => x.archivo === S.rpCmpSuc) || {}).toLowerCase().replace(/\W+/g, "_"));
+  excelDe(l.map(x => ({ "Código": x.c, Medicamento: x.n, Laboratorio: x.l, "Reporte (vendió − stock)": x.qr, "Su Excel": x.qe ?? "", Atender: rpAt(x) ?? "", Diferencia: (x.qe || 0) - x.qr, "Vendió": r2(x.venta), Stock: r2(x.stock), "Stock en el reporte": x.stkHoy ? r2(x.stockRep) : r2(x.stock), "Le dura (días)": rpDiasDura(x, rpCmpR()?.dias || 0) ?? (x.stock > 0 ? "sin venta" : ""), "Stock droguería": S.drogStk ? r2(+(S.drogStk[x.c]?.[0] || 0)) : "", "Notas y comentarios": rpNotas((rpCmpR() || {}).suc || "", x.c).map(n => n.t.replace(/^\S+ /, "") + (n.q ? " (" + n.q + ")" : "")).join(" · "), Resultado: RP_RES[x.res][0] + (x.por ? ": " + x.por : "") })),
+    "Comparación", "comparacion_" + rpNomSuc(rpCmpR() || {}).toLowerCase().replace(/\W+/g, "_"));
 });
 
 /* ===================== vista previa: el administrador ve la página como la ve un usuario ===================== */
