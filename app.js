@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202611301000";
+const VERSION_PROY = "202611301100";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -2935,20 +2935,22 @@ const rpAntDe = r => { if (r.k || !r.subido) return 0; const t0 = Date.parse(r.s
   for (const [k, el] of S.rpEleg || []) if (k.startsWith(pre) && el.fecha && Date.parse(el.fecha) < t0) n++;
   const e = S.rpCmps.get(rpSk(r)); if (e?.subido && Date.parse(e.subido) < t0) n = n || 1; return n; };
 // ELIMINAR EN BLOQUE (lo que se está viendo): los que les dura más de N días, o los que droguería tiene en 0
-async function rpEliminarBloque(cond, txt) {
+async function rpEliminarBloque(cond, txt, de = "del") {   // de: "del" (eliminar) o "pen" (pasar a pendientes)
   const r = rpCmpR(); if (!r) return;
-  const dias = r.dias || 0, l = rpComparar().filter(x => (!S.rpCmpVer || x.res === S.rpCmpVer) && rpPasaClas(x) && x.res !== "del" && cond(x, dias));
+  const dias = r.dias || 0, l = rpComparar().filter(x => (!S.rpCmpVer || x.res === S.rpCmpVer) && rpPasaClas(x) && x.res !== "del" && x.res !== de && cond(x, dias));
   if (!l.length) return toast("No hay productos que cumplan eso en lo que está viendo.");
-  if (!confirm(`¿Eliminar ${l.length} producto${l.length === 1 ? "" : "s"} (${txt})? Pasan a «Eliminados» y no se entregan. Se puede deshacer.`)) return;
+  const pl = l.length === 1 ? "" : "s";
+  if (!confirm(de === "pen" ? `¿Pasar ${l.length} producto${pl} a «Pendientes» (${txt})? No se entregan por ahora y quedan para decidir después. Se puede deshacer.`
+    : `¿Eliminar ${l.length} producto${pl} (${txt})? Pasan a «Eliminados» y no se entregan. Se puede deshacer.`)) return;
   const por = S.perfil?.nombre || S.perfil?.usuario || "", fecha = new Date().toISOString(), antes = [];
-  for (const x of l) { const k = rpElKey(r, x.c); antes.push([k, S.rpEleg.get(k) || null]); S.rpEleg.set(k, { q: 0, de: "del", n: x.n, l: x.l, por, fecha, bloque: txt }); }
-  S.rpBlUlt = antes; pintarRep(); toast(`${l.length} productos eliminados (${txt})`);
+  for (const x of l) { const k = rpElKey(r, x.c); antes.push([k, S.rpEleg.get(k) || null]); S.rpEleg.set(k, { q: 0, de, n: x.n, l: x.l, por, fecha, bloque: txt }); }
+  S.rpBlUlt = antes; pintarRep(); toast(`${l.length} productos ${de === "pen" ? "pasados a pendientes" : "eliminados"} (${txt})`);
   if (!S.prev) try { await setDoc(doc(db, "proy_config", "rp_elegido"), { tipo: "rpel", datos: JSON.stringify([...S.rpEleg]) }); } catch (x) { avisar(x); }
 }
 $("rpBlDura").addEventListener("click", () => { const n = Math.max(1, Math.round(+$("rpBlDias").value || 0));
   rpEliminarBloque((x, d) => { const ld = rpDiasDura(x, d); return ld != null ? ld > n : (x.stock || 0) > 0 && !(x.venta > 0); }, `le dura más de ${n} días`); });
 $("rpBlDrog").addEventListener("click", () => { if (!S.drogStk) return toast("Todavía se está leyendo el stock de droguería; intente en unos segundos.");
-  rpEliminarBloque(x => !((S.drogStk[x.c]?.[0] || 0) > 0), "droguería en 0"); });
+  rpEliminarBloque(x => !((S.drogStk[x.c]?.[0] || 0) > 0), "droguería en 0", "pen"); });
 $("rpBlDesh").addEventListener("click", async () => { const a = S.rpBlUlt; if (!a) return;
   for (const [k, v] of a) v ? S.rpEleg.set(k, v) : S.rpEleg.delete(k); S.rpBlUlt = null; pintarRep(); toast("Se deshizo el último bloque");
   if (!S.prev) try { await setDoc(doc(db, "proy_config", "rp_elegido"), { tipo: "rpel", datos: JSON.stringify([...S.rpEleg]) }); } catch (x) { avisar(x); } });
@@ -3074,7 +3076,7 @@ function pintarRpCmp() {
   // filtros de línea y familia (opciones: las de los productos de esta comparación)
   const opc = (k, sel, act) => { const v = [...new Set(todos.map(x => rpClasDe(x.n)[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     $(sel).innerHTML = `<option value="">Todas</option>` + v.map(o => `<option ${o === act ? "selected" : ""}>${esc(o)}</option>`).join(""); };
-  opc("t", "rpLin", S.rpLin); opc("f", "rpFam", S.rpFam);
+  opc("t", "rpLin", S.rpLin); opc("f", "rpFam", S.rpFam); opc("f", "rpFamB", S.rpFam);
   const l = todos.filter(rpPasaClas), cuenta = k => l.filter(x => x.res === k).length, n2 = v => v == null ? "–" : nf(Math.round(v * 100) / 100);
   const dias = rpCmpR()?.dias || 0, leDura = x => { const d = rpDiasDura(x, dias); return d == null ? (x.stock > 0 ? '<span class="muted">sin venta</span>' : '<span class="muted">·</span>') : `<span class="${d < 7 ? "rojo-t" : ""}">${nf(d)} d</span>`; };
   $("rpCmpTxt").innerHTML = `Su Excel <b>${esc(E.archivo)}</b> (${nf(E.items.size)} productos) contra lo que sale del reporte de <b>${esc(rpNomSuc(rpCmpR()))}</b>.`;
@@ -3117,6 +3119,7 @@ $("rpAddBtn").addEventListener("click", async () => {
   toast(`Añadido: ${p.n} · ${nf(q)}`); });
 $("rpConNotas").addEventListener("change", e => { S.rpConNotas = e.target.checked; pintarRpCmp(); });
 $("rpFam").addEventListener("change", e => { S.rpFam = e.target.value; pintarRpCmp(); });
+$("rpFamB").addEventListener("change", e => { S.rpFam = e.target.value; pintarRpCmp(); });   // la misma familia, junto a las acciones en bloque
 $("rpCmpSuc").addEventListener("change", e => { S.rpCmpSuc = e.target.value; S.rp.suc = e.target.value; S.rpCmpVer = ""; pintarRep(); });
 // cantidad escrita a mano (si no está de acuerdo con ninguna de las dos): se guarda al pulsar Enter o al salir del cuadro
 $("rpCmpTabla").addEventListener("change", e => { const i = e.target.closest("[data-rpman]"); if (!i || i.value === "") return;

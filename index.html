@@ -16,7 +16,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 <meta name="application-name" content="Abastecimiento">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:ital,wght@0,400;0,600;0,700;0,800;0,900;1,800;1,900&display=swap">
-<link rel="stylesheet" href="styles.css?v=202611241600">
+<link rel="stylesheet" href="styles.css?v=202611301100">
 </head>
 <body>
   <!-- instalar la página como app en el celular -->
@@ -430,7 +430,8 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
         <div class="rp-bloque" id="rpBloque" hidden>
           <b>Eliminar en bloque</b> <small class="muted">(de lo que está viendo: la parte y los filtros elegidos)</small>
           <span>los que les dura más de <input type="number" id="rpBlDias" min="1" step="1" value="15"> días</span><button class="btn sm" type="button" id="rpBlDura">✕ Eliminar</button>
-          <span class="rp-sep">·</span><button class="btn sm" type="button" id="rpBlDrog">✕ Eliminar los que droguería tiene en 0</button>
+          <span class="rp-sep">·</span><button class="btn sm" type="button" id="rpBlDrog" title="No se eliminan: pasan a «Pendientes» para decidir después">/ Pasar a pendientes los que droguería tiene en 0</button>
+          <span class="rp-sep">·</span><label class="filtro rp-famb">Familia <select id="rpFamB"><option value="">Todas</option></select></label>
           <button class="btn sm" type="button" id="rpBlDesh" hidden>↺ Deshacer el último bloque</button>
         </div>
         <div class="tabla-wrap"><table class="tabla" id="rpCmpTabla"></table></div>
@@ -803,6 +804,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202611301000"></script>
+<script type="module" src="app.js?v=202611301100"></script>
 </body>
 </html>
