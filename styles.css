@@ -886,3 +886,4 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .pd-rep { display: block; margin-top: 3px; font-size: 11px; color: #8a5a00; font-weight: 600 } .pd-rep.viejo { color: #999; font-weight: 500 }
 .pd-qat { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; white-space: nowrap } .pd-qat input { width: 64px; min-height: 0; height: 28px; padding: 2px 6px }
 .rp-famb { display: inline-flex; align-items: center; gap: 6px; font-size: 13px } .rp-famb select { min-height: 0; height: 30px; padding: 2px 8px; max-width: 260px }
+.rp-man-ok { width: 58px; height: 26px; min-height: 0; padding: 1px 6px; font-size: 12px; vertical-align: middle }
