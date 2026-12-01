@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612011500";
+const VERSION_PROY = "202612011600";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -2828,12 +2828,18 @@ const rpDesempacar = d => { const f = t => t ? new Date(t + "T12:00:00") : null;
     items: JSON.parse(d.items || "[]").map(([c, n, lab, sig, se, sf, ce, cf, pvf, par, fr]) => ({ c, n, lab, sig, se, sf, ce, cf, pvf, par, ...(fr ? { fr } : {}) })), sinCod: JSON.parse(d.sinCod || "[]").map(n => ({ n })) }; };
 function escucharRp() {
   if (S.rpSub) return; S.rpSub = true;
-  S.subs.push(onSnapshot(query(collection(db, "proy_config"), where("tipo", "in", ["rp", "rpcmp", "rpel"])), sn => {
+  S.subs.push(onSnapshot(query(collection(db, "proy_config"), where("tipo", "in", ["rp", "rpcmp", "rpel", "rpel2"])), sn => {
     const todos = sn.docs.filter(d => d.data().tipo === "rp").map(d => ({ ...rpDesempacar(d.data()), id: d.id })).sort((a, b) => String(b.subido || "").localeCompare(String(a.subido || "")));   // el último subido primero
     S.rp.sucs = todos.filter(r => !r.archivado); S.rp.arch = todos.filter(r => r.archivado);
     S.rpCmps = new Map(sn.docs.filter(d => d.data().tipo === "rpcmp").map(d => { const c = d.data();
       return [c.sk || c.suc || "", { id: d.id, subido: c.subido || "", archivo: c.archivo, suc: c.suc, items: new Map(JSON.parse(c.items || "[]").map(([cod, n, l, q]) => [cod, { c: cod, n, l, q }])) }]; }));
-    const el = sn.docs.find(d => d.data().tipo === "rpel")?.data(); try { S.rpEleg = new Map(el ? JSON.parse(el.datos || "[]") : []); } catch { S.rpEleg = new Map(); }
+    // decisiones: el documento antiguo (todas juntas) y, encima, uno por reporte (rpel_…): el de cada reporte manda
+    const el = sn.docs.find(d => d.data().tipo === "rpel")?.data(); let m; try { m = new Map(el ? JSON.parse(el.datos || "[]") : []); } catch { m = new Map(); }
+    S.rpElegG = new Map();
+    for (const d of sn.docs) { const x = d.data(); if (x.tipo !== "rpel2") continue; const g = x.g || "";
+      for (const k of [...m.keys()]) if (rpGrupoEl(k) === g) m.delete(k);
+      let l = []; try { l = JSON.parse(x.datos || "[]"); } catch {} for (const [k, v] of l) m.set(k, v); S.rpElegG.set(g, x.datos || "[]"); }
+    S.rpEleg = m;
     if (S.vista === "vRep") pintarRep();
   }, e => { S.rpSub = false; msg("rpMsg", "No se pudieron leer los reportes guardados: " + textoError(e), true); }));
   S.subs.push(() => { S.rpSub = false; });
@@ -2869,7 +2875,7 @@ async function rpCargar(files) {
       const pa = "ANT:" + (r.suc || r.est || r.archivo) + "|", ant = [...S.rpEleg].filter(([k]) => k.startsWith(pa)), exA = S.rpCmps.get("ANT:" + (r.suc || r.est || r.archivo));
       if ((ant.length || exA) && confirm(`¿Este es el reporte ANTERIOR de ${rpNomSuc0(r)}? Se le devuelven ${ant.length} decisiones${exA ? " y su Excel (" + exA.archivo + ")" : ""} que se habían separado.`)) {
         for (const [k, v] of ant) { S.rpEleg.delete(k); S.rpEleg.set(r.k + "|" + k.slice(pa.length), v); }
-        if (!S.prev) { await setDoc(doc(db, "proy_config", "rp_elegido"), { tipo: "rpel", datos: JSON.stringify([...S.rpEleg]) });
+        if (!S.prev) { await rpGuardarEleg();
           if (exA?.id) await setDoc(doc(db, "proy_config", exA.id), { sk: r.k }, { merge: true }); } }
     } catch (e) { msg("rpMsg", `«${a.name}»: ${e.message || e}`, true); return; }
   }
@@ -2897,7 +2903,7 @@ $("rpSucsTxt").addEventListener("click", async e => {
       for (const x of reps) await deleteDoc(doc(db, "proy_config", x.id || rpId(x)));
       for (const [, x] of exs) if (x.id) await deleteDoc(doc(db, "proy_config", x.id));
       for (const k of elKeys) S.rpEleg.delete(k);
-      await setDoc(doc(db, "proy_config", "rp_elegido"), { tipo: "rpel", datos: JSON.stringify([...S.rpEleg]) });
+      await rpGuardarEleg();
       S.rp.sucs = S.rp.sucs.filter(x => !misma(x)); S.rp.arch = (S.rp.arch || []).filter(x => !misma(x)); for (const [k] of exs) S.rpCmps.delete(k);
       if (reps.some(x => rpKey(x) === S.rpCmpSuc)) S.rpCmpSuc = ""; if (reps.some(x => rpKey(x) === S.rp.suc)) S.rp.suc = "";
       pintarRep(); toast(`Se eliminó todo lo de ${nom}. Ya puede subir su reporte de nuevo.`);
@@ -2916,7 +2922,7 @@ $("rpSucsTxt").addEventListener("click", async e => {
   for (const [k, v] of l) { S.rpEleg.delete(k); S.rpEleg.set("ANT:" + k, v); }
   if (exOld) { S.rpCmps.delete(base); S.rpCmps.set("ANT:" + base, e2); }
   pintarRep();
-  if (!S.prev) try { await setDoc(doc(db, "proy_config", "rp_elegido"), { tipo: "rpel", datos: JSON.stringify([...S.rpEleg]) }); if (exOld && e2.id) await setDoc(doc(db, "proy_config", e2.id), { sk: "ANT:" + base }, { merge: true }); toast("Separado: este reporte quedó limpio"); } catch (x) { avisar(x); }
+  if (!S.prev) try { await rpGuardarEleg(); if (exOld && e2.id) await setDoc(doc(db, "proy_config", e2.id), { sk: "ANT:" + base }, { merge: true }); toast("Separado: este reporte quedó limpio"); } catch (x) { avisar(x); }
 });
 $("rpSucs").addEventListener("change", e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) rpCargar(f); });
 $("rpLimpiar").addEventListener("click", async () => {
@@ -2950,6 +2956,16 @@ const rpCmpR = () => S.rp.sucs.find(x => rpKey(x) === S.rpCmpSuc) || S.rp.sucs[0
 const rpCmpDe = r => S.rpCmps.get(rpSk(r)) || null;
 // cantidad elegida (reporte o su Excel) para los de «Cantidad distinta»: rp_elegido = { «sucursal|código»: { q, de } }
 S.rpEleg = new Map();
+// GUARDAR las decisiones: un documento por reporte (proy_config/rpel_…); antes iban todas en uno solo y pasaban el límite de 1 MB
+const rpGrupoEl = k => k.slice(0, k.lastIndexOf("|"));
+async function rpGuardarEleg() {
+  const G = new Map(); for (const [k, v] of S.rpEleg) { const g = rpGrupoEl(k); (G.get(g) || G.set(g, []).get(g)).push([k, v]); }
+  S.rpElegG ??= new Map();
+  for (const g of new Set([...G.keys(), ...S.rpElegG.keys()])) { const datos = JSON.stringify(G.get(g) || []);
+    if (S.rpElegG.get(g) === datos) continue;   // ese reporte no cambió
+    await setDoc(doc(db, "proy_config", "rpel_" + norm(g).replace(/[^A-Z0-9]+/g, "_").slice(0, 120)), { tipo: "rpel2", g, datos, actualizado: new Date().toISOString() });
+    S.rpElegG.set(g, datos); }
+}
 const rpElKey = (r, c) => (r.k || r.suc || r.est || r.archivo) + "|" + c;
 // reportes de antes (guardados por sucursal): decisiones y Excel de ANTES de subir el reporte actual = eran del reporte anterior
 const rpAntDe = r => { if (r.k || !r.subido) return 0; const t0 = Date.parse(r.subido), pre = rpElKey(r, ""); let n = 0;
@@ -2966,7 +2982,7 @@ async function rpEliminarBloque(cond, txt, de = "del") {   // de: "del" (elimina
   const por = S.perfil?.nombre || S.perfil?.usuario || "", fecha = new Date().toISOString(), antes = [];
   for (const x of l) { const k = rpElKey(r, x.c); antes.push([k, S.rpEleg.get(k) || null]); S.rpEleg.set(k, { q: 0, de, n: x.n, l: x.l, por, fecha, bloque: txt }); }
   S.rpBlUlt = antes; pintarRep(); toast(`${l.length} productos ${de === "pen" ? "pasados a pendientes" : "eliminados"} (${txt})`);
-  if (!S.prev) try { await setDoc(doc(db, "proy_config", "rp_elegido"), { tipo: "rpel", datos: JSON.stringify([...S.rpEleg]) }); } catch (x) { avisar(x); }
+  if (!S.prev) try { await rpGuardarEleg(); } catch (x) { avisar(x); }
 }
 $("rpBlDura").addEventListener("click", () => { const n = Math.max(1, Math.round(+$("rpBlDias").value || 0));
   rpEliminarBloque((x, d) => { const ld = rpDiasDura(x, d); return ld != null ? ld > n : (x.stock || 0) > 0 && !(x.venta > 0); }, `le dura más de ${n} días`); });
@@ -2974,14 +2990,14 @@ $("rpBlDrog").addEventListener("click", () => { if (!S.drogStk) return toast("To
   rpEliminarBloque(x => !((S.drogStk[x.c]?.[0] || 0) > 0), "droguería en 0", "pen"); });
 $("rpBlDesh").addEventListener("click", async () => { const a = S.rpBlUlt; if (!a) return;
   for (const [k, v] of a) v ? S.rpEleg.set(k, v) : S.rpEleg.delete(k); S.rpBlUlt = null; pintarRep(); toast("Se deshizo el último bloque");
-  if (!S.prev) try { await setDoc(doc(db, "proy_config", "rp_elegido"), { tipo: "rpel", datos: JSON.stringify([...S.rpEleg]) }); } catch (x) { avisar(x); } });
+  if (!S.prev) try { await rpGuardarEleg(); } catch (x) { avisar(x); } });
 async function rpElegir(c, q, de, info) {
   const r = rpCmpR(); if (!r) return;
   let e = info || rpCmpDe(r)?.items.get(c);
   if (!e) { const pc = prodCat(c), u = (S.ped?.datos || []).find(d => d.cod === c); if (pc || u) e = { n: pc?.n || u?.nom || "", l: pc?.ln || u?.lab || "" }; }
   const k = rpElKey(r, c); if (de) S.rpEleg.set(k, { q, de, ...(e ? { n: e.n, l: e.l } : {}), por: S.perfil?.nombre || S.perfil?.usuario || "", fecha: new Date().toISOString() }); else S.rpEleg.delete(k);
   pintarRep();
-  if (!S.prev) try { await setDoc(doc(db, "proy_config", "rp_elegido"), { tipo: "rpel", datos: JSON.stringify([...S.rpEleg]) }); } catch (x) { avisar(x); }
+  if (!S.prev) try { await rpGuardarEleg(); } catch (x) { avisar(x); }
 }
 const RP_RES = { urg: ["Urgencias que no están en la lista (con stock en droguería)", "amb", "Urgencia"], man: ["Añadidos a mano", "azul", "Añadido"], ok: ["Igual", "verde", "Igual"], dif: ["Cantidad distinta", "amb", "Cantidad distinta"], rep: ["Solo en el reporte (no está en su Excel)", "rojo", "Falta en su Excel"], exc: ["Solo en su Excel (no sale del reporte)", "rojo", "Solo en su Excel"], del: ["Eliminados (no se entregan)", "gris", "Eliminado"], pen: ["Pendientes (por decidir; no se entregan aún)", "azul", "Pendiente"] };
 async function rpLeerMiExcel(a) {
