@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612021000";
+const VERSION_PROY = "202612021100";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -2983,7 +2983,7 @@ const rpAntDe = r => { if (r.k || !r.subido) return 0; const t0 = Date.parse(r.s
 // ELIMINAR EN BLOQUE (lo que se está viendo): los que les dura más de N días, o los que droguería tiene en 0
 async function rpEliminarBloque(cond, txt, de = "del") {   // de: "del" (eliminar) o "pen" (pasar a pendientes)
   const r = rpCmpR(); if (!r) return;
-  const dias = r.dias || 0, l = rpComparar().filter(x => (!S.rpCmpVer || x.res === S.rpCmpVer) && rpPasaClas(x) && x.res !== "del" && x.res !== de && cond(x, dias));
+  const dias = r.dias || 0, l = rpComparar().filter(x => rpEnVer(x) && rpPasaClas(x) && x.res !== "del" && x.res !== de && cond(x, dias));
   if (!l.length) return toast("No hay productos que cumplan eso en lo que está viendo.");
   const pl = l.length === 1 ? "" : "s";
   if (!confirm(de === "pen" ? `¿Pasar ${l.length} producto${pl} a «Pendientes» (${txt})? No se entregan por ahora y quedan para decidir después. Se puede deshacer.`
@@ -3105,6 +3105,8 @@ function rpClasDe(n) { const C = S.rpClas; if (!C?.p) return { t: "", f: "" }; c
 const rpPasaClas = x => { if (S.rpConNotas && !rpNotas(rpCmpR()?.suc || "", x.c).length) return false;   // «solo con notas y comentarios»
   if (!S.rpLin && !S.rpFam) return true; const k = rpClasDe(x.n); return (!S.rpLin || k.t === S.rpLin) && (!S.rpFam || k.f === S.rpFam); };
 // lo que se va a entregar de cada fila: la elegida; si son iguales o solo sale del reporte, la del reporte; solo en su Excel: 0
+// lo que entra en cada parte: en «Igual» también van los añadidos a mano (los que sí se entregan)
+const rpEnVer = (x, ver = S.rpCmpVer) => !ver || x.res === ver || (ver === "ok" && x.res === "man");
 const rpAt = x => x.el ? x.el.q : x.res === "dif" || x.res === "urg" ? null : x.res === "exc" ? 0 : x.qr;
 const rpDeTxt = de => ({ rep: "del reporte", exc: "de su Excel", man: "escrita a mano", add: "añadido", del: "eliminado", pen: "pendiente" })[de] || "";
 function pintarRpCmp() {
@@ -3123,13 +3125,13 @@ function pintarRpCmp() {
   const opc = (k, sel, act) => { const v = [...new Set(todos.map(x => rpClasDe(x.n)[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     $(sel).innerHTML = `<option value="">Todas</option>` + v.map(o => `<option ${o === act ? "selected" : ""}>${esc(o)}</option>`).join(""); };
   opc("t", "rpLin", S.rpLin); opc("f", "rpFam", S.rpFam); opc("f", "rpFamB", S.rpFam);
-  const l = todos.filter(rpPasaClas), cuenta = k => l.filter(x => x.res === k).length, n2 = v => v == null ? "–" : nf(Math.round(v * 100) / 100);
+  const l = todos.filter(rpPasaClas), cuenta = k => l.filter(x => rpEnVer(x, k)).length, n2 = v => v == null ? "–" : nf(Math.round(v * 100) / 100);
   const dias = rpCmpR()?.dias || 0, leDura = x => { const d = rpDiasDura(x, dias); return d == null ? (x.stock > 0 ? '<span class="muted">sin venta</span>' : '<span class="muted">·</span>') : `<span class="${d < 7 ? "rojo-t" : ""}">${nf(d)} d</span>`; };
   $("rpCmpTxt").innerHTML = `Su Excel <b>${esc(E.archivo)}</b> (${nf(E.items.size)} productos) contra lo que sale del reporte de <b>${esc(rpNomSuc(rpCmpR()))}</b>.`;
   $("rpCmpRes").innerHTML = ["ok", "dif", "rep", "exc", "urg", "man", "pen", "del"].map(k => `<button type="button" class="card ent-card${S.rpCmpVer === k ? " act" : ""}" data-rpcmpver="${k}"><b>${nf(cuenta(k))}</b><small><span class="chip ${RP_RES[k][1]}">${RP_RES[k][0]}</span></small></button>`).join("");
   $("rpCmpVer").value = S.rpCmpVer;
   $("rpBloque").hidden = false; $("rpBlDesh").hidden = !S.rpBlUlt;
-  const v = l.filter(x => !S.rpCmpVer || x.res === S.rpCmpVer);
+  const v = l.filter(x => rpEnVer(x));
   $("rpCmpTabla").innerHTML = `<thead><tr><th>Código</th><th>Medicamento</th><th>Laboratorio</th><th class="der">Reporte</th><th class="der">Su Excel</th><th class="der" title="Lo que se va a entregar: si son iguales, esa cantidad; si eligió, la elegida">Atender</th><th class="der">Diferencia</th><th class="der">Vendió</th><th class="der">Stock</th><th class="der" title="Para cuántos días le alcanza el stock que tiene: stock ÷ (lo que vendió ÷ días del reporte)">Le dura</th><th class="der" title="Stock de droguería del último kardex subido">Stock droguería</th><th>Notas y comentarios</th><th>Resultado</th></tr></thead><tbody>` +
     (v.length ? v.map(x => `<tr><td><code>${esc(x.c)}</code></td><td><a href="#" class="rp-fp" data-fichap="${esc(x.c)}" title="Ver la ficha: real vs. pronóstico y reparto por farmacia"><b>${esc(x.n)}</b></a></td><td>${esc(x.l)}${auxDe(x.c, x.l) ? `<br><span class="chip azul">Aux. ${auxDe(x.c, x.l)}</span>` : ""}</td><td class="der"><b>${nf(x.qr)}</b></td><td class="der"><b>${x.qe == null ? "–" : nf(x.qe)}</b></td><td class="der rp-at">${rpAt(x) == null ? '<span class="muted">elegir →</span>' : `<b>${nf(rpAt(x))}</b>`}</td>
       <td class="der ${(x.qe || 0) - x.qr ? "rojo-t" : ""}">${(x.qe || 0) - x.qr > 0 ? "+" : ""}${nf((x.qe || 0) - x.qr)}</td><td class="der">${n2(x.venta)}</td><td class="der">${n2(x.stock)}${x.stkHoy ? `<small class="rp-hoy" title="Stock de hoy (último kardex). En el reporte decía ${n2(x.stockRep)}">hoy${Math.abs((x.stockRep || 0) - x.stock) > 1e-6 ? ` · rep. ${n2(x.stockRep)}` : ""}</small>` : ""}</td><td class="der">${leDura(x)}</td><td class="der">${sdTxt(x.c)}</td><td class="rp-notas">${rpNotas(sucCmp, x.c).map(n => `<div class="rp-nota ${n.k}">${esc(n.t)}${n.q ? ` <small>${esc(n.q)}</small>` : ""}</div>`).join("")}</td>
@@ -3174,7 +3176,7 @@ $("rpCmpTabla").addEventListener("click", e => { const b = e.target.closest("[da
 $("rpCmpVer").addEventListener("change", e => { S.rpCmpVer = e.target.value; pintarRpCmp(); });
 $("rpCmpRes").addEventListener("click", e => { const b = e.target.closest("[data-rpcmpver]"); if (!b) return; S.rpCmpVer = S.rpCmpVer === b.dataset.rpcmpver ? "" : b.dataset.rpcmpver; pintarRpCmp(); });
 $("rpCmpXls").addEventListener("click", () => {
-  const l = rpComparar().filter(x => (!S.rpCmpVer || x.res === S.rpCmpVer) && rpPasaClas(x)); if (!l.length) return toast("No hay nada para descargar con estos filtros.");
+  const l = rpComparar().filter(x => rpEnVer(x) && rpPasaClas(x)); if (!l.length) return toast("No hay nada para descargar con estos filtros.");
   const r2 = v => v == null ? "" : Math.round(v * 100) / 100;
   excelDe(l.map(x => ({ "Código": x.c, Medicamento: x.n, Laboratorio: x.l, Auxiliar: auxTxt(auxDe(x.c, x.l)), "Reporte (vendió − stock)": x.qr, "Su Excel": x.qe ?? "", Atender: rpAt(x) ?? "", Diferencia: (x.qe || 0) - x.qr, "Vendió": r2(x.venta), Stock: r2(x.stock), "Stock en el reporte": x.stkHoy ? r2(x.stockRep) : r2(x.stock), "Le dura (días)": rpDiasDura(x, rpCmpR()?.dias || 0) ?? (x.stock > 0 ? "sin venta" : ""), "Stock droguería": S.drogStk ? r2(+(S.drogStk[x.c]?.[0] || 0)) : "", "Notas y comentarios": rpNotas((rpCmpR() || {}).suc || "", x.c).map(n => n.t.replace(/^\S+ /, "") + (n.q ? " (" + n.q + ")" : "")).join(" · "), Resultado: RP_RES[x.res][0] + (x.por ? ": " + x.por : "") })),
     "Comparación", "comparacion_" + rpNomSuc(rpCmpR() || {}).toLowerCase().replace(/\W+/g, "_"));
