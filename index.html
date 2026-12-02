@@ -16,7 +16,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 <meta name="application-name" content="Abastecimiento">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:ital,wght@0,400;0,600;0,700;0,800;0,900;1,800;1,900&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612011500">
+<link rel="stylesheet" href="styles.css?v=202612021000">
 </head>
 <body>
   <!-- instalar la página como app en el celular -->
@@ -445,6 +445,9 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
       </section>
     </div>
   </section>
+  <!-- ficha de un producto (la de Proyección) en una ventana -->
+  <dialog id="fichaDlg" class="ficha-dlg"><div class="ficha-dlgh"><b id="fichaDlgTit"></b><button type="button" class="btn sm" data-cerrar-dlg>✕ Cerrar</button></div>
+    <iframe id="fichaFrame" title="Ficha del producto"></iframe></dialog>
   <!-- reposición por reportes: período del reporte (el TXT no trae fechas por dentro) -->
   <dialog id="rpFeDlg" class="at-info resp-dlg"><div><button type="button" class="ab-x resp-x" data-cerrar-dlg aria-label="Cerrar">✕</button>
     <div class="resp-c"><h2>📅 ¿De qué fechas es este reporte?</h2><p class="muted" id="rpFeTxt"></p>
@@ -804,6 +807,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612011600"></script>
+<script type="module" src="app.js?v=202612021000"></script>
 </body>
 </html>

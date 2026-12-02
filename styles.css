@@ -887,3 +887,8 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .pd-qat { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; white-space: nowrap } .pd-qat input { width: 64px; min-height: 0; height: 28px; padding: 2px 6px }
 .rp-famb { display: inline-flex; align-items: center; gap: 6px; font-size: 13px } .rp-famb select { min-height: 0; height: 30px; padding: 2px 8px; max-width: 260px }
 .rp-man-ok { width: 58px; height: 26px; min-height: 0; padding: 1px 6px; font-size: 12px; vertical-align: middle }
+.ficha-dlg { width: 96vw; max-width: 1500px; height: 92vh; padding: 0; border: 0; border-radius: 14px; overflow: hidden }
+.ficha-dlg[open] { display: flex; flex-direction: column } .ficha-dlg::backdrop { background: #0006 }
+.ficha-dlgh { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #e3e7ee }
+.ficha-dlg iframe { flex: 1; width: 100%; border: 0 }
+.rp-fp { color: inherit; text-decoration: none } .rp-fp:hover b { text-decoration: underline; color: #1d4ed8 }

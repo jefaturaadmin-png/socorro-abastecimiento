@@ -353,6 +353,7 @@ main.sin-sesion > section { display: none !important }
 .bi-flecha.der { left: 63% } .bi-flecha.izq { right: 63% }
 .bi-flecha small { font-family: var(--f-body, inherit); color: var(--muted) }
 body.solo-mapa .bar .tabs, body.solo-mapa .bar .seg, body.solo-kar .bar .tabs { display: none }
+body.solo-ficha [data-volver] { display: none }
 .km-filtros { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; padding: 14px 16px; margin-bottom: 12px }
 .km-prod { position: relative; flex: 1 1 340px; max-width: 520px } .km-prod input { width: 100% }
 .km-sug { position: absolute; z-index: 30; left: 0; right: 0; top: 100%; background: #fff; border: 1px solid #cdd5e0; border-radius: 8px; box-shadow: 0 8px 20px #0002; max-height: 340px; overflow: auto }
@@ -436,6 +437,7 @@ body.solo-mapa .bar .tabs, body.solo-mapa .bar .seg, body.solo-kar .bar .tabs { 
 
   <!-- FICHA PRONÓSTICO -->
   <datalist id="dlGen"></datalist>
+  <p class="note" id="fpNo" hidden style="padding:24px 16px;font-size:15px"></p>
   <section id="vFichaP" hidden>
     <div class="head"><div>
       <button class="back" data-volver>← Volver</button>
@@ -1380,6 +1382,11 @@ else if (SOLO === 'reb') {
   S.tab = S.vista = 'reb'; document.body.classList.add('solo-kar', 'ancho-total', 'km-solo');
   document.querySelector('.bar .brand').innerHTML = '<i></i>Rebates por factura';
 }
+else if (SOLO === 'ficha') {   // la ficha de un producto sola (se abre desde otros módulos, p. ej. Reposición por reportes)
+  S.tab = S.vista = 'fichaP'; S.cur = new URLSearchParams(location.search).get('c') || ''; S.origen = 'pron'; S.fpDesde = ''; S.fpFarm = '';
+  document.body.classList.add('solo-kar', 'ancho-total', 'km-solo', 'solo-ficha');
+  document.querySelector('.bar .brand').innerHTML = '<i></i>Ficha del producto';
+}
 else if (SOLO === 'kmov') {
   S.tab = S.vista = 'kmov'; document.body.classList.add('solo-kar', 'ancho-total', 'km-solo');
   document.querySelector('.bar .brand').innerHTML = '<i></i>Kardex por producto';
@@ -1607,6 +1614,8 @@ $('rbQ').addEventListener('input', () => pintarReb());
 $('rbXls').addEventListener('click', () => { const dist = $('rbDist').value, lab = $('rbLab').value, l = rbFilas().filter(f => (!dist || f.dist === dist) && (!lab || f.lab === lab) && rbPasaQ(f)); if (!l.length) return;
   const filas = l.map(f => ({ Fecha: kmFecha(f.fecha).slice(0, 10), Tipo: f.td, Serie: f.serie, "Número": f.numero, Distribuidor: f.dist, Laboratorio: f.lab, "Monto (con IGV)": rbNum(f.monto), "% rebate": f.pct, Rebate: rbNum(f.rebate) }));
   libEstilo().then(X => { const ws = X.utils.json_to_sheet(filas), wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Rebates'); X.writeFile(wb, `rebates_${(dist || 'todos').replace(/\W+/g, '_').toLowerCase()}.xlsx`); }).catch(e => alert('No se pudo armar el Excel: ' + (e.message || e))); });
+// desde otro módulo (la ventana de la ficha): cambiar de producto sin recargar
+window.verFichaP = c => { S.fpDesde = ''; S.cur = String(c); S.origen = 'pron'; S.fpFarm = ''; S.vista = 'fichaP'; render(); scrollTo({ top: 0 }); };
 function abrirFichaP(c, origen) { S.fpDesde = ''; S.cur = c; S.origen = origen; S.fpFarm = origen === 'rep' ? S.farm : ''; S.vista = 'fichaP'; render(); scrollTo({ top: 0 }); }
 
 /* ---------- filtro por laboratorio (del catálogo de productos de la página) ---------- */
@@ -2549,7 +2558,9 @@ function pintarMismoGen(p) {
 }
 $('fpGen').addEventListener('click', e => { const a = e.target.closest('[data-gen]'); if (a) abrirFichaP(a.dataset.gen, S.origen); });
 function pintarFichaP() {
-  const o = S.P, p0 = S.idx.get(S.cur); if (!p0) { S.vista = 'pron'; return render(); }
+  const o = S.P, p0 = S.idx.get(S.cur);
+  if (SOLO === 'ficha') { $('fpNo').hidden = !!p0; $('vFichaP').hidden = !p0; if (!p0) { $('fpNo').textContent = `El producto ${S.cur} no tiene pronóstico (no tiene ventas en el kardex o todavía no se calculó).`; return; } }
+  if (!p0) { S.vista = 'pron'; return render(); }
   const p = baseLocal(p0), k = errores(p), esMan = manual(p.c);
   let sel = elegido(p.c); if (!p.f[sel]) sel = k.best;
   // si el método elegido no existe con esta base, el reparto usa el de menor error
