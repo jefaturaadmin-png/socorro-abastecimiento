@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612031000";
+const VERSION_PROY = "202612031100";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -1962,25 +1962,27 @@ const auxTxt = n => n ? `Auxiliar ${n}` : "Sin auxiliar";
 // FICHA DEL PRODUCTO en una ventana (la misma de Proyección: real vs. pronóstico y reparto por farmacia de todas las sucursales)
 function abrirFichaProd(c, f = "") {
   const dl = $("fichaDlg"), fr = $("fichaFrame"); $("fichaDlgTit").textContent = c + " · " + (prodCat(c)?.n || "") + (f ? " · " + corto(f) : "");
-  const w = fr.src ? fr.contentWindow : null;
-  if (w?.verFichaP) w.verFichaP(c, f); else fr.src = "proyeccion.html?solo=ficha&c=" + encodeURIComponent(c) + "&f=" + encodeURIComponent(f) + "&v=" + VERSION_PROY;
+  // si la ficha ya está cargada (o cargándose) no se recarga: se espera a que esté lista y se cambia de producto
+  if (!fr.src) fr.src = "proyeccion.html?solo=ficha&c=" + encodeURIComponent(c) + "&f=" + encodeURIComponent(f) + "&v=" + VERSION_PROY;
+  else { let n = 0; const ir = () => { let w = null; try { w = fr.contentWindow; } catch {} if (w?.verFichaP) w.verFichaP(c, f); else if (++n < 120) setTimeout(ir, 500); }; ir(); }
   if (!dl.open) dl.showModal();
 }
 document.addEventListener("click", e => { const a = e.target.closest("[data-fichap]"); if (!a) return; e.preventDefault(); abrirFichaProd(a.dataset.fichap, a.dataset.fichaf || ""); });
 // VENTAS (3 meses + semanas del mes en curso) de la misma ficha: la ventana de la ficha se carga escondida al abrir el módulo
 function rpPrepararVentas() {
   const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
-  if (S.rpVtasEsp) return; S.rpVtasEsp = true; let n = 0, conDias = false;
-  const t = setInterval(() => { const r = (() => { try { return fr.contentWindow?.ventasRes?.("00000", ""); } catch { return null; } })();
-    if (r || ++n > 90) { const d = (() => { try { return !!fr.contentWindow?.S?.P?.dias; } catch { return false; } })();
-      if (r && (!S.rpVtasOk || d !== conDias)) { conDias = d; S.rpVtasOk = true; if (S.vista === "vRep") pintarRpCmp(); }
-      if (d || n > 90) clearInterval(t); } }, 2000);
+  if (S.rpVtasEsp) return; S.rpVtasEsp = true; let firma = "";
+  // se vigila la ficha: cuando tiene los datos (o le llegan las ventas por día) se vuelve a pintar la columna
+  setInterval(() => { if (S.vista !== "vRep") return; let f2 = "";
+    try { f2 = fr.contentWindow?.fichaDatosFirma?.() || ""; } catch {}
+    S.rpVtasOk = !!f2; if (f2 !== firma) { firma = f2; pintarRpCmp(); } }, 2500);
 }
 const MES_C = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 function rpVentasTxt(c, f) {
   if (!S.rpVtasOk || !f) return '<span class="muted">…</span>';
   let r; try { r = $("fichaFrame").contentWindow.ventasRes(c, f); } catch { return ""; }
-  if (!r || r.sin) return '<span class="muted">–</span>';
+  if (!r) return '<span class="muted">…</span>';
+  if (r.sin) return '<span class="muted" title="Sin ventas guardadas de este producto">–</span>';
   const n = v => v == null ? "–" : nf(Math.round(v * 10) / 10);
   return `<span class="rp-vm">${r.meses.map(([m, v]) => `${MES_C[+m.slice(5) - 1]} <b>${n(v)}</b>`).join(" · ")}</span>` +
     (r.conDias ? `<span class="rp-vs">${MES_C[+r.act.slice(5) - 1]}: ${r.sem.map((v, i) => `S${i + 1} <b>${n(v)}</b>`).join(" · ") || "–"}</span>` : "");
