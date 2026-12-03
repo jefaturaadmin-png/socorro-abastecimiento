@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612031100";
+const VERSION_PROY = "202612031200";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -3127,6 +3127,13 @@ const rpPasaClas = x => { if (S.rpConNotas && !rpNotas(rpCmpR()?.suc || "", x.c)
 // lo que se va a entregar de cada fila: la elegida; si son iguales o solo sale del reporte, la del reporte; solo en su Excel: 0
 // lo que entra en cada parte: en «Igual» también van los añadidos a mano (los que sí se entregan)
 const rpEnVer = (x, ver = S.rpCmpVer) => !ver || x.res === ver || (ver === "ok" && x.res === "man");
+// TECLADO pequeño para poner otra cantidad: 0 al 9 y ↵ (guarda). Clic en el número escrito lo borra.
+S.rpKp = new Map();
+const rpTeclado = c => `<span class="rp-kp" data-kpc="${esc(c)}"><span class="rp-kpv" title="Clic para borrar">${esc(S.rpKp.get(c) || "")}</span>${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(d => `<button type="button" data-kp="${d}">${d}</button>`).join("")}<button type="button" class="rp-kpok" data-kpok title="Guardar esta cantidad">↵</button></span>`;
+document.addEventListener("click", e => { const kp = e.target.closest(".rp-kp"); if (!kp) return; const c = kp.dataset.kpc, v = kp.querySelector(".rp-kpv");
+  if (e.target.closest(".rp-kpv")) { S.rpKp.delete(c); v.textContent = ""; return; }
+  const d = e.target.closest("[data-kp]"); if (d) { const t = ((S.rpKp.get(c) || "") + d.dataset.kp).replace(/^0+(?=\d)/, "").slice(0, 5); S.rpKp.set(c, t); v.textContent = t; return; }
+  if (e.target.closest("[data-kpok]")) { const t = S.rpKp.get(c); if (t == null || t === "") return toast("Toque los números de la cantidad y luego ↵"); S.rpKp.delete(c); const q = +t; rpElegir(c, q, q ? "man" : "del"); } });
 const rpAt = x => x.el ? x.el.q : x.res === "dif" || x.res === "urg" ? null : x.res === "exc" ? 0 : x.qr;
 const rpDeTxt = de => ({ rep: "del reporte", exc: "de su Excel", man: "escrita a mano", add: "añadido", del: "eliminado", pen: "pendiente" })[de] || "";
 function pintarRpCmp() {
@@ -3157,8 +3164,8 @@ function pintarRpCmp() {
       <td class="der ${(x.qe || 0) - x.qr ? "rojo-t" : ""}">${(x.qe || 0) - x.qr > 0 ? "+" : ""}${nf((x.qe || 0) - x.qr)}</td><td class="der">${n2(x.venta)}</td><td class="der">${n2(x.stock)}${x.stkHoy ? `<small class="rp-hoy" title="Stock de hoy (último kardex). En el reporte decía ${n2(x.stockRep)}">hoy${Math.abs((x.stockRep || 0) - x.stock) > 1e-6 ? ` · rep. ${n2(x.stockRep)}` : ""}</small>` : ""}</td><td class="der">${leDura(x)}</td><td class="rp-vtas">${rpVentasTxt(x.c, sucCmp)}</td><td class="der">${sdTxt(x.c)}</td><td class="rp-notas">${rpNotas(sucCmp, x.c).map(n => `<div class="rp-nota ${n.k}">${esc(n.t)}${n.q ? ` <small>${esc(n.q)}</small>` : ""}</div>`).join("")}</td>
       <td>${x.res === "dif" || x.res === "rep" || x.res === "exc" || x.res === "urg" ? `${x.res === "dif" ? "" : `<span class="chip ${RP_RES[x.res][1]}">${RP_RES[x.res][2]}</span>${x.por ? `<br><small class="muted">${esc(x.por)}</small>` : ""}`}<div class="rp-eleg">${x.res === "dif"
           ? `<button type="button" class="btn sm" data-rpel="${esc(x.c)}" data-q="${x.qr}" data-de="rep">Reporte: ${nf(x.qr)}</button><button type="button" class="btn sm" data-rpel="${esc(x.c)}" data-q="${x.qe}" data-de="exc">Excel: ${nf(x.qe)}</button><button type="button" class="rp-b del-b" data-rpel="${esc(x.c)}" data-q="0" data-de="del" title="Eliminar (no se entrega)">✕</button>`
-          : `<button type="button" class="rp-b ok-b" data-rpel="${esc(x.c)}" data-q="${x.res === "rep" ? x.qr : x.res === "urg" ? x.qu : x.qe}" data-de="add" title="Añadir ${nf(x.res === "rep" ? x.qr : x.res === "urg" ? x.qu : x.qe)}">✔</button><button type="button" class="rp-b del-b" data-rpel="${esc(x.c)}" data-q="0" data-de="del" title="Eliminar (no se entrega)">✕</button>`}<button type="button" class="rp-b pen-b" data-rpel="${esc(x.c)}" data-q="0" data-de="pen" title="Pendiente (decidir después)">/</button><input type="number" min="0" step="1" class="rp-man" data-rpman="${esc(x.c)}" placeholder="Otro" title="Escriba otra cantidad y pulse Enter"></div>`
-        : `<span class="chip ${RP_RES[x.res][1]}">${RP_RES[x.res][2]}</span>${x.res === "ok" || x.res === "man" ? ` <button type="button" class="rp-b del-b rp-mini" data-rpel="${esc(x.c)}" data-q="0" data-de="del" title="Cancelar: no se entrega (pasa a Eliminados)">✕</button> <input type="number" min="0" step="1" class="rp-man rp-man-ok" data-rpman="${esc(x.c)}" placeholder="Otra" title="Escriba otra cantidad y pulse Enter (queda como «escrita a mano»)">` : ""}${x.el ? `<br><small class="muted">${x.el.de === "del" ? "eliminado" : x.el.de === "pen" ? "pendiente" : `elegido: <b>${nf(x.el.q)}</b> (${rpDeTxt(x.el.de)})`} <button type="button" class="ab-x rp-desh" data-rpel="${esc(x.c)}" title="Deshacer (vuelve a como estaba)">↺</button></small>` : ""}${x.por && !x.el ? `<br><small class="muted">${esc(x.por)}</small>` : ""}`}</td></tr>`).join("")
+          : `<button type="button" class="rp-b ok-b" data-rpel="${esc(x.c)}" data-q="${x.res === "rep" ? x.qr : x.res === "urg" ? x.qu : x.qe}" data-de="add" title="Añadir ${nf(x.res === "rep" ? x.qr : x.res === "urg" ? x.qu : x.qe)}">✔</button><button type="button" class="rp-b del-b" data-rpel="${esc(x.c)}" data-q="0" data-de="del" title="Eliminar (no se entrega)">✕</button>`}<button type="button" class="rp-b pen-b" data-rpel="${esc(x.c)}" data-q="0" data-de="pen" title="Pendiente (decidir después)">/</button>${rpTeclado(x.c)}</div>`
+        : `<span class="chip ${RP_RES[x.res][1]}">${RP_RES[x.res][2]}</span>${x.res === "ok" || x.res === "man" ? ` <button type="button" class="rp-b del-b rp-mini" data-rpel="${esc(x.c)}" data-q="0" data-de="del" title="Cancelar: no se entrega (pasa a Eliminados)">✕</button> ${rpTeclado(x.c)}` : ""}${x.el ? `<br><small class="muted">${x.el.de === "del" ? "eliminado" : x.el.de === "pen" ? "pendiente" : `elegido: <b>${nf(x.el.q)}</b> (${rpDeTxt(x.el.de)})`} <button type="button" class="ab-x rp-desh" data-rpel="${esc(x.c)}" title="Deshacer (vuelve a como estaba)">↺</button></small>` : ""}${x.por && !x.el ? `<br><small class="muted">${esc(x.por)}</small>` : ""}`}</td></tr>`).join("")
       : `<tr class="vacia"><td colspan="14">Nada en esta parte.</td></tr>`) + "</tbody>";
 }
 $("rpCmp").addEventListener("change", async e => { const a = e.target.files[0]; e.target.value = ""; if (!a) return;
