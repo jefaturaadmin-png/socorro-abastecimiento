@@ -898,3 +898,6 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .rp-kp button:hover { background: #eef4ff; border-color: #9db4e6 } .rp-kp .rp-kpok { background: #e7f6ec; border-color: #7bc596; color: #1f7a3e }
 .rp-kpv { grid-column: 1; grid-row: 1 / span 2; min-width: 0; height: 46px; line-height: 44px !important; padding: 0 4px; border: 1px solid #e8a33d; border-radius: 4px; background: #fffaf0; font: 700 12px/20px inherit; text-align: right; cursor: pointer }
 .rp-kpv:empty::before { content: "cant"; color: #bbb; font-weight: 400; font-size: 9px }
+.rp-cols { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #555 }
+#rpCmpTabla.rp-sin-cod tr:not(.vacia) > :nth-child(1), #rpCmpTabla.rp-sin-lab tr:not(.vacia) > :nth-child(3) { display: none }
+#rpCmpTabla .rp-codm, #rpCmpTabla .rp-auxm { display: none } #rpCmpTabla.rp-sin-cod .rp-codm { display: block; color: #888; font-size: 11px } #rpCmpTabla.rp-sin-lab .rp-auxm { display: inline-block; margin-top: 3px }

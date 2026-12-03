@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612031200";
+const VERSION_PROY = "202612031300";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -3160,7 +3160,7 @@ function pintarRpCmp() {
   $("rpBloque").hidden = false; $("rpBlDesh").hidden = !S.rpBlUlt;
   const v = l.filter(x => rpEnVer(x));
   $("rpCmpTabla").innerHTML = `<thead><tr><th>Código</th><th>Medicamento</th><th>Laboratorio</th><th class="der">Reporte</th><th class="der">Su Excel</th><th class="der" title="Lo que se va a entregar: si son iguales, esa cantidad; si eligió, la elegida">Atender</th><th class="der">Diferencia</th><th class="der">Vendió</th><th class="der">Stock</th><th class="der" title="Para cuántos días le alcanza el stock que tiene: stock ÷ (lo que vendió ÷ días del reporte)">Le dura</th><th title="Lo que vendió esta sucursal: los 3 meses anteriores y el mes en curso por semanas (S1 = días 1-7, S2 = 8-14, S3 = 15-21, S4 = 22 al fin). Del kardex, como en la ficha del producto">Ventas</th><th class="der" title="Stock de droguería del último kardex subido">Stock droguería</th><th>Notas y comentarios</th><th>Resultado</th></tr></thead><tbody>` +
-    (v.length ? v.map(x => `<tr><td><code>${esc(x.c)}</code></td><td><a href="#" class="rp-fp" data-fichap="${esc(x.c)}" data-fichaf="${esc(sucCmp)}" title="Ver la ficha: real vs. pronóstico y reparto por farmacia"><b>${esc(x.n)}</b></a></td><td>${esc(x.l)}${auxDe(x.c, x.l) ? `<br><span class="chip azul">Aux. ${auxDe(x.c, x.l)}</span>` : ""}</td><td class="der"><b>${nf(x.qr)}</b></td><td class="der"><b>${x.qe == null ? "–" : nf(x.qe)}</b></td><td class="der rp-at">${rpAt(x) == null ? '<span class="muted">elegir →</span>' : `<b>${nf(rpAt(x))}</b>`}</td>
+    (v.length ? v.map(x => `<tr><td><code>${esc(x.c)}</code></td><td><a href="#" class="rp-fp" data-fichap="${esc(x.c)}" data-fichaf="${esc(sucCmp)}" title="Ver la ficha: real vs. pronóstico y reparto por farmacia"><b>${esc(x.n)}</b></a><small class="rp-codm">${esc(x.c)}</small>${auxDe(x.c, x.l) ? `<span class="chip azul rp-auxm">Aux. ${auxDe(x.c, x.l)}</span>` : ""}</td><td>${esc(x.l)}${auxDe(x.c, x.l) ? `<br><span class="chip azul">Aux. ${auxDe(x.c, x.l)}</span>` : ""}</td><td class="der"><b>${nf(x.qr)}</b></td><td class="der"><b>${x.qe == null ? "–" : nf(x.qe)}</b></td><td class="der rp-at">${rpAt(x) == null ? '<span class="muted">elegir →</span>' : `<b>${nf(rpAt(x))}</b>`}</td>
       <td class="der ${(x.qe || 0) - x.qr ? "rojo-t" : ""}">${(x.qe || 0) - x.qr > 0 ? "+" : ""}${nf((x.qe || 0) - x.qr)}</td><td class="der">${n2(x.venta)}</td><td class="der">${n2(x.stock)}${x.stkHoy ? `<small class="rp-hoy" title="Stock de hoy (último kardex). En el reporte decía ${n2(x.stockRep)}">hoy${Math.abs((x.stockRep || 0) - x.stock) > 1e-6 ? ` · rep. ${n2(x.stockRep)}` : ""}</small>` : ""}</td><td class="der">${leDura(x)}</td><td class="rp-vtas">${rpVentasTxt(x.c, sucCmp)}</td><td class="der">${sdTxt(x.c)}</td><td class="rp-notas">${rpNotas(sucCmp, x.c).map(n => `<div class="rp-nota ${n.k}">${esc(n.t)}${n.q ? ` <small>${esc(n.q)}</small>` : ""}</div>`).join("")}</td>
       <td>${x.res === "dif" || x.res === "rep" || x.res === "exc" || x.res === "urg" ? `${x.res === "dif" ? "" : `<span class="chip ${RP_RES[x.res][1]}">${RP_RES[x.res][2]}</span>${x.por ? `<br><small class="muted">${esc(x.por)}</small>` : ""}`}<div class="rp-eleg">${x.res === "dif"
           ? `<button type="button" class="btn sm" data-rpel="${esc(x.c)}" data-q="${x.qr}" data-de="rep">Reporte: ${nf(x.qr)}</button><button type="button" class="btn sm" data-rpel="${esc(x.c)}" data-q="${x.qe}" data-de="exc">Excel: ${nf(x.qe)}</button><button type="button" class="rp-b del-b" data-rpel="${esc(x.c)}" data-q="0" data-de="del" title="Eliminar (no se entrega)">✕</button>`
@@ -3192,6 +3192,11 @@ $("rpAddBtn").addEventListener("click", async () => {
   const q = Math.max(0, Math.round(+$("rpAddCant").value || 0)); if (!q) return toast("Escriba la cantidad a entregar.");
   await rpElegir(p.c, q, "add", { n: p.n, l: p.ln || "" }); S.rpAddSel = null; $("rpAddQ").value = ""; $("rpAddCant").value = "";
   toast(`Añadido: ${p.n} · ${nf(q)}`); });
+// ocultar o mostrar las columnas Código y Laboratorio (se recuerda en este equipo); al ocultarlas, el código y el auxiliar van debajo del nombre
+const rpCols = () => { const t = $("rpCmpTabla"); t.classList.toggle("rp-sin-cod", !$("rpVerCod").checked); t.classList.toggle("rp-sin-lab", !$("rpVerLab").checked);
+  try { localStorage.setItem("rpCols", JSON.stringify([$("rpVerCod").checked, $("rpVerLab").checked])); } catch {} };
+try { const [a, b] = JSON.parse(localStorage.getItem("rpCols") || "[true,true]"); $("rpVerCod").checked = a !== false; $("rpVerLab").checked = b !== false; } catch {}
+rpCols(); $("rpVerCod").addEventListener("change", rpCols); $("rpVerLab").addEventListener("change", rpCols);
 $("rpConNotas").addEventListener("change", e => { S.rpConNotas = e.target.checked; pintarRpCmp(); });
 $("rpFam").addEventListener("change", e => { S.rpFam = e.target.value; pintarRpCmp(); });
 $("rpFamB").addEventListener("change", e => { S.rpFam = e.target.value; pintarRpCmp(); });   // la misma familia, junto a las acciones en bloque
