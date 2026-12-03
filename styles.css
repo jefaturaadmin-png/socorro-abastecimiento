@@ -892,3 +892,4 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .ficha-dlgh { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #e3e7ee }
 .ficha-dlg iframe { flex: 1; width: 100%; border: 0 }
 .rp-fp { color: inherit; text-decoration: none } .rp-fp:hover b { text-decoration: underline; color: #1d4ed8 }
+.rp-vtas { font-size: 11.5px; white-space: nowrap; line-height: 1.35 } .rp-vtas .rp-vm, .rp-vtas .rp-vs { display: block } .rp-vtas .rp-vs { color: #1d4ed8 } .rp-vtas b { font-weight: 700 }

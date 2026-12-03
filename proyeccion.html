@@ -1383,7 +1383,7 @@ else if (SOLO === 'reb') {
   document.querySelector('.bar .brand').innerHTML = '<i></i>Rebates por factura';
 }
 else if (SOLO === 'ficha') {   // la ficha de un producto sola (se abre desde otros módulos, p. ej. Reposición por reportes)
-  S.tab = S.vista = 'fichaP'; S.cur = new URLSearchParams(location.search).get('c') || ''; S.origen = 'pron'; S.fpDesde = ''; S.fpFarm = '';
+  S.tab = S.vista = 'fichaP'; S.cur = new URLSearchParams(location.search).get('c') || ''; S.origen = 'pron'; S.fpDesde = ''; S.fpFarm = new URLSearchParams(location.search).get('f') || '';
   document.body.classList.add('solo-kar', 'ancho-total', 'km-solo', 'solo-ficha');
   document.querySelector('.bar .brand').innerHTML = '<i></i>Ficha del producto';
 }
@@ -1615,7 +1615,20 @@ $('rbXls').addEventListener('click', () => { const dist = $('rbDist').value, lab
   const filas = l.map(f => ({ Fecha: kmFecha(f.fecha).slice(0, 10), Tipo: f.td, Serie: f.serie, "Número": f.numero, Distribuidor: f.dist, Laboratorio: f.lab, "Monto (con IGV)": rbNum(f.monto), "% rebate": f.pct, Rebate: rbNum(f.rebate) }));
   libEstilo().then(X => { const ws = X.utils.json_to_sheet(filas), wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Rebates'); X.writeFile(wb, `rebates_${(dist || 'todos').replace(/\W+/g, '_').toLowerCase()}.xlsx`); }).catch(e => alert('No se pudo armar el Excel: ' + (e.message || e))); });
 // desde otro módulo (la ventana de la ficha): cambiar de producto sin recargar
-window.verFichaP = c => { S.fpDesde = ''; S.cur = String(c); S.origen = 'pron'; S.fpFarm = ''; S.vista = 'fichaP'; render(); scrollTo({ top: 0 }); };
+window.verFichaP = (c, f = '') => { S.fpDesde = ''; S.cur = String(c); S.origen = 'pron'; S.fpFarm = f || ''; S.vista = 'fichaP'; render();
+  if (S.fpFarm && !$('fpFCard').hidden) setTimeout(() => $('fpFCard').scrollIntoView({ block: 'start' }), 60); else scrollTo({ top: 0 }); };
+// VENTAS de un producto en una farmacia, para otros módulos (Reposición por reportes): los 3 meses anteriores y el mes en curso por semanas
+// (1.ª = días 1-7, 2.ª = 8-14, 3.ª = 15-21, 4.ª = 22 al fin). En cajas. null si todavía no hay datos.
+window.ventasRes = (c, f) => {
+  const o = S.P; if (!o?.p) return null; const p = S.idx?.get(String(c)); if (!p) return { sin: true };
+  const hm = o.hfm || [], hv = p.hf?.[f] || null, dv = p.dv?.[f] || [];
+  const porDia = new Map(); if (o.dias) for (const [i, q] of dv) { const d = fechaDia(i); porDia.set(d, (porDia.get(d) || 0) + q); }
+  const mesDe = mes => { const i = hm.indexOf(mes); if (hv && i >= 0 && hv[i] != null) return hv[i]; let v = null; for (const [d, q] of porDia) if (d.startsWith(mes)) v = (v || 0) + q; return v; };
+  const act = o.dias?.hasta ? o.dias.hasta.slice(0, 7) : addM(o.corte.slice(0, 7), 0), dia = o.dias?.hasta ? +o.dias.hasta.slice(8, 10) : 0;
+  const meses = [3, 2, 1].map(k => { const m = addM(act, -k); return [m, mesDe(m)]; });
+  const sem = []; if (o.dias) for (let w = 0; w * 7 + 1 <= dia; w++) { let v = 0; for (let d = w * 7 + 1; d <= (w === 3 ? 31 : w * 7 + 7) && d <= dia; d++) v += porDia.get(`${act}-${String(d).padStart(2, '0')}`) || 0; sem.push(v); if (w === 3) break; }
+  return { meses, act, dia, sem, conDias: !!o.dias };
+};
 function abrirFichaP(c, origen) { S.fpDesde = ''; S.cur = c; S.origen = origen; S.fpFarm = origen === 'rep' ? S.farm : ''; S.vista = 'fichaP'; render(); scrollTo({ top: 0 }); }
 
 /* ---------- filtro por laboratorio (del catálogo de productos de la página) ---------- */

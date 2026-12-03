@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612021100";
+const VERSION_PROY = "202612031000";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -1960,13 +1960,31 @@ const auxDe = (c, lab) => { const m = S.auxMap; if (!m) return null; const k = S
   if (S.auxLabN.has(l)) return S.auxLabN.get(l); for (const [k2, v] of S.auxLabN) if (k2.length > 5 && (l.startsWith(k2) || k2.startsWith(l))) return v; return null; };
 const auxTxt = n => n ? `Auxiliar ${n}` : "Sin auxiliar";
 // FICHA DEL PRODUCTO en una ventana (la misma de Proyección: real vs. pronóstico y reparto por farmacia de todas las sucursales)
-function abrirFichaProd(c) {
-  const dl = $("fichaDlg"), fr = $("fichaFrame"); $("fichaDlgTit").textContent = c + " · " + (prodCat(c)?.n || "");
+function abrirFichaProd(c, f = "") {
+  const dl = $("fichaDlg"), fr = $("fichaFrame"); $("fichaDlgTit").textContent = c + " · " + (prodCat(c)?.n || "") + (f ? " · " + corto(f) : "");
   const w = fr.src ? fr.contentWindow : null;
-  if (w?.verFichaP) w.verFichaP(c); else fr.src = "proyeccion.html?solo=ficha&c=" + encodeURIComponent(c) + "&v=" + VERSION_PROY;
+  if (w?.verFichaP) w.verFichaP(c, f); else fr.src = "proyeccion.html?solo=ficha&c=" + encodeURIComponent(c) + "&f=" + encodeURIComponent(f) + "&v=" + VERSION_PROY;
   if (!dl.open) dl.showModal();
 }
-document.addEventListener("click", e => { const a = e.target.closest("[data-fichap]"); if (!a) return; e.preventDefault(); abrirFichaProd(a.dataset.fichap); });
+document.addEventListener("click", e => { const a = e.target.closest("[data-fichap]"); if (!a) return; e.preventDefault(); abrirFichaProd(a.dataset.fichap, a.dataset.fichaf || ""); });
+// VENTAS (3 meses + semanas del mes en curso) de la misma ficha: la ventana de la ficha se carga escondida al abrir el módulo
+function rpPrepararVentas() {
+  const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
+  if (S.rpVtasEsp) return; S.rpVtasEsp = true; let n = 0, conDias = false;
+  const t = setInterval(() => { const r = (() => { try { return fr.contentWindow?.ventasRes?.("00000", ""); } catch { return null; } })();
+    if (r || ++n > 90) { const d = (() => { try { return !!fr.contentWindow?.S?.P?.dias; } catch { return false; } })();
+      if (r && (!S.rpVtasOk || d !== conDias)) { conDias = d; S.rpVtasOk = true; if (S.vista === "vRep") pintarRpCmp(); }
+      if (d || n > 90) clearInterval(t); } }, 2000);
+}
+const MES_C = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+function rpVentasTxt(c, f) {
+  if (!S.rpVtasOk || !f) return '<span class="muted">…</span>';
+  let r; try { r = $("fichaFrame").contentWindow.ventasRes(c, f); } catch { return ""; }
+  if (!r || r.sin) return '<span class="muted">–</span>';
+  const n = v => v == null ? "–" : nf(Math.round(v * 10) / 10);
+  return `<span class="rp-vm">${r.meses.map(([m, v]) => `${MES_C[+m.slice(5) - 1]} <b>${n(v)}</b>`).join(" · ")}</span>` +
+    (r.conDias ? `<span class="rp-vs">${MES_C[+r.act.slice(5) - 1]}: ${r.sem.map((v, i) => `S${i + 1} <b>${n(v)}</b>`).join(" · ") || "–"}</span>` : "");
+}
 $("fichaDlg").addEventListener("click", e => { if (e.target.closest("[data-cerrar-dlg]") || e.target === $("fichaDlg")) $("fichaDlg").close(); });
 const bloqueadosAhora = () => [...S.bloqueos.values()].filter(d => d.estado === "bloqueado");
 $("aCsv").addEventListener("click", () => {
@@ -2817,7 +2835,7 @@ function pintarRep() {
   const filas = rpFilas(), uno = R.suc || R.sucs.length === 1, det = R.det, n2 = v => nf(Math.round(v * 100) / 100);
   $("rpTit").textContent = `Lo que se va a entregar · ${nf(filas.length)} productos`;
   $("rpTabla").innerHTML = `<thead><tr>${uno ? "" : "<th>Sucursal</th>"}<th>Código</th><th>Medicamento</th><th>Laboratorio</th><th>Auxiliar</th><th class="der">Cantidad</th>${det ? `<th class="der">Vendió</th><th class="der">Stock</th>` : ""}</tr></thead><tbody>` +
-    (filas.length ? filas.slice(0, 2000).map(p => `<tr>${uno ? "" : `<td><b>${esc(rpNomSuc(p.r))}</b></td>`}<td><code>${esc(p.it.c)}</code></td><td><a href="#" class="rp-fp" data-fichap="${esc(p.it.c)}" title="Ver la ficha: real vs. pronóstico y reparto por farmacia"><b>${esc(p.it.n)}</b></a></td><td>${esc(p.it.lab)}</td><td>${auxDe(p.it.c, p.it.lab) ? `<span class="chip azul">Aux. ${auxDe(p.it.c, p.it.lab)}</span>` : '<span class="muted">–</span>'}</td><td class="der"><b>${nf(p.q)}</b>${p.el ? ` <small class="muted" title="cantidad elegida en «Comparar con mi Excel» (${p.el.de === "rep" ? "del reporte" : p.el.de === "man" ? "escrita a mano" : "de su Excel"})">✎</small>` : ""}</td>
+    (filas.length ? filas.slice(0, 2000).map(p => `<tr>${uno ? "" : `<td><b>${esc(rpNomSuc(p.r))}</b></td>`}<td><code>${esc(p.it.c)}</code></td><td><a href="#" class="rp-fp" data-fichap="${esc(p.it.c)}" data-fichaf="${esc(p.r.suc || "")}" title="Ver la ficha: real vs. pronóstico y reparto por farmacia"><b>${esc(p.it.n)}</b></a></td><td>${esc(p.it.lab)}</td><td>${auxDe(p.it.c, p.it.lab) ? `<span class="chip azul">Aux. ${auxDe(p.it.c, p.it.lab)}</span>` : '<span class="muted">–</span>'}</td><td class="der"><b>${nf(p.q)}</b>${p.el ? ` <small class="muted" title="cantidad elegida en «Comparar con mi Excel» (${p.el.de === "rep" ? "del reporte" : p.el.de === "man" ? "escrita a mano" : "de su Excel"})">✎</small>` : ""}</td>
       ${det ? `<td class="der">${n2(p.venta)}</td><td class="der">${n2(p.stock)}</td>` : ""}</tr>`).join("")
       : `<tr class="vacia"><td colspan="8">Nada con estos filtros.</td></tr>`) + "</tbody>";
 }
@@ -3119,7 +3137,7 @@ function pintarRpCmp() {
   // stock de droguería (solo para ver; del último kardex del sistema)
   if (!S.drogStk) cargarDrogStk().then(() => { if (S.vista === "vRep") pintarRpCmp(); });
   const sdV = c => S.drogStk ? +(S.drogStk[c]?.[0] || 0) : null, sdTxt = c => { const v = sdV(c); return v == null ? "…" : v > 0 ? `<b>${nf(Math.round(v * 100) / 100)}</b>` : '<span class="rojo-t">0</span>'; };
-  escucharRpNotas(); const sucCmp = (rpCmpR() || {}).suc || "";
+  escucharRpNotas(); rpPrepararVentas(); const sucCmp = (rpCmpR() || {}).suc || "";
   const todos = rpComparar();
   // filtros de línea y familia (opciones: las de los productos de esta comparación)
   const opc = (k, sel, act) => { const v = [...new Set(todos.map(x => rpClasDe(x.n)[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -3132,14 +3150,14 @@ function pintarRpCmp() {
   $("rpCmpVer").value = S.rpCmpVer;
   $("rpBloque").hidden = false; $("rpBlDesh").hidden = !S.rpBlUlt;
   const v = l.filter(x => rpEnVer(x));
-  $("rpCmpTabla").innerHTML = `<thead><tr><th>Código</th><th>Medicamento</th><th>Laboratorio</th><th class="der">Reporte</th><th class="der">Su Excel</th><th class="der" title="Lo que se va a entregar: si son iguales, esa cantidad; si eligió, la elegida">Atender</th><th class="der">Diferencia</th><th class="der">Vendió</th><th class="der">Stock</th><th class="der" title="Para cuántos días le alcanza el stock que tiene: stock ÷ (lo que vendió ÷ días del reporte)">Le dura</th><th class="der" title="Stock de droguería del último kardex subido">Stock droguería</th><th>Notas y comentarios</th><th>Resultado</th></tr></thead><tbody>` +
-    (v.length ? v.map(x => `<tr><td><code>${esc(x.c)}</code></td><td><a href="#" class="rp-fp" data-fichap="${esc(x.c)}" title="Ver la ficha: real vs. pronóstico y reparto por farmacia"><b>${esc(x.n)}</b></a></td><td>${esc(x.l)}${auxDe(x.c, x.l) ? `<br><span class="chip azul">Aux. ${auxDe(x.c, x.l)}</span>` : ""}</td><td class="der"><b>${nf(x.qr)}</b></td><td class="der"><b>${x.qe == null ? "–" : nf(x.qe)}</b></td><td class="der rp-at">${rpAt(x) == null ? '<span class="muted">elegir →</span>' : `<b>${nf(rpAt(x))}</b>`}</td>
-      <td class="der ${(x.qe || 0) - x.qr ? "rojo-t" : ""}">${(x.qe || 0) - x.qr > 0 ? "+" : ""}${nf((x.qe || 0) - x.qr)}</td><td class="der">${n2(x.venta)}</td><td class="der">${n2(x.stock)}${x.stkHoy ? `<small class="rp-hoy" title="Stock de hoy (último kardex). En el reporte decía ${n2(x.stockRep)}">hoy${Math.abs((x.stockRep || 0) - x.stock) > 1e-6 ? ` · rep. ${n2(x.stockRep)}` : ""}</small>` : ""}</td><td class="der">${leDura(x)}</td><td class="der">${sdTxt(x.c)}</td><td class="rp-notas">${rpNotas(sucCmp, x.c).map(n => `<div class="rp-nota ${n.k}">${esc(n.t)}${n.q ? ` <small>${esc(n.q)}</small>` : ""}</div>`).join("")}</td>
+  $("rpCmpTabla").innerHTML = `<thead><tr><th>Código</th><th>Medicamento</th><th>Laboratorio</th><th class="der">Reporte</th><th class="der">Su Excel</th><th class="der" title="Lo que se va a entregar: si son iguales, esa cantidad; si eligió, la elegida">Atender</th><th class="der">Diferencia</th><th class="der">Vendió</th><th class="der">Stock</th><th class="der" title="Para cuántos días le alcanza el stock que tiene: stock ÷ (lo que vendió ÷ días del reporte)">Le dura</th><th title="Lo que vendió esta sucursal: los 3 meses anteriores y el mes en curso por semanas (S1 = días 1-7, S2 = 8-14, S3 = 15-21, S4 = 22 al fin). Del kardex, como en la ficha del producto">Ventas</th><th class="der" title="Stock de droguería del último kardex subido">Stock droguería</th><th>Notas y comentarios</th><th>Resultado</th></tr></thead><tbody>` +
+    (v.length ? v.map(x => `<tr><td><code>${esc(x.c)}</code></td><td><a href="#" class="rp-fp" data-fichap="${esc(x.c)}" data-fichaf="${esc(sucCmp)}" title="Ver la ficha: real vs. pronóstico y reparto por farmacia"><b>${esc(x.n)}</b></a></td><td>${esc(x.l)}${auxDe(x.c, x.l) ? `<br><span class="chip azul">Aux. ${auxDe(x.c, x.l)}</span>` : ""}</td><td class="der"><b>${nf(x.qr)}</b></td><td class="der"><b>${x.qe == null ? "–" : nf(x.qe)}</b></td><td class="der rp-at">${rpAt(x) == null ? '<span class="muted">elegir →</span>' : `<b>${nf(rpAt(x))}</b>`}</td>
+      <td class="der ${(x.qe || 0) - x.qr ? "rojo-t" : ""}">${(x.qe || 0) - x.qr > 0 ? "+" : ""}${nf((x.qe || 0) - x.qr)}</td><td class="der">${n2(x.venta)}</td><td class="der">${n2(x.stock)}${x.stkHoy ? `<small class="rp-hoy" title="Stock de hoy (último kardex). En el reporte decía ${n2(x.stockRep)}">hoy${Math.abs((x.stockRep || 0) - x.stock) > 1e-6 ? ` · rep. ${n2(x.stockRep)}` : ""}</small>` : ""}</td><td class="der">${leDura(x)}</td><td class="rp-vtas">${rpVentasTxt(x.c, sucCmp)}</td><td class="der">${sdTxt(x.c)}</td><td class="rp-notas">${rpNotas(sucCmp, x.c).map(n => `<div class="rp-nota ${n.k}">${esc(n.t)}${n.q ? ` <small>${esc(n.q)}</small>` : ""}</div>`).join("")}</td>
       <td>${x.res === "dif" || x.res === "rep" || x.res === "exc" || x.res === "urg" ? `${x.res === "dif" ? "" : `<span class="chip ${RP_RES[x.res][1]}">${RP_RES[x.res][2]}</span>${x.por ? `<br><small class="muted">${esc(x.por)}</small>` : ""}`}<div class="rp-eleg">${x.res === "dif"
           ? `<button type="button" class="btn sm" data-rpel="${esc(x.c)}" data-q="${x.qr}" data-de="rep">Reporte: ${nf(x.qr)}</button><button type="button" class="btn sm" data-rpel="${esc(x.c)}" data-q="${x.qe}" data-de="exc">Excel: ${nf(x.qe)}</button><button type="button" class="rp-b del-b" data-rpel="${esc(x.c)}" data-q="0" data-de="del" title="Eliminar (no se entrega)">✕</button>`
           : `<button type="button" class="rp-b ok-b" data-rpel="${esc(x.c)}" data-q="${x.res === "rep" ? x.qr : x.res === "urg" ? x.qu : x.qe}" data-de="add" title="Añadir ${nf(x.res === "rep" ? x.qr : x.res === "urg" ? x.qu : x.qe)}">✔</button><button type="button" class="rp-b del-b" data-rpel="${esc(x.c)}" data-q="0" data-de="del" title="Eliminar (no se entrega)">✕</button>`}<button type="button" class="rp-b pen-b" data-rpel="${esc(x.c)}" data-q="0" data-de="pen" title="Pendiente (decidir después)">/</button><input type="number" min="0" step="1" class="rp-man" data-rpman="${esc(x.c)}" placeholder="Otro" title="Escriba otra cantidad y pulse Enter"></div>`
         : `<span class="chip ${RP_RES[x.res][1]}">${RP_RES[x.res][2]}</span>${x.res === "ok" || x.res === "man" ? ` <button type="button" class="rp-b del-b rp-mini" data-rpel="${esc(x.c)}" data-q="0" data-de="del" title="Cancelar: no se entrega (pasa a Eliminados)">✕</button> <input type="number" min="0" step="1" class="rp-man rp-man-ok" data-rpman="${esc(x.c)}" placeholder="Otra" title="Escriba otra cantidad y pulse Enter (queda como «escrita a mano»)">` : ""}${x.el ? `<br><small class="muted">${x.el.de === "del" ? "eliminado" : x.el.de === "pen" ? "pendiente" : `elegido: <b>${nf(x.el.q)}</b> (${rpDeTxt(x.el.de)})`} <button type="button" class="ab-x rp-desh" data-rpel="${esc(x.c)}" title="Deshacer (vuelve a como estaba)">↺</button></small>` : ""}${x.por && !x.el ? `<br><small class="muted">${esc(x.por)}</small>` : ""}`}</td></tr>`).join("")
-      : `<tr class="vacia"><td colspan="13">Nada en esta parte.</td></tr>`) + "</tbody>";
+      : `<tr class="vacia"><td colspan="14">Nada en esta parte.</td></tr>`) + "</tbody>";
 }
 $("rpCmp").addEventListener("change", async e => { const a = e.target.files[0]; e.target.value = ""; if (!a) return;
   try { const x = await rpLeerMiExcel(a);
