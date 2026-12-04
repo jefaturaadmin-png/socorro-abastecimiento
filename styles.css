@@ -904,3 +904,4 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 /* el teclado va DEBAJO de los botones (no a la derecha): la columna Resultado queda angosta */
 .rp-kp { display: grid; width: max-content; margin-top: 4px } #rpCmpTabla .rp-eleg { flex-wrap: wrap; row-gap: 4px } #rpCmpTabla .rp-eleg .rp-kp { flex-basis: 100%; margin-top: 0 }
 #rpCmpTabla td.rp-stk { background: #fff7d6 } #rpCmpTabla td.rp-stk { font-weight: 700; color: #7a5a00 }
+#rpCmpTabla .rp-hoy2 { color: #b42318; font-weight: 700; font-size: 11px }
