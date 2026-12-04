@@ -905,3 +905,7 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .rp-kp { display: grid; width: max-content; margin-top: 4px } #rpCmpTabla .rp-eleg { flex-wrap: wrap; row-gap: 4px } #rpCmpTabla .rp-eleg .rp-kp { flex-basis: 100%; margin-top: 0 }
 #rpCmpTabla td.rp-stk { background: #fff7d6 } #rpCmpTabla td.rp-stk { font-weight: 700; color: #7a5a00 }
 #rpCmpTabla .rp-hoy2 { color: #b42318; font-weight: 700; font-size: 11px }
+/* urgencias: la cabecera de la tabla se queda arriba al bajar; proveedor de la última compra y laboratorio del producto */
+#pdLista .tabla-wrap { max-height: 78vh; overflow: auto } #pdTabla thead th { position: sticky; top: 0; z-index: 2; background: #eef2f8; box-shadow: 0 1px 0 #dfe4ec }
+.pd-prov { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 700; color: #6741d9; max-width: 170px; white-space: normal; line-height: 1.2 }
+.pd-labp { display: block; font-size: 10.5px; color: #888; margin-top: 1px }

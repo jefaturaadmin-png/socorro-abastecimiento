@@ -223,6 +223,17 @@ window.kardexCompras = async (desde = "", hasta = "", avance = () => {}) => {
     avance(++hechas, meses.length); }));
   return { compras: out.filter(c => (!desde || c.fecha.slice(0, 10) >= desde) && (!hasta || c.fecha.slice(0, 10) <= hasta)), meses: Object.keys(meta).sort() };
 };
+async function kmProveedores(maestro) {
+  const falta = Object.entries(maestro.uc || {}).filter(([, u]) => !u[3] && u[2]?.length); if (!falta.length) return 0;
+  const meta = await kmMeta(), porMes = new Map(); let n = 0;
+  for (const [c, u] of falta) { const mes = String(u[0]).slice(0, 7); if (!meta[mes]) continue;
+    if (!porMes.has(mes)) { msg(`Buscando proveedores de ${mes}…`); const m = meta[mes]; let l = null;
+      if (m.c && m.cv === kmFirma(m.b)) { const r = await assetsShim.fetch(m.c); l = r.ok ? await r.json() : null; }
+      if (!l) l = await kmIndiceCompras(mes, meta);
+      porMes.set(mes, new Map(l.map(x => [x[0], x[8]]))); }
+    const p = u[2].map(nk => porMes.get(mes).get(nk)).find(Boolean); if (p) { u[3] = p; n++; } }
+  return n;
+}
 async function leerMaestro() {
   paso = "leer productos y stock (proy_config/maestro)";
   const c = await getDoc(doc(db, "proy_config", "maestro"));
@@ -280,7 +291,8 @@ window.subirKardex = async function (files) {
         // último ingreso por compra («CARGO COMPRA…», en droguería o en el almacén principal): fecha y cantidad
         if (/^CARGO COMPRA/i.test(tipo) && ing > 0) {
           const u = maestro.uc[cod];
-          if (!u || fecha > u[0]) { maestro.uc[cod] = [fecha, Math.round(ing * 1000) / 1000, [nk]]; stockCambio = true; }
+          const prov = COL.cus >= 0 ? String(x[COL.cus] ?? "").replace(/"/g, "").replace(/\s+/g, " ").trim() : "";   // a quién se le compró
+          if (!u || fecha > u[0]) { maestro.uc[cod] = [fecha, Math.round(ing * 1000) / 1000, [nk], prov]; stockCambio = true; }
           else if (fecha === u[0] && !(u[2] || []).includes(nk)) { u[1] = Math.round((u[1] + ing) * 1000) / 1000; (u[2] ??= []).push(nk); stockCambio = true; }
         }
         // último abastecimiento a la sucursal («CARGO ENVIO» en su almacén): fecha y cantidad (varios a la misma hora se suman una vez cada uno)
@@ -310,9 +322,11 @@ window.subirKardex = async function (files) {
       for (const c in M.d) for (const al in M.d[c]) for (const t in M.d[c][al]) M.d[c][al][t] = M.d[c][al][t].map(v => Math.round(v * 1000) / 1000);
       await guardarMes(mes, M, metas.get(mes), nuevosMes.get(mes));
     }
-    if (nuevas || stockCambio || diarias) { msg("Guardando productos y stock…"); await guardarMaestro(maestro); }
     const kmN = await kmGuardar(kmNuevos);   // movimientos uno por uno (módulo «Kardex por producto»)
     if (kmN) console.log(`kardex: ${kmN} movimientos guardados para el detalle`);
+    // a quién se le hizo la última compra: a las guardadas antes (sin proveedor) se les completa con las compras del kardex guardadas
+    try { if (await kmProveedores(maestro)) stockCambio = true; } catch (e) { console.warn("proveedores", e); }
+    if (nuevas || stockCambio || diarias) { msg("Guardando productos y stock…"); await guardarMaestro(maestro); }
     msg("Calculando pronósticos…");
     const aviso = await recalcular();
     // si los pronósticos siguen siendo los del archivo de Colab (faltan meses de kardex), se les pone el stock de este kardex
