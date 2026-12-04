@@ -422,7 +422,8 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
             <label class="check rp-connot"><input type="checkbox" id="rpConNotas"> 📝 Solo con notas y comentarios</label>
             <span class="rp-cols">Mostrar: <label class="check"><input type="checkbox" id="rpVerCod" checked> Código</label> <label class="check"><input type="checkbox" id="rpVerLab" checked> Laboratorio</label></span>
             <label class="filtro">Ver <select id="rpCmpVer"><option value="">Todo</option><option value="dif">Cantidad distinta</option><option value="rep">Solo en el reporte</option><option value="exc">Solo en su Excel</option><option value="urg">Urgencias que no están en la lista</option><option value="man">Añadidos a mano</option><option value="ok">Iguales</option><option value="pen">Pendientes</option><option value="del">Eliminados</option></select></label>
-            <button class="btn" type="button" id="rpCmpXls"><svg width="18" height="18"><use href="#i-bajar"/></svg>Excel de la comparación</button></div></div>
+            <button class="btn" type="button" id="rpCmpXls"><svg width="18" height="18"><use href="#i-bajar"/></svg>Excel de la comparación</button>
+            <button class="btn" type="button" id="rpCmpXlsR" title="Lo mismo que está viendo, resumido: código, medicamento, laboratorio, auxiliar y cantidad; ordenado por auxiliar y de la A a la Z"><svg width="18" height="18"><use href="#i-bajar"/></svg>Excel resumido</button></div></div>
         <p class="muted" id="rpCmpTxt">Suba su Excel (con las columnas Código y Se atenderá o Cantidad) para ver qué coincide, qué cantidades son distintas, qué falta en su Excel y qué tiene su Excel que no sale del reporte.</p>
         <div class="ent-lista" id="rpCmpRes"></div>
         <div class="rp-add" id="rpAdd"><b>＋ Añadir producto</b> <small class="muted">(nuevo o que no está en la lista)</small>
@@ -808,6 +809,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612041100"></script>
+<script type="module" src="app.js?v=202612041200"></script>
 </body>
 </html>
