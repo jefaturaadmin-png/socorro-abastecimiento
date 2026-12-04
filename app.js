@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612031500";
+const VERSION_PROY = "202612041000";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -171,7 +171,7 @@ function escucharKardex() {
       const b64 = q.docs.sort((x, y) => x.id - y.id).map(d => d.data().d).join(""), bin = atob(b64), u = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
       const m = JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
-      S.ultAbast = m.ua || {}; S.ultCompra = m.uc || {}; S.karStock = m.stock || {}; if (S.vista === "vPed") pintarPedidos(); else if (S.vista === "vRep") pintarRpCmp();
+      S.ultAbast = m.ua || {}; S.ultCompra = m.uc || {}; S.karStock = m.stock || {}; S.drogStk = drogDeKardex(); if (S.vista === "vPed") pintarPedidos(); else if (S.vista === "vRep") pintarRpCmp();
       let n = 0;
       for (const [c, pr] of Object.entries(m.prod || {})) {
         const nom = String(pr?.[0] || "").trim(); if (!c || !nom) continue;
@@ -2185,9 +2185,12 @@ function escucharUrg() {
   S.subs.push(() => { un(); S.urgSub = false; });
 }
 // stock de droguería (red/stk_DROGUERIA FS, se publica con las listas) para el top 5 del administrador
+const drogDeKardex = () => { const o = {}; for (const [c, a] of Object.entries(S.karStock || {})) { const v = a?.["DROGUERIA FS"]?.[0]; if (v != null) o[c] = [Math.round(+v * 1000) / 1000]; } return o; };
 async function cargarDrogStk() {
-  if (S.drogStk || S.drogStkCargando) return; S.drogStkCargando = true;
-  try { const d = await getDoc(doc(db, "red", "stk_DROGUERIA FS")); S.drogStk = d.exists() ? d.data().p || {} : {}; } catch { S.drogStk = {}; }
+  if (S.sucStk || S.drogStkCargando) return; S.drogStkCargando = true;   // (la primera vez: también el stock de cada sucursal)
+  // el stock de droguería sale del ÚLTIMO KARDEX (el mismo de la ficha y de todos los módulos); las listas publicadas solo si aún no se leyó el kardex
+  if (S.karStock) S.drogStk = drogDeKardex();
+  else if (!S.drogStk) try { const d = await getDoc(doc(db, "red", "stk_DROGUERIA FS")); S.drogStk = S.karStock ? drogDeKardex() : d.exists() ? d.data().p || {} : {}; } catch { S.drogStk = S.karStock ? drogDeKardex() : {}; }
   // stock y venta diaria de cada sucursal (red/stk_SUCURSAL): para ofrecer de dónde sacarlo cuando droguería no tiene
   S.sucStk = new Map();
   await Promise.all(FARMACIAS.filter(f => /^ALMACEN /.test(f)).map(async f => { try { const d = await getDoc(doc(db, "red", "stk_" + f)); if (d.exists()) S.sucStk.set(f, d.data().p || {}); } catch {} }));
@@ -3015,8 +3018,8 @@ async function rpEliminarBloque(cond, txt, de = "del") {   // de: "del" (elimina
 }
 $("rpBlDura").addEventListener("click", () => { const n = Math.max(1, Math.round(+$("rpBlDias").value || 0));
   rpEliminarBloque((x, d) => { const ld = rpDiasDura(x, d); return ld != null ? ld > n : (x.stock || 0) > 0 && !(x.venta > 0); }, `le dura más de ${n} días`); });
-$("rpBlDrog").addEventListener("click", () => { if (!S.drogStk) return toast("Todavía se está leyendo el stock de droguería; intente en unos segundos.");
-  rpEliminarBloque(x => !((S.drogStk[x.c]?.[0] || 0) > 0), "droguería en 0", "pen"); });
+$("rpBlDrog").addEventListener("click", () => { if (rpDrog("00000") == null) return toast("Todavía se está leyendo el stock de droguería; intente en unos segundos.");
+  rpEliminarBloque(x => !((rpDrog(x.c) || 0) > 0), "droguería en 0", "pen"); });
 $("rpBlDesh").addEventListener("click", async () => { const a = S.rpBlUlt; if (!a) return;
   for (const [k, v] of a) v ? S.rpEleg.set(k, v) : S.rpEleg.delete(k); S.rpBlUlt = null; pintarRep(); toast("Se deshizo el último bloque");
   if (!S.prev) try { await rpGuardarEleg(); } catch (x) { avisar(x); } });
@@ -3069,7 +3072,7 @@ function rpComparar() {
   if (sucU) { const desde = Date.now() - (S.rpUrgDias || 14) * 864e5, U = new Map();
     for (const d of S.ped?.datos || []) { if (d.suc !== sucU || !d.cod || !d.f || +d.f < desde || ya.has(d.cod)) continue;
       const u = U.get(d.cod); if (!u) U.set(d.cod, { d, n: 1 }); else { u.n++; if (d.f > u.d.f) u.d = d; } }
-    for (const [c, { d, n }] of U) { const el = S.rpEleg?.get(rpElKey(r, c)), sd = S.drogStk ? +(S.drogStk[c]?.[0] || 0) : 0;
+    for (const [c, { d, n }] of U) { const el = S.rpEleg?.get(rpElKey(r, c)), sd = rpDrog(c) || 0;
       if (!el && !(sd > 0)) continue;
       const stK = S.karStock?.[c]?.[sucU]?.[0];
       out.push({ c, n: d.nom || el?.n || "", l: d.lab || el?.l || "", qr: 0, qe: null, qu: Math.max(1, Math.round(d.q || 1)), venta: 0, stock: stK != null ? +stK : 0,
@@ -3134,6 +3137,9 @@ document.addEventListener("click", e => { const kp = e.target.closest(".rp-kp");
   if (e.target.closest(".rp-kpv")) { S.rpKp.delete(c); v.textContent = ""; return; }
   const d = e.target.closest("[data-kp]"); if (d) { const t = ((S.rpKp.get(c) || "") + d.dataset.kp).replace(/^0+(?=\d)/, "").slice(0, 5); S.rpKp.set(c, t); v.textContent = t; return; }
   if (e.target.closest("[data-kpok]")) { const t = S.rpKp.get(c); if (t == null || t === "") return toast("Toque los números de la cantidad y luego ↵"); S.rpKp.delete(c); const q = +t; rpElegir(c, q, q ? "man" : "del"); } });
+// STOCK DE DROGUERÍA: siempre del último kardex (proy_config/maestro, el mismo de la ficha y de todos los módulos);
+// si todavía no se leyó, el de las listas publicadas
+const rpDrog = c => S.karStock ? +(S.karStock[c]?.["DROGUERIA FS"]?.[0] || 0) : S.drogStk ? +(S.drogStk[c]?.[0] || 0) : null;
 const rpAt = x => x.el ? x.el.q : x.res === "dif" || x.res === "urg" ? null : x.res === "exc" ? 0 : x.qr;
 const rpDeTxt = de => ({ rep: "del reporte", exc: "de su Excel", man: "escrita a mano", add: "añadido", del: "eliminado", pen: "pendiente" })[de] || "";
 function pintarRpCmp() {
@@ -3145,7 +3151,7 @@ function pintarRpCmp() {
   if (!E) { $("rpCmpTxt").innerHTML = `Todavía no subió su Excel de <b>${esc(rpNomSuc(rpCmpR()))}</b>. Súbalo para compararlo (cada sucursal se compara con su propio Excel y queda guardado).`; $("rpCmpRes").innerHTML = ""; $("rpCmpTabla").innerHTML = ""; return; }
   // stock de droguería (solo para ver; del último kardex del sistema)
   if (!S.drogStk) cargarDrogStk().then(() => { if (S.vista === "vRep") pintarRpCmp(); });
-  const sdV = c => S.drogStk ? +(S.drogStk[c]?.[0] || 0) : null, sdTxt = c => { const v = sdV(c); return v == null ? "…" : v > 0 ? `<b>${nf(Math.round(v * 100) / 100)}</b>` : '<span class="rojo-t">0</span>'; };
+  const sdV = c => rpDrog(c), sdTxt = c => { const v = sdV(c); return v == null ? "…" : v > 0 ? `<b>${nf(Math.round(v * 100) / 100)}</b>` : '<span class="rojo-t">0</span>'; };
   escucharRpNotas(); rpPrepararVentas(); const sucCmp = (rpCmpR() || {}).suc || "";
   const todos = rpComparar();
   // filtros de línea y familia (opciones: las de los productos de esta comparación)
@@ -3181,7 +3187,7 @@ $("rpCmp").addEventListener("change", async e => { const a = e.target.files[0]; 
   } catch (x) { toast(`«${a.name}»: ${x.message || x}`); } });
 $("rpLin").addEventListener("change", e => { S.rpLin = e.target.value; pintarRpCmp(); });
 // AÑADIR un producto que no está en la lista (nuevo o que la sucursal necesita): se busca por código o nombre y se elige la cantidad
-$("rpAddQ").addEventListener("input", async e => { await cargarCatalogo(); const l = buscarCat(e.target.value).slice(0, 8), sd = c => S.drogStk ? +(S.drogStk[c]?.[0] || 0) : null;
+$("rpAddQ").addEventListener("input", async e => { await cargarCatalogo(); const l = buscarCat(e.target.value).slice(0, 8), sd = c => rpDrog(c);
   $("rpAddLista").innerHTML = l.map(p => `<button type="button" data-rpadd="${esc(p.c)}"><code>${esc(p.c)}</code> ${esc(p.n)} <small class="muted">${esc(p.ln || "")} · droguería: ${sd(p.c) == null ? "…" : nf(Math.round(sd(p.c) * 100) / 100)}</small></button>`).join("");
   $("rpAddLista").hidden = !l.length; });
 $("rpAddLista").addEventListener("click", e => { const b = e.target.closest("[data-rpadd]"); if (!b) return; const p = prodCat(b.dataset.rpadd); if (!p) return;
@@ -3210,7 +3216,7 @@ $("rpCmpRes").addEventListener("click", e => { const b = e.target.closest("[data
 $("rpCmpXls").addEventListener("click", () => {
   const l = rpComparar().filter(x => rpEnVer(x) && rpPasaClas(x)); if (!l.length) return toast("No hay nada para descargar con estos filtros.");
   const r2 = v => v == null ? "" : Math.round(v * 100) / 100;
-  excelDe(l.map(x => ({ "Código": x.c, Medicamento: x.n, Laboratorio: x.l, Auxiliar: auxTxt(auxDe(x.c, x.l)), "Reporte (vendió − stock)": x.qr, "Su Excel": x.qe ?? "", Atender: rpAt(x) ?? "", Diferencia: (x.qe || 0) - x.qr, "Vendió": r2(x.venta), Stock: r2(x.stock), "Stock en el reporte": x.stkHoy ? r2(x.stockRep) : r2(x.stock), "Le dura (días)": rpDiasDura(x, rpCmpR()?.dias || 0) ?? (x.stock > 0 ? "sin venta" : ""), "Stock droguería": S.drogStk ? r2(+(S.drogStk[x.c]?.[0] || 0)) : "", "Notas y comentarios": rpNotas((rpCmpR() || {}).suc || "", x.c).map(n => n.t.replace(/^\S+ /, "") + (n.q ? " (" + n.q + ")" : "")).join(" · "), Resultado: RP_RES[x.res][0] + (x.por ? ": " + x.por : "") })),
+  excelDe(l.map(x => ({ "Código": x.c, Medicamento: x.n, Laboratorio: x.l, Auxiliar: auxTxt(auxDe(x.c, x.l)), "Reporte (vendió − stock)": x.qr, "Su Excel": x.qe ?? "", Atender: rpAt(x) ?? "", Diferencia: (x.qe || 0) - x.qr, "Vendió": r2(x.venta), Stock: r2(x.stock), "Stock en el reporte": x.stkHoy ? r2(x.stockRep) : r2(x.stock), "Le dura (días)": rpDiasDura(x, rpCmpR()?.dias || 0) ?? (x.stock > 0 ? "sin venta" : ""), "Stock droguería": rpDrog(x.c) == null ? "" : r2(rpDrog(x.c)), "Notas y comentarios": rpNotas((rpCmpR() || {}).suc || "", x.c).map(n => n.t.replace(/^\S+ /, "") + (n.q ? " (" + n.q + ")" : "")).join(" · "), Resultado: RP_RES[x.res][0] + (x.por ? ": " + x.por : "") })),
     "Comparación", "comparacion_" + rpNomSuc(rpCmpR() || {}).toLowerCase().replace(/\W+/g, "_"));
 });
 
