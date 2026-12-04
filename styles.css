@@ -909,3 +909,4 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 #pdLista .tabla-wrap { max-height: 78vh; overflow: auto } #pdTabla thead th { position: sticky; top: 0; z-index: 2; background: #eef2f8; box-shadow: 0 1px 0 #dfe4ec }
 .pd-prov { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 700; color: #6741d9; max-width: 170px; white-space: normal; line-height: 1.2 }
 .pd-labp { display: block; font-size: 10.5px; color: #888; margin-top: 1px }
+.rp-nota.rec { background: #ffe8cc; color: #b54708; border-left: 3px solid #f08c00 }

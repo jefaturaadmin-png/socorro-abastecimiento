@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612041700";
+const VERSION_PROY = "202612041800";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -3108,6 +3108,11 @@ function escucharRpNotas() {
   if (S.rpNotSub) return; S.rpNotSub = true; S.rpN = { gest: new Map(), resp: new Map(), bat: new Map(), reemp: new Map() };
   const vivo = (col, k) => S.subs.push(onSnapshot(collection(db, col), sn => { S.rpN[k] = new Map(sn.docs.map(d => [d.id, d.data()])); if (S.vista === "vRep") pintarRpCmp(); }, () => {}));
   vivo("gestion", "gest"); vivo("atencion_resp", "resp"); vivo("bloq_aten", "bat"); vivo("reemplazos", "reemp");
+  // observaciones de RECEPCIÓN DE PEDIDOS (lo que marca la sucursal al recibir: no llegó, llegó menos, vencido…) de los últimos 120 días
+  S.subs.push(onSnapshot(query(collection(db, "entrega_resp"), where("dia", ">=", new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10))), sn => {
+    const m = new Map(); for (const d of sn.docs) { const x = d.data(); if (x.anulado || (x.estado === "ok" && !x.nota)) continue;
+      const c = x.cod || d.id.split("__").pop(), k = (x.suc || "") + "|" + c; (m.get(k) || m.set(k, []).get(k)).push(x); }
+    S.rpN.rec = m; if (S.vista === "vRep") pintarRpCmp(); }, () => {}));
   // pedidos de urgencia (los mismos que usa el módulo de cada sucursal) y los días que se consideran (criterio de Atención)
   S.subs.push(onSnapshot(doc(db, "proy_config", "atencion_cfg"), d => { S.rpUrgDias = +d.data()?.def?.urgDias || 14; S.rpCfgProd = d.data()?.prod || {}; if (S.vista === "vRep") pintarRpCmp(); }, () => {}));
   cargarPedidos().then(() => { if (S.vista === "vRep") pintarRpCmp(); }).catch(() => {});
@@ -3130,6 +3135,10 @@ function rpNotas(suc, c) {
   const desde = Date.now() - (S.rpUrgDias || 14) * 864e5;
   const urg = (S.ped?.datos || []).filter(d => d.suc === suc && d.cod === c && d.f && +d.f >= desde).sort((a, b) => b.f - a.f);
   if (urg.length) l.push({ t: `⚡ Urgencia del ${urg[0].f.toLocaleDateString("es-PE")}${urg[0].q ? " · pidió " + nf(urg[0].q) : ""}${urg.length > 1 ? ` (${urg.length} pedidos)` : ""}`, q: urg[0].quien || "", k: "urg" });
+  // lo que observó la sucursal al recibir el pedido (Recepción de pedidos)
+  for (const x of (suc && N.rec?.get(suc + "|" + c)) || []) {
+    const est = x.x === "extra" ? "Llegó sin estar en la lista" : x.x ? "Observación general" : (entEst(x.estado)?.[1] || x.estado || "");
+    l.push({ t: "📦 Recepción: " + est + (x.q != null && x.q !== "" ? ` · llegó ${nf(+x.q)}` : "") + (x.nota ? ": " + x.nota : ""), q: [x.porNombre, x.dia ? x.dia.split("-").reverse().join("/") : ""].filter(Boolean).join(" · "), k: "rec" }); }
   const rv = N.reemp?.get(c); if (rv) l.push({ t: "🔁 Reemplazado por " + rv.nuevo + (rv.nNuevo ? " – " + rv.nNuevo : ""), q: "", k: "kr" });
   for (const [v, x] of N.reemp || []) if (x.nuevo === c) l.push({ t: "🔁 Reemplaza a " + v + (x.nViejo ? " – " + x.nViejo : ""), q: "", k: "kr" });
   return l;
