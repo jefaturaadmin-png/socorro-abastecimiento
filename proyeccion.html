@@ -354,6 +354,7 @@ main.sin-sesion > section { display: none !important }
 .bi-flecha small { font-family: var(--f-body, inherit); color: var(--muted) }
 body.solo-mapa .bar .tabs, body.solo-mapa .bar .seg, body.solo-kar .bar .tabs { display: none }
 body.solo-ficha [data-volver] { display: none }
+.su-nota { display: block; margin: 3px 0; background: #eef4ff; color: #1d4ed8; border-color: #c9d8f7; white-space: normal } .su-nota-x { border: 0; background: none; color: #b42318; cursor: pointer; font-size: 11px; padding: 0 2px }
 .km-filtros { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; padding: 14px 16px; margin-bottom: 12px }
 .km-prod { position: relative; flex: 1 1 340px; max-width: 520px } .km-prod input { width: 100% }
 .km-sug { position: absolute; z-index: 30; left: 0; right: 0; top: 100%; background: #fff; border: 1px solid #cdd5e0; border-radius: 8px; box-shadow: 0 8px 20px #0002; max-height: 340px; overflow: auto }
@@ -2377,6 +2378,15 @@ async function guardarRs() {
   } catch (x) { m(x?.code === 'permission-denied' ? 'Firebase no lo permitió: falta publicar las reglas nuevas.' : 'No se pudo guardar: ' + (x?.message || x)); }
 }
 $('xTabla').addEventListener('click', e => { const b = e.target.closest('[data-rs]'); if (b) { e.stopPropagation(); abrirResp(b.dataset.rs); } }, true);
+// NOTA de Abastecimiento: se agrega con su usuario, sin cambiar el comentario de la sucursal
+$('xTabla').addEventListener('click', async e => {
+  const b = e.target.closest('[data-nota]'), x = e.target.closest('[data-notax]'); if (!b && !x) return; e.stopPropagation();
+  const f = S.xFarm; if (!f) return;
+  try {
+    if (b) { const t = prompt(`Nota para ${f} · ${b.dataset.nota} ${nomDe(b.dataset.nota) || ''}\n(se agrega con su usuario; el comentario de la sucursal no cambia)`); if (t && t.trim()) await window.agregarNotaAt(f, b.dataset.nota, t); }
+    else if (confirm('¿Quitar esta nota?')) await window.quitarNotaAt(f, x.dataset.notax, +x.dataset.i);
+  } catch (err) { alert('No se pudo guardar la nota: ' + (err.message || err)); }
+}, true);
 $('rsDlg').addEventListener('click', async e => {
   if (e.target.closest('[data-rscerrar]') || e.target === $('rsDlg')) return $('rsDlg').close();
   const a = e.target.closest('[data-rsadd]'); if (a) { const c = a.dataset.rsadd; if (!RS.alts.some(x => x.c === c) && RS.alts.length < 3) RS.alts.push({ c, n: nomDe(c) }); $('rsQ').value = ''; $('rsSug').innerHTML = ''; return pintarRsForm(); }
@@ -2433,7 +2443,7 @@ function pintarStk() {
         if (m === k.best) cls.push('best'); if (m === sel) cls.push('sel'); return `<td class="${cls.join(' ')}" data-m="${esc(m)}" title="Usar ${esc(m)}">${pct(x.wape)}</td>`; }).join('')}
       <td class="n sep">${r.vd ? fmtS(p, conv(p, r.vd)) : '<span class="z">0</span>'}</td><td class="n dura${r.vd > 0 && r.st / r.vd < S.xSeg ? ' corta' : ''}">${r.vd > 0 ? nf0.format(Math.round(r.st / r.vd)) + ' d' : r.st > 0 ? '<span class="z">sin venta</span>' : '<span class="z">·</span>'}</td>
       <td class="n sep">${fmtE(p, conv(p, r.nec))}</td><td class="n comprar">${r.nota ? `<span class="z">${esc(r.nota)}</span>` : r.cmp ? fmt(conv(p, r.cmp)) : '<span class="z">·</span>'}</td>${drog ? '' : (() => { const a = ateDe(p), sv = r.st + (a || 0) - r.nec, sob = a ? sobraFr(p, sv) : '', falta = a && sob && sv < 0;
-        return `<td class="n sep ate">${a == null ? '<span class="z">…</span>' : a ? fmt(conv(p, a)) : '<span class="z">0</span>'}</td><td class="n">${+p.fr > 1 ? nf0.format(p.fr) : '1'}</td><td class="n sob${falta ? ' falta' : ''}" ${falta ? 'title="No le alcanza: esto le va a faltar para cubrir los días"' : ''}>${sob ? (falta ? 'falta ' + sob.replace('−', '') : sob) : '<span class="z">·</span>'}</td>`; })()}${drog ? '' : `<td class="rs-td">${notasCol(r)}${r.resp ? `<span class="tag su-resp ${esc(r.resp.estado)}" title="${esc('Comentario de ' + (r.resp.por || 'la sucursal') + (r.resp.fh ? ' · ' + fFH(r.resp.fh) : ''))}">💬 ${esc(r.resp.txt)}${r.resp.por || r.resp.fh ? ` <small class="fh">· ${esc([r.resp.por, fFH(r.resp.fh)].filter(Boolean).join(' · '))}</small>` : ''}</span>` : ''}${edita ? `<button type="button" class="btn sm rs-btn" data-rs="${esc(p.c)}">${r.resp ? '✏️ Cambiar' : '💬 Comentar'}</button>` : r.resp ? '' : '<span class="z">·</span>'}</td>`}</tr>`;
+        return `<td class="n sep ate">${a == null ? '<span class="z">…</span>' : a ? fmt(conv(p, a)) : '<span class="z">0</span>'}</td><td class="n">${+p.fr > 1 ? nf0.format(p.fr) : '1'}</td><td class="n sob${falta ? ' falta' : ''}" ${falta ? 'title="No le alcanza: esto le va a faltar para cubrir los días"' : ''}>${sob ? (falta ? 'falta ' + sob.replace('−', '') : sob) : '<span class="z">·</span>'}</td>`; })()}${drog ? '' : `<td class="rs-td">${notasCol(r)}${r.resp ? `<span class="tag su-resp ${esc(r.resp.estado)}" title="${esc('Comentario de ' + (r.resp.por || 'la sucursal') + (r.resp.fh ? ' · ' + fFH(r.resp.fh) : ''))}">💬 ${esc(r.resp.txt)}${r.resp.por || r.resp.fh ? ` <small class="fh">· ${esc([r.resp.por, fFH(r.resp.fh)].filter(Boolean).join(' · '))}</small>` : ''}</span>` : ''}${(window.notasAt?.(f, p.c) || []).map((n, i) => `<span class="tag su-nota" title="${esc('Nota de ' + (n.por || 'Abastecimiento') + ' · ' + fFH(n.fh))}">📝 ${esc(n.txt)} <small class="fh">· ${esc([n.por, fFH(n.fh)].filter(Boolean).join(' · '))}</small>${esAdminP() ? ` <button type="button" class="su-nota-x" data-notax="${esc(p.c)}" data-i="${i}" title="Quitar esta nota">✕</button>` : ''}</span>`).join('')}${edita ? `<button type="button" class="btn sm rs-btn" data-rs="${esc(p.c)}">${r.resp ? '✏️ Cambiar' : '💬 Comentar'}</button>` : r.resp || (window.notasAt?.(f, p.c) || []).length ? '' : '<span class="z">·</span>'}${esAdminP() && f ? ` <button type="button" class="btn sm rs-btn" data-nota="${esc(p.c)}" title="Agregar una nota con su usuario (no cambia el comentario de la sucursal)">➕ Nota</button>` : ''}</td>`}</tr>`;
   }
   if (!vis.length) h += `<tr><td class="c0"></td><td class="c1" colspan="${(S.verMet ? mets.length : 0) + (drog ? 7 : 11)}">Nada que mostrar con estos filtros.</td></tr>`;
   $('xTabla').innerHTML = h + '</tbody>'; ajustarC0($('xTabla'));
@@ -3110,7 +3120,7 @@ window.iniciarKardex = iniciar;
 <script src="mapa.js?v=202610270100"></script>
 <script src="planos.js?v=202611231100"></script>
 <script src="frepple.js?v=202611042300"></script>
-<script src="sucursales.js?v=202611201800"></script>
+<script src="sucursales.js?v=202612041700"></script>
 <script src="estadistica.js?v=202611190300"></script>
 <script src="fx.js?v=202611050400"></script>
 <script type="module" src="proyeccion.js?v=202612041400"></script>

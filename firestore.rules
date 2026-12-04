@@ -138,6 +138,11 @@ service cloud.firestore {
     // comentario de la sucursal sobre cada producto (en el módulo de cada sucursal): id "<SUCURSAL>__<codpro>"
     // lo escriben los usuarios de esa sucursal o Abastecimiento; cada sucursal ve los suyos
     function suSucursal(suc) { return esAdmin() || (conSucursal() && suc == perfil().get('farmacia', '')); }
+    // notas de Abastecimiento sobre un producto de una sucursal (no cambian el comentario de la sucursal; la sucursal las lee)
+    match /atencion_nota/{id} {
+      allow read: if publica() || esAdmin() || suSucursal(resource.data.suc);
+      allow write: if esAdmin() || publica();
+    }
     match /atencion_resp/{id} {
       allow read: if publica() || suSucursal(resource.data.suc);
       allow create, update: if suSucursal(request.resource.data.suc)

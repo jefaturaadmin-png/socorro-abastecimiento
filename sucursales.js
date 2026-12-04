@@ -483,6 +483,31 @@
   // guardar o quitar el comentario de una sucursal sobre un producto (atencion_resp/{SUCURSAL}__{código})
   window.guardarResp = (f, c, d) => FB.setDoc(FB.doc(FB.db, 'atencion_resp', f + '__' + c), window.parent.JSON.parse(JSON.stringify({ ...d, suc: f, codpro: c })));
   window.borrarResp = (f, c) => FB.deleteDoc(FB.doc(FB.db, 'atencion_resp', f + '__' + c));
+  // NOTAS DE ABASTECIMIENTO sobre un producto de una sucursal (atencion_nota/{SUCURSAL}__{código} = { suc, codpro, notas: [{ txt, por, uid, fh }] }):
+  // se AGREGAN con el usuario de quien escribe, sin cambiar el comentario de la sucursal; la sucursal también las ve
+  S.suNota = new Map();
+  function escucharNotasAt() {
+    if (escucharNotasAt.ok || !FB || S.ejemplo) return; escucharNotasAt.ok = true;
+    const pinta = docs => { S.suNota = new Map(docs.map(d => [d.id, d.data()])); if (S.vista === 'suc') window.pintarSuc(); else if (S.vista === 'stk' || S.vista === 'kar') render(); };
+    let parcial = false;
+    const un = FB.onSnapshot(FB.collection(FB.db, 'atencion_nota'), sn => pinta(sn.docs), () => {
+      if (parcial) return; parcial = true; try { un?.(); } catch {}
+      const f = window.parent?.miFarmUsuario?.(); if (!f || !FB.query) return;
+      FB.onSnapshot(FB.query(FB.collection(FB.db, 'atencion_nota'), FB.where('suc', '==', f)), sn => pinta(sn.docs), () => {});
+    });
+  }
+  window.escucharNotasAt = escucharNotasAt;
+  window.notasAt = (f, c) => S.suNota.get(f + '__' + c)?.notas || [];
+  window.agregarNotaAt = async (f, c, txt) => {
+    const ref = FB.doc(FB.db, 'atencion_nota', f + '__' + c), d = await FB.getDoc(ref), notas = d.exists() ? [...(d.data().notas || [])] : [];
+    notas.push({ txt: String(txt).trim().slice(0, 300), por: window.parent?.document?.getElementById('uNombre')?.textContent?.trim() || '', uid: FB.auth?.currentUser?.uid || '', fh: new Date().toISOString() });
+    await FB.setDoc(ref, window.parent.JSON.parse(JSON.stringify({ suc: f, codpro: c, notas })));
+  };
+  window.quitarNotaAt = async (f, c, i) => {
+    const ref = FB.doc(FB.db, 'atencion_nota', f + '__' + c), d = await FB.getDoc(ref); if (!d.exists()) return;
+    const notas = [...(d.data().notas || [])]; notas.splice(i, 1);
+    if (notas.length) await FB.setDoc(ref, window.parent.JSON.parse(JSON.stringify({ suc: f, codpro: c, notas }))); else await FB.deleteDoc(ref);
+  };
   // pedidos de urgencia de las últimas 2 semanas (módulo de urgencias): si la sucursal lo pidió y sigue en cero, se le manda
   // cuántos días hacia atrás se consideran los pedidos de urgencia (lo decide Abastecimiento; por defecto 14), en el criterio general
   const urgDias = () => Math.max(1, Math.round(+CFG.def.urgDias || 14));
@@ -512,7 +537,7 @@
   }
   window.refrescarUrgencias = () => cargarUrgencias(true);
   window.urgenciaDe = (f, c) => URG.get(f + '__' + c) || null;
-  window.prepAtencion = async () => { escucharCfg(); escucharResp(); cargarUrgencias(); await cargarCfg(); for (let i = 0; i < 40 && !cfgListo; i++) await new Promise(r => setTimeout(r, 250)); await cargarRespuestas(); };
+  window.prepAtencion = async () => { escucharCfg(); escucharResp(); escucharNotasAt(); cargarUrgencias(); await cargarCfg(); for (let i = 0; i < 40 && !cfgListo; i++) await new Promise(r => setTimeout(r, 250)); await cargarRespuestas(); };
   window.atencionListo = () => cfgListo || S.ejemplo;
   window.criterioSuc = f => cfgSuc(f);
   window.criterioVer = () => cfgListo ? 'ok' + cfgVer : '';   // vacío mientras no se lea el criterio guardado
