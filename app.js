@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612041400";
+const VERSION_PROY = "202612041500";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -1988,6 +1988,19 @@ function rpVentasTxt(c, f) {
     (r.conDias ? `<span class="rp-vs">${MES_C[+r.act.slice(5) - 1]}: ${r.sem.map((v, i) => `S${i + 1} <b>${n(v)}</b>`).join(" · ") || "–"}</span>` : "");
 }
 $("fichaDlg").addEventListener("click", e => { if (e.target.closest("[data-cerrar-dlg]") || e.target === $("fichaDlg")) $("fichaDlg").close(); });
+// PROVEEDOR de la última compra: del kardex guardado (las compras de «Kardex por producto»); se leen una vez con la ficha escondida
+S.provUlt = null;
+function cargarProvs() {
+  if (S.provCarga) return; S.provCarga = true;
+  const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
+  let n = 0; const t = setInterval(async () => { let w = null; try { w = fr.contentWindow; } catch {}
+    if (!w?.kardexCompras) { if (++n > 120) clearInterval(t); return; } clearInterval(t);
+    try { const r = await w.kardexCompras("", ""), m = new Map();
+      for (const c of r.compras) { const x = m.get(c.cod); if (!x || c.fecha > x.f) m.set(c.cod, { f: c.fecha, cli: c.cli }); }
+      S.provUlt = m; if (S.vista === "vPed") pintarPedidos(); } catch (e) { console.warn("proveedores", e); } }, 1000);
+}
+// el guardado en el maestro (desde el próximo kardex) o, si no, el de la última compra guardada de ese producto
+const provUlt = (c, u) => u?.[3] || S.provUlt?.get(c)?.cli || (cargarProvs(), "");
 const bloqueadosAhora = () => [...S.bloqueos.values()].filter(d => d.estado === "bloqueado");
 $("aCsv").addEventListener("click", () => {
   const filas = bloqueadosAhora().filter(d => !S.af.farm || d.farmacia === S.af.farm);
@@ -2402,7 +2415,7 @@ function pintarTableroUrg(P) {
   const leDuraSuc = d => { const v = leDuraSucV(d); return v == null ? '<span class="muted">–</span>' : v === Infinity ? '<span class="muted">sin venta</span>' : `<span class="${v < 7 ? "rojo-t" : ""}">${nf(v)} d</span>`; };
   const ultCompTxt = c => { const u = c && S.ultCompra?.[c]; if (!u) return '<span class="muted">–</span>';
     const [a, m, di] = u[0].slice(0, 10).split("-"), dias = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(+a, m - 1, +di)) / 864e5);
-    return `${di}/${m}/${a.slice(2)} · <b>${nf(Math.round(u[1] * 100) / 100)}</b><br><small class="muted">hace ${nf(dias)} día${dias === 1 ? "" : "s"}</small>${u[3] ? `<small class="pd-prov" title="A quién se le hizo la última compra">${esc(u[3])}</small>` : ""}`; };
+    return `${di}/${m}/${a.slice(2)} · <b>${nf(Math.round(u[1] * 100) / 100)}</b><br><small class="muted">hace ${nf(dias)} día${dias === 1 ? "" : "s"}</small>${provUlt(c, u) ? `<small class="pd-prov" title="A quién se le hizo la última compra">${esc(provUlt(c, u))}</small>` : ""}`; };
   const ultAbTxt = d => { const u = d.suc && S.ultAbast?.[d.cod]?.[d.suc]; if (!u) return '<span class="muted">–</span>';
     const [a, m, di] = u[0].slice(0, 10).split("-"), dias = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(+a, m - 1, +di)) / 864e5);
     return `${di}/${m}/${a.slice(2)} · <b>${nf(Math.round(u[1] * 100) / 100)}</b><br><small class="muted">hace ${nf(dias)} día${dias === 1 ? "" : "s"}</small>`; };
