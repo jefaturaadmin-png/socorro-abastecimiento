@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612041200";
+const VERSION_PROY = "202612041300";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -3217,10 +3217,10 @@ $("rpCmpTabla").addEventListener("click", e => { const b = e.target.closest("[da
 $("rpCmpVer").addEventListener("change", e => { S.rpCmpVer = e.target.value; pintarRpCmp(); });
 $("rpCmpRes").addEventListener("click", e => { const b = e.target.closest("[data-rpcmpver]"); if (!b) return; S.rpCmpVer = S.rpCmpVer === b.dataset.rpcmpver ? "" : b.dataset.rpcmpver; pintarRpCmp(); });
 // EXCEL RESUMIDO: lo mismo que se está viendo (la parte y los filtros), solo código, medicamento, laboratorio, auxiliar y cantidad;
-// ordenado por auxiliar (1, 2, 3… y al final los que no tienen) y dentro de cada uno de la A a la Z
+// ordenado por auxiliar (1, 2, 3… y al final los que no tienen), dentro de cada uno por LABORATORIO de la A a la Z (y luego el medicamento)
 $("rpCmpXlsR").addEventListener("click", () => {
   const l = rpComparar().filter(x => rpEnVer(x) && rpPasaClas(x)); if (!l.length) return toast("No hay nada para descargar con estos filtros.");
-  const filas = l.map(x => ({ x, a: auxDe(x.c, x.l) || 0 })).sort((p, q) => (p.a || 99) - (q.a || 99) || p.x.n.localeCompare(q.x.n, "es"))
+  const filas = l.map(x => ({ x, a: auxDe(x.c, x.l) || 0 })).sort((p, q) => (p.a || 99) - (q.a || 99) || p.x.l.localeCompare(q.x.l, "es") || p.x.n.localeCompare(q.x.n, "es"))
     .map(({ x, a }) => ({ "Código": x.c, Medicamento: x.n, Laboratorio: x.l, Auxiliar: auxTxt(a), Cantidad: rpAt(x) ?? "" }));
   excelDe(filas, "Resumen", "resumen_" + rpNomSuc(rpCmpR() || {}).toLowerCase().replace(/\W+/g, "_"));
 });
