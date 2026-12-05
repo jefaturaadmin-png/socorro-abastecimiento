@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612051100";
+const VERSION_PROY = "202612051200";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -2045,9 +2045,12 @@ function sgFilas() {
     const env = (S.sg.env?.get(k) || []), dentro = env.filter(e => e.fecha >= desdeF && e.fecha < sigF), antes = env.filter(e => e.fecha < desdeF);
     const enviado = Math.round(dentro.reduce((a, e) => a + e.q, 0) * 1000) / 1000, pidio = +d.q || 1;
     const est = enviado >= pidio - 1e-6 ? "ok" : enviado > 0 ? "parcial" : "falta";
+    // las veces que esa sucursal pidió el mismo producto (en las fechas elegidas)
+    const veces = lista.filter(x => { const di = fLoc(x.f).slice(0, 10); return (!de || di >= de) && (!ha || di <= ha) && !!x.asig === !!d.asig; });
     out.push({ d, dia, pidio, enviado, pend: Math.max(0, Math.round((pidio - enviado) * 1000) / 1000), dentro, ult: antes[antes.length - 1] || null, est,
-      sinKar: S.sg.desdeEnv && dia < S.sg.desdeEnv }); }
-  return out.reverse();
+      sinKar: S.sg.desdeEnv && dia < S.sg.desdeEnv, veces, ultimo: veces[veces.length - 1] === d }); }
+  // «Solo el último pedido»: una fila por sucursal y producto (el más reciente)
+  return (S.sg.soloUlt ? out.filter(x => x.ultimo) : out).reverse();
 }
 const SG_EST = { ok: ["🟢 Atendido", "verde"], parcial: ["🟡 Parcial · queda pendiente", "amb"], falta: ["🔴 Falta atender", "rojo"] };
 function pintarSeg() {
@@ -2066,7 +2069,7 @@ function pintarSeg() {
   $("sgTabla").innerHTML = `<thead><tr><th>Pedido / asignación</th><th>Sucursal</th><th>Producto</th><th class="der">Pidió</th><th>Último abastecimiento (antes del pedido)</th><th class="der">Stock droguería</th><th class="der">Stock suc. hoy</th><th>Le llegó después del pedido</th><th class="der">Pendiente</th><th>Estado</th></tr></thead><tbody>` +
     (l.length ? l.slice(0, 1500).map(x => { const d = x.d, s0 = sd(d.cod), sh = S.karStock?.[d.cod]?.[d.suc]?.[0];
       return `<tr><td class="f">${d.asig ? `<span class="chip azul">🚚 Asignado</span><br>reparto ${fCorta(fLoc(d.f))}${S.perfil?.rol === "admin" ? ` <button type="button" class="ab-x" data-sgdel="${esc(d.id)}" title="Quitar esta asignación">✕</button>` : ""}` : `<span class="chip amb">⚡ Urgencia</span><br>${d.f.toLocaleString("es-PE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" })}`}</td><td><b>${esc(corto(d.suc))}</b></td>
-        <td class="p"><a href="#" class="rp-fp" data-fichap="${esc(d.cod)}" data-fichaf="${esc(d.suc)}"><b>${esc(nomProd(d))}</b></a><code>${esc(d.cod)}</code>${d.lab ? `<small class="pd-labp">${esc(d.lab)}</small>` : ""}${d.quien ? `<small class="pd-labp">${d.asig ? "asignó" : "pidió"}: ${esc(d.quien)}</small>` : ""}${d.asig && d.mot ? `<small class="pd-labp">📝 ${esc(d.mot)}</small>` : ""}</td>
+        <td class="p"><a href="#" class="rp-fp" data-fichap="${esc(d.cod)}" data-fichaf="${esc(d.suc)}"><b>${esc(nomProd(d))}</b></a><code>${esc(d.cod)}</code>${d.lab ? `<small class="pd-labp">${esc(d.lab)}</small>` : ""}${d.quien ? `<small class="pd-labp">${d.asig ? "asignó" : "pidió"}: ${esc(d.quien)}</small>` : ""}${x.veces.length > 1 ? `<small class="pd-rep" title="${esc(x.veces.map(v => v.f.toLocaleString("es-PE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + " · " + (v.q || 1)).join("\n"))}">🔁 ${d.asig ? "asignado" : "pedido"} ${x.veces.length} veces · ${esc(x.veces.map(v => fCorta(fLoc(v.f)) + " (" + (v.q || 1) + ")").join(", "))}</small>` : ""}${d.asig && d.mot ? `<small class="pd-labp">📝 ${esc(d.mot)}</small>` : ""}</td>
         <td class="der"><b>${nn(x.pidio)}</b></td><td>${x.ult ? `${fCorta(x.ult.fecha)} · <b>${nn(x.ult.q)}</b>` : x.sinKar ? '<span class="muted">sin kardex de esas fechas</span>' : '<span class="muted">–</span>'}</td>
         <td class="der">${s0 == null ? "…" : s0 > 0 ? `<b>${nn(s0)}</b>` : '<span class="rojo-t">0</span>'}</td><td class="der">${sh == null ? '<span class="muted">–</span>' : nn(+sh)}</td>
         <td>${x.dentro.length ? x.dentro.map(e => `${fCorta(e.fecha)} · <b>${nn(e.q)}</b>`).join("<br>") : '<span class="muted">nada</span>'}</td>
@@ -2090,13 +2093,15 @@ $("sgAOk").addEventListener("click", async () => {
 $("sgTabla").addEventListener("click", async e => { const b = e.target.closest("[data-sgdel]"); if (!b) return; if (!confirm("¿Quitar esta asignación de reparto?")) return;
   try { await deleteDoc(doc(db, "asignaciones", b.dataset.sgdel)); } catch (x) { avisar(x); } });
 $("sgOri").addEventListener("change", pintarSeg);
+$("sgRepL").addEventListener("click", e => { const b = e.target.closest("[data-sgrep]"); if (!b) return; S.sg.soloUlt = b.dataset.sgrep === "1";
+  document.querySelectorAll("#sgRepL [data-sgrep]").forEach(x => x.classList.toggle("act", x === b)); pintarSeg(); });
 $("sgRes").addEventListener("click", e => { const b = e.target.closest("[data-sgver]"); if (!b) return; S.sg.ver = b.dataset.sgver; pintarSeg(); });
 ["sgSuc", "sgHa"].forEach(id => $(id).addEventListener("change", pintarSeg));
 $("sgDe").addEventListener("change", () => { if (S.sg.desdeEnv && new Date($("sgDe").value) - new Date(S.sg.desdeEnv) < 120 * 864e5 - 1) { S.sg.env = null; } pintarSeg(); });
 $("sgQ").addEventListener("input", pintarSeg);
 $("sgXls").addEventListener("click", () => { const ver = S.sg.ver || "", l = sgFilas().filter(x => !ver || x.est === ver); if (!l.length) return toast("No hay nada para descargar.");
   const r2 = v => Math.round(v * 100) / 100;
-  excelDe(l.map(x => ({ Origen: x.d.asig ? "Asignación de reparto" : "Urgencia", "Fecha del pedido": x.d.asig ? fLoc(x.d.f).slice(0, 10) : fLoc(x.d.f).slice(0, 16), Sucursal: corto(x.d.suc), "Código": x.d.cod, Producto: nomProd(x.d), Laboratorio: x.d.lab || "", Pidió: r2(x.pidio), "Quién pidió": x.d.quien || "",
+  excelDe(l.map(x => ({ Origen: x.d.asig ? "Asignación de reparto" : "Urgencia", "Veces que lo pidió": x.veces.length, "Fechas en que lo pidió": x.veces.map(v => fCorta(fLoc(v.f)) + " (" + (v.q || 1) + ")").join(" · "), "Fecha del pedido": x.d.asig ? fLoc(x.d.f).slice(0, 10) : fLoc(x.d.f).slice(0, 16), Sucursal: corto(x.d.suc), "Código": x.d.cod, Producto: nomProd(x.d), Laboratorio: x.d.lab || "", Pidió: r2(x.pidio), "Quién pidió": x.d.quien || "",
     "Último abastecimiento": x.ult ? fCorta(x.ult.fecha) : "", "Cant. último abastecimiento": x.ult ? r2(x.ult.q) : "", "Stock droguería": S.drogStk ? r2(+(S.drogStk[x.d.cod]?.[0] || 0)) : "",
     "Le llegó después": r2(x.enviado), "Fechas de lo que llegó": x.dentro.map(e => fCorta(e.fecha) + " (" + r2(e.q) + ")").join(" · "), Pendiente: r2(x.pend), Estado: SG_EST[x.est][0].replace(/^\S+ /, "") })),
     "Seguimiento", "seguimiento_urgencias"); });
