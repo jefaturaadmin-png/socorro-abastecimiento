@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612051000";
+const VERSION_PROY = "202612051100";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -2011,6 +2011,14 @@ S.sg = { env: null, cargando: false };
 { const h = new Date(), iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; $("sgHa").value = iso(h); $("sgDe").value = iso(new Date(h - 30 * 864e5)); }
 const fLoc = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
 const fCorta = t => t ? `${t.slice(8, 10)}/${t.slice(5, 7)}/${t.slice(2, 4)}` : "";
+// ASIGNACIONES DE REPARTO (asignaciones/{id} = { suc, cod, nom, lab, q, fecha: "AAAA-MM-DD", nota, porNombre, porUid, creado }): se siguen como una urgencia
+S.asig = null;
+function escucharAsig() {
+  if (S.asigSub) return; S.asigSub = true;
+  S.subs.push(onSnapshot(collection(db, "asignaciones"), sn => { S.asig = sn.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (S.vista === "vSeg") pintarSeg(); else if (S.vista === "vRep") pintarRpCmp(); }, () => { S.asig = []; }));
+  S.subs.push(() => { S.asigSub = false; S.asig = null; });
+}
 async function sgCargarEnvios() {
   if (S.sg.cargando) return; S.sg.cargando = true; $("sgEst").textContent = "Leyendo los envíos del kardex…";
   const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
@@ -2021,14 +2029,17 @@ async function sgCargarEnvios() {
     for (const l of m.values()) l.sort((a, b) => a.fecha.localeCompare(b.fecha));
     S.sg.env = m; S.sg.desdeEnv = fLoc(desde).slice(0, 10); S.sg.meses = r.meses; $("sgEst").textContent = "";
   } catch (e) { $("sgEst").textContent = "No se pudieron leer los envíos: " + (e.message || e); S.sg.env = new Map(); }
-  S.sg.cargando = false; if (S.vista === "vSeg") pintarSeg();
+  S.sg.cargando = false; if (S.vista === "vSeg") pintarSeg(); else if (S.vista === "vRep") pintarRpCmp();
 }
 function sgFilas() {
   const de = $("sgDe").value, ha = $("sgHa").value, suc = $("sgSuc").value, q = norm($("sgQ").value).trim();
-  const todos = (S.ped?.datos || []).filter(d => d.f && d.suc && d.cod).sort((a, b) => a.f - b.f);
+  const ori = $("sgOri").value;
+  const asg = (S.asig || []).map(a => ({ id: a.id, asig: true, suc: a.suc, cod: a.cod, nom: a.nom || prodCat(a.cod)?.n || "", lab: a.lab || prodCat(a.cod)?.ln || "", q: +a.q || 1,
+    f: new Date(a.fecha + "T00:00:00"), quien: a.porNombre || "", mot: a.nota || "" }));
+  const todos = [...(S.ped?.datos || []).filter(d => d.f && d.suc && d.cod), ...asg].sort((a, b) => a.f - b.f);
   const sig = new Map(), porClave = new Map(); for (const d of todos) { const k = d.suc + "|" + d.cod; (porClave.get(k) || porClave.set(k, []).get(k)).push(d); }
   const out = [];
-  for (const d of todos) { const dia = fLoc(d.f).slice(0, 10); if ((de && dia < de) || (ha && dia > ha) || (suc && d.suc !== suc)) continue;
+  for (const d of todos) { const dia = fLoc(d.f).slice(0, 10); if ((de && dia < de) || (ha && dia > ha) || (suc && d.suc !== suc) || (ori === "urg" && d.asig) || (ori === "asig" && !d.asig)) continue;
     if (q && !norm(`${d.cod} ${nomProd(d)} ${d.lab || ""}`).includes(q)) continue;
     const k = d.suc + "|" + d.cod, lista = porClave.get(k), i = lista.indexOf(d), sigF = lista[i + 1] ? fLoc(lista[i + 1].f) : "9999", desdeF = fLoc(d.f);
     const env = (S.sg.env?.get(k) || []), dentro = env.filter(e => e.fecha >= desdeF && e.fecha < sigF), antes = env.filter(e => e.fecha < desdeF);
@@ -2041,7 +2052,9 @@ function sgFilas() {
 const SG_EST = { ok: ["🟢 Atendido", "verde"], parcial: ["🟡 Parcial · queda pendiente", "amb"], falta: ["🔴 Falta atender", "rojo"] };
 function pintarSeg() {
   if (S.vista !== "vSeg") return;
-  cargarPedidos(); cargarDrogStk(); if (!S.sg.env && !S.sg.cargando) sgCargarEnvios();
+  cargarPedidos(); cargarDrogStk(); escucharAsig(); cargarCatalogo(); if (!S.sg.env && !S.sg.cargando) sgCargarEnvios();
+  if (!$("sgASucs").innerHTML) $("sgASucs").innerHTML = '<span class="muted">Sucursales:</span> ' + FARMACIAS.filter(f => /^ALMACEN /.test(f)).map(f => `<label class="check"><input type="checkbox" value="${esc(f)}"> ${esc(corto(f))}</label>`).join(" ");
+  if (!$("sgAF").value) $("sgAF").value = fLoc(new Date()).slice(0, 10);
   const sucs = [...new Set((S.ped?.datos || []).map(d => d.suc).filter(Boolean))].sort(); const v = $("sgSuc").value;
   $("sgSuc").innerHTML = `<option value="">Todas</option>` + sucs.map(f => `<option value="${esc(f)}" ${f === v ? "selected" : ""}>${esc(corto(f))}</option>`).join("");
   if (!S.ped) { $("sgTabla").innerHTML = '<tbody><tr class="vacia"><td>Leyendo los pedidos de urgencia…</td></tr></tbody>'; return; }
@@ -2050,10 +2063,10 @@ function pintarSeg() {
   $("sgRes").innerHTML = [["", "Todos", todas.length], ["falta", SG_EST.falta[0], n("falta")], ["parcial", SG_EST.parcial[0], n("parcial")], ["ok", SG_EST.ok[0], n("ok")]]
     .map(([k, t, c]) => `<button type="button" class="card ent-card${ver === k ? " act" : ""}" data-sgver="${k}"><b>${nf(c)}</b><small>${esc(t)}</small></button>`).join("");
   const nn = v => nf(Math.round(v * 100) / 100), sd = c => S.drogStk ? +(S.drogStk[c]?.[0] || 0) : null;
-  $("sgTabla").innerHTML = `<thead><tr><th>Pedido</th><th>Sucursal</th><th>Producto</th><th class="der">Pidió</th><th>Último abastecimiento (antes del pedido)</th><th class="der">Stock droguería</th><th class="der">Stock suc. hoy</th><th>Le llegó después del pedido</th><th class="der">Pendiente</th><th>Estado</th></tr></thead><tbody>` +
+  $("sgTabla").innerHTML = `<thead><tr><th>Pedido / asignación</th><th>Sucursal</th><th>Producto</th><th class="der">Pidió</th><th>Último abastecimiento (antes del pedido)</th><th class="der">Stock droguería</th><th class="der">Stock suc. hoy</th><th>Le llegó después del pedido</th><th class="der">Pendiente</th><th>Estado</th></tr></thead><tbody>` +
     (l.length ? l.slice(0, 1500).map(x => { const d = x.d, s0 = sd(d.cod), sh = S.karStock?.[d.cod]?.[d.suc]?.[0];
-      return `<tr><td class="f">${d.f.toLocaleString("es-PE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" })}</td><td><b>${esc(corto(d.suc))}</b></td>
-        <td class="p"><a href="#" class="rp-fp" data-fichap="${esc(d.cod)}" data-fichaf="${esc(d.suc)}"><b>${esc(nomProd(d))}</b></a><code>${esc(d.cod)}</code>${d.lab ? `<small class="pd-labp">${esc(d.lab)}</small>` : ""}${d.quien ? `<small class="pd-labp">pidió: ${esc(d.quien)}</small>` : ""}</td>
+      return `<tr><td class="f">${d.asig ? `<span class="chip azul">🚚 Asignado</span><br>reparto ${fCorta(fLoc(d.f))}${S.perfil?.rol === "admin" ? ` <button type="button" class="ab-x" data-sgdel="${esc(d.id)}" title="Quitar esta asignación">✕</button>` : ""}` : `<span class="chip amb">⚡ Urgencia</span><br>${d.f.toLocaleString("es-PE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" })}`}</td><td><b>${esc(corto(d.suc))}</b></td>
+        <td class="p"><a href="#" class="rp-fp" data-fichap="${esc(d.cod)}" data-fichaf="${esc(d.suc)}"><b>${esc(nomProd(d))}</b></a><code>${esc(d.cod)}</code>${d.lab ? `<small class="pd-labp">${esc(d.lab)}</small>` : ""}${d.quien ? `<small class="pd-labp">${d.asig ? "asignó" : "pidió"}: ${esc(d.quien)}</small>` : ""}${d.asig && d.mot ? `<small class="pd-labp">📝 ${esc(d.mot)}</small>` : ""}</td>
         <td class="der"><b>${nn(x.pidio)}</b></td><td>${x.ult ? `${fCorta(x.ult.fecha)} · <b>${nn(x.ult.q)}</b>` : x.sinKar ? '<span class="muted">sin kardex de esas fechas</span>' : '<span class="muted">–</span>'}</td>
         <td class="der">${s0 == null ? "…" : s0 > 0 ? `<b>${nn(s0)}</b>` : '<span class="rojo-t">0</span>'}</td><td class="der">${sh == null ? '<span class="muted">–</span>' : nn(+sh)}</td>
         <td>${x.dentro.length ? x.dentro.map(e => `${fCorta(e.fecha)} · <b>${nn(e.q)}</b>`).join("<br>") : '<span class="muted">nada</span>'}</td>
@@ -2062,13 +2075,28 @@ function pintarSeg() {
   const ms = S.sg.meses || [];
   $("sgNota").textContent = `Se cuenta lo que llegó a la sucursal (CARGO ENVIO) desde el pedido hasta el siguiente pedido del mismo producto. Kardex guardado de ${ms[0] || "?"} a ${ms[ms.length - 1] || "?"}: lo que llegó después del último kardex subido todavía no se ve.`;
 }
+// asignar reparto: un documento por sucursal elegida
+$("sgAProd").addEventListener("input", e => { const t = e.target.value.trim(); if (t.length < 2 || /·/.test(t)) return;
+  $("sgAList").innerHTML = buscarCat(t).map(p => `<option value="${esc(p.c + " · " + p.n)}">`).join(""); });
+$("sgAOk").addEventListener("click", async () => {
+  const t = $("sgAProd").value.trim(), c = (t.split("·")[0] || "").trim(), p = prodCat(c), q = Math.round(+$("sgAQ").value || 0), fe = $("sgAF").value;
+  const sucs = [...$("sgASucs").querySelectorAll("input:checked")].map(i => i.value);
+  if (!p) return toast("Elija el producto de la lista (código · nombre)."); if (!(q > 0)) return toast("Escriba la cantidad."); if (!fe) return toast("Ponga la fecha del reparto."); if (!sucs.length) return toast("Marque al menos una sucursal.");
+  try { for (const f of sucs) await setDoc(doc(collection(db, "asignaciones")), { suc: f, cod: p.c, nom: p.n, lab: p.ln || "", q, fecha: fe, nota: $("sgANota").value.trim().slice(0, 120),
+      porNombre: S.perfil?.nombre || S.perfil?.usuario || "", porUid: S.perfil?.uid || "", creado: new Date().toISOString() });
+    toast(`Asignado: ${p.n} · ${q} a ${sucs.length} sucursal${sucs.length === 1 ? "" : "es"} para el ${fCorta(fe)}`);
+    $("sgAProd").value = ""; $("sgAQ").value = ""; $("sgANota").value = ""; $("sgASucs").querySelectorAll("input:checked").forEach(i => i.checked = false);
+  } catch (x) { avisar(x); } });
+$("sgTabla").addEventListener("click", async e => { const b = e.target.closest("[data-sgdel]"); if (!b) return; if (!confirm("¿Quitar esta asignación de reparto?")) return;
+  try { await deleteDoc(doc(db, "asignaciones", b.dataset.sgdel)); } catch (x) { avisar(x); } });
+$("sgOri").addEventListener("change", pintarSeg);
 $("sgRes").addEventListener("click", e => { const b = e.target.closest("[data-sgver]"); if (!b) return; S.sg.ver = b.dataset.sgver; pintarSeg(); });
 ["sgSuc", "sgHa"].forEach(id => $(id).addEventListener("change", pintarSeg));
 $("sgDe").addEventListener("change", () => { if (S.sg.desdeEnv && new Date($("sgDe").value) - new Date(S.sg.desdeEnv) < 120 * 864e5 - 1) { S.sg.env = null; } pintarSeg(); });
 $("sgQ").addEventListener("input", pintarSeg);
 $("sgXls").addEventListener("click", () => { const ver = S.sg.ver || "", l = sgFilas().filter(x => !ver || x.est === ver); if (!l.length) return toast("No hay nada para descargar.");
   const r2 = v => Math.round(v * 100) / 100;
-  excelDe(l.map(x => ({ "Fecha del pedido": fLoc(x.d.f).slice(0, 16), Sucursal: corto(x.d.suc), "Código": x.d.cod, Producto: nomProd(x.d), Laboratorio: x.d.lab || "", Pidió: r2(x.pidio), "Quién pidió": x.d.quien || "",
+  excelDe(l.map(x => ({ Origen: x.d.asig ? "Asignación de reparto" : "Urgencia", "Fecha del pedido": x.d.asig ? fLoc(x.d.f).slice(0, 10) : fLoc(x.d.f).slice(0, 16), Sucursal: corto(x.d.suc), "Código": x.d.cod, Producto: nomProd(x.d), Laboratorio: x.d.lab || "", Pidió: r2(x.pidio), "Quién pidió": x.d.quien || "",
     "Último abastecimiento": x.ult ? fCorta(x.ult.fecha) : "", "Cant. último abastecimiento": x.ult ? r2(x.ult.q) : "", "Stock droguería": S.drogStk ? r2(+(S.drogStk[x.d.cod]?.[0] || 0)) : "",
     "Le llegó después": r2(x.enviado), "Fechas de lo que llegó": x.dentro.map(e => fCorta(e.fecha) + " (" + r2(e.q) + ")").join(" · "), Pendiente: r2(x.pend), Estado: SG_EST[x.est][0].replace(/^\S+ /, "") })),
     "Seguimiento", "seguimiento_urgencias"); });
@@ -3206,6 +3234,11 @@ function rpNotas(suc, c) {
   const desde = Date.now() - (S.rpUrgDias || 14) * 864e5;
   const urg = (S.ped?.datos || []).filter(d => d.suc === suc && d.cod === c && d.f && +d.f >= desde).sort((a, b) => b.f - a.f);
   if (urg.length) l.push({ t: `⚡ Urgencia del ${urg[0].f.toLocaleDateString("es-PE")}${urg[0].q ? " · pidió " + nf(urg[0].q) : ""}${urg.length > 1 ? ` (${urg.length} pedidos)` : ""}`, q: urg[0].quien || "", k: "urg" });
+  // ASIGNADO PARA REPARTO (Seguimiento de urgencias) en los últimos 60 días, con su estado según el kardex (si ya se leyó)
+  for (const a of (S.asig || []).filter(a => a.suc === suc && a.cod === c && a.fecha >= fLoc(new Date(Date.now() - 60 * 864e5)).slice(0, 10))) {
+    const env = (S.sg.env?.get(suc + "|" + c) || []).filter(e => e.fecha >= a.fecha), llego = Math.round(env.reduce((s2, e) => s2 + e.q, 0) * 100) / 100;
+    const est = !S.sg.env ? "" : llego >= (+a.q || 1) ? " · 🟢 completo" : llego > 0 ? ` · 🟡 parcial (llegó ${nf(llego)})` : " · 🔴 pendiente";
+    l.push({ t: `🚚 Asignado para reparto el ${fCorta(a.fecha)}: ${nf(+a.q || 0)}${est}${a.nota ? " · " + a.nota : ""}`, q: a.porNombre || "", k: "asig" }); }
   // lo que observó la sucursal al recibir el pedido (Recepción de pedidos)
   for (const x of (suc && N.rec?.get(suc + "|" + c)) || []) {
     const est = x.x === "extra" ? "Llegó sin estar en la lista" : x.x ? "Observación general" : (entEst(x.estado)?.[1] || x.estado || "");
@@ -3248,7 +3281,7 @@ function pintarRpCmp() {
   // stock de droguería (solo para ver; del último kardex del sistema)
   if (!S.drogStk) cargarDrogStk().then(() => { if (S.vista === "vRep") pintarRpCmp(); });
   const sdV = c => rpDrog(c), sdTxt = c => { const v = sdV(c); return v == null ? "…" : v > 0 ? `<b>${nf(Math.round(v * 100) / 100)}</b>` : '<span class="rojo-t">0</span>'; };
-  escucharRpNotas(); rpPrepararVentas(); const sucCmp = (rpCmpR() || {}).suc || "";
+  escucharRpNotas(); rpPrepararVentas(); escucharAsig(); if (S.asig?.length && !S.sg.env && !S.sg.cargando) sgCargarEnvios(); const sucCmp = (rpCmpR() || {}).suc || "";
   const todos = rpComparar();
   // filtros de línea y familia (opciones: las de los productos de esta comparación)
   const opc = (k, sel, act) => { const v = [...new Set(todos.map(x => rpClasDe(x.n)[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b));

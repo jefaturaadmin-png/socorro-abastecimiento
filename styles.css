@@ -912,3 +912,6 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .rp-nota.rec { background: #ffe8cc; color: #b54708; border-left: 3px solid #f08c00 }
 .sg-wrap { max-height: 75vh; overflow: auto } #sgTabla thead th { position: sticky; top: 0; z-index: 2; background: #eef2f8 } .verde-t { color: #1f7a3e }
 #sgTabla td.p { min-width: 230px } #sgTabla td.f { white-space: nowrap }
+.sg-asig { padding: 12px 16px; margin: 12px 0 } .sg-asig summary { cursor: pointer } .sg-prod input { width: 340px; max-width: 100% }
+.sg-sucs { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin-top: 6px }
+.rp-nota.asig { background: #e7f5ff; color: #1864ab; border-left: 3px solid #339af0 }

@@ -228,6 +228,11 @@ service cloud.firestore {
     }
 
     // ---------- pedidos de urgencia: se guardan SOLO aquí (ya no en el formulario de Google). Nunca se cambian ni se borran. ----------
+    // asignaciones de reparto (Seguimiento de urgencias): las ve quien tiene perfil; las pone Abastecimiento
+    match /asignaciones/{id} {
+      allow read: if conPerfil();
+      allow write: if esAdmin() || publica() || tieneVista('segurg');
+    }
     match /urgencias/{id} {
       allow read: if conPerfil();
       allow create: if conPerfil() && request.resource.data.porUid == request.auth.uid

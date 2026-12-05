@@ -16,7 +16,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 <meta name="application-name" content="Abastecimiento">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:ital,wght@0,400;0,600;0,700;0,800;0,900;1,800;1,900&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612051000">
+<link rel="stylesheet" href="styles.css?v=202612051100">
 </head>
 <body>
   <!-- instalar la página como app en el celular -->
@@ -776,10 +776,21 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
         <label class="filtro">Sucursal <select id="sgSuc"><option value="">Todas</option></select></label>
         <label class="filtro">Pedidos desde <input type="date" id="sgDe"></label>
         <label class="filtro">Hasta <input type="date" id="sgHa"></label>
+        <label class="filtro">Origen <select id="sgOri"><option value="">Urgencias y asignaciones</option><option value="urg">Solo urgencias</option><option value="asig">Solo asignaciones de reparto</option></select></label>
         <label class="filtro">Buscar <input id="sgQ" type="search" placeholder="Producto, código…"></label>
         <button class="btn" type="button" id="sgXls"><svg width="18" height="18"><use href="#i-bajar"/></svg>Descargar Excel</button>
         <span class="muted" id="sgEst"></span>
       </div>
+      <details class="card sg-asig" id="sgAsigBox"><summary><b>➕ Asignar reparto</b> <span class="muted">(un producto que se va a repartir a una o varias sucursales en una fecha: se sigue igual que una urgencia y sale en Reposición por reportes)</span></summary>
+        <div class="filtros sg-fil">
+          <label class="filtro sg-prod">Producto <input id="sgAProd" list="sgAList" placeholder="Código o nombre…" autocomplete="off"><datalist id="sgAList"></datalist></label>
+          <label class="filtro">Cantidad (por sucursal) <input id="sgAQ" type="number" min="1" step="1" style="width:110px"></label>
+          <label class="filtro">Se repartirá el <input id="sgAF" type="date"></label>
+          <label class="filtro">Nota <input id="sgANota" maxlength="120" placeholder="Opcional"></label>
+          <button class="btn primario" type="button" id="sgAOk">Asignar</button>
+        </div>
+        <div class="sg-sucs" id="sgASucs"></div>
+      </details>
       <div class="ent-lista" id="sgRes"></div>
       <section class="card lista"><div class="tabla-wrap sg-wrap"><table class="tabla" id="sgTabla"></table></div></section>
       <p class="muted" id="sgNota"></p>
@@ -826,6 +837,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612051000"></script>
+<script type="module" src="app.js?v=202612051100"></script>
 </body>
 </html>
