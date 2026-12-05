@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612051500";
+const VERSION_PROY = "202612051600";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -2072,6 +2072,13 @@ function sgOtrasTxt(c, pidio) {
   const n1 = v => v == null ? "–" : nf(Math.round(v * 10) / 10);
   return l.map(o => `<div class="sg-otra"><b>${esc(corto(o.f))}</b> stock <b>${n1(o.st)}</b>${o.meses ? `<small>${o.meses.map(([m, v]) => `${MES_S[+m.slice(5) - 1]} ${n1(v)}`).join(" · ")}${o.mesAct ? ` · <b>${MES_S[+o.mesAct.slice(5) - 1]} ${n1(o.act)}</b>` : ""}${o.tot === 0 ? " · sin movimiento" : ""}</small>` : ""}</div>`).join("");
 }
+// venta de la sucursal que pidió (de la ficha): los 3 meses anteriores y el mes en curso
+function sgVentaSuc(c, f) {
+  let r = null; try { r = $("fichaFrame").contentWindow?.ventasRes?.(c, f); } catch {}
+  if (!r) return '<span class="muted">…</span>'; if (r.sin) return '<span class="muted">sin ventas</span>';
+  const n1 = v => v == null ? "–" : nf(Math.round(v * 10) / 10), act = r.sem ? r.sem.reduce((a, b) => a + b, 0) : null;
+  return r.meses.map(([m, v]) => `${MES_S[+m.slice(5) - 1]} <b>${n1(v)}</b>`).join("<br>") + (r.act ? `<br><span class="sg-act">${MES_S[+r.act.slice(5) - 1]} <b>${n1(act)}</b></span>` : "");
+}
 const SG_EST = { ok: ["🟢 Atendido", "verde"], parcial: ["🟡 Parcial · queda pendiente", "amb"], falta: ["🔴 Falta atender", "rojo"] };
 function pintarSeg() {
   if (S.vista !== "vSeg") return;
@@ -2086,16 +2093,16 @@ function pintarSeg() {
   $("sgRes").innerHTML = [["", "Todos", todas.length], ["falta_con", "🔴 Falta atender · CON stock en droguería", n("falta_con")], ["falta_sin", "🔴 Falta atender · SIN stock en droguería", n("falta_sin")], ["parcial", SG_EST.parcial[0], n("parcial")], ["ok", SG_EST.ok[0], n("ok")]]
     .map(([k, t, c]) => `<button type="button" class="card ent-card${ver === k ? " act" : ""}" data-sgver="${k}"><b>${nf(c)}</b><small>${esc(t)}</small></button>`).join("");
   const nn = v => nf(Math.round(v * 100) / 100), sd = c => S.drogStk ? +(S.drogStk[c]?.[0] || 0) : null;
-  $("sgTabla").innerHTML = `<thead><tr><th>Pedido</th><th>Suc.</th><th>Producto</th><th class="der">Pidió</th><th title="Último abastecimiento antes del pedido">Últ. abast.</th><th class="der" title="Stock de droguería (último kardex)">Drog.</th><th title="Última compra: fecha, cantidad y proveedor">Últ. compra</th><th class="der" title="Stock de la sucursal hoy (último kardex)">Stock suc.</th><th title="Lo que le llegó después del pedido">Llegó</th><th class="der">Pend.</th><th>Estado</th><th title="Si droguería no tiene: otras sucursales con stock para trasladar, con su venta de los 3 meses anteriores y el mes en curso">Trasladar de otra sucursal</th></tr></thead><tbody>` +
+  $("sgTabla").innerHTML = `<thead><tr><th>Pedido</th><th>Suc.</th><th>Producto</th><th class="der">Pidió</th><th title="Último abastecimiento antes del pedido">Últ. abast.</th><th class="der" title="Stock de droguería (último kardex)">Drog.</th><th title="Última compra: fecha, cantidad y proveedor">Últ. compra</th><th class="der" title="Stock de la sucursal hoy (último kardex)">Stock suc.</th><th title="Lo que vendió la sucursal que pidió: los 3 meses anteriores y el mes en curso (en los que faltan atender)">Venta suc.</th><th title="Lo que le llegó después del pedido">Llegó</th><th class="der">Pend.</th><th>Estado</th><th title="Si droguería no tiene: otras sucursales con stock para trasladar, con su venta de los 3 meses anteriores y el mes en curso">Trasladar de otra sucursal</th></tr></thead><tbody>` +
     (l.length ? l.slice(0, 1500).map(x => { const d = x.d, s0 = sd(d.cod), sh = S.karStock?.[d.cod]?.[d.suc]?.[0];
       return `<tr><td class="f">${d.asig ? `<span class="chip azul">🚚 Asignado</span><br>reparto ${fCorta(fLoc(d.f))}${S.perfil?.rol === "admin" ? ` <button type="button" class="ab-x" data-sgdel="${esc(d.id)}" title="Quitar esta asignación">✕</button>` : ""}` : `<span class="chip amb">⚡ Urgencia</span><br>${d.f.toLocaleString("es-PE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" })}`}</td><td><b>${esc(corto(d.suc))}</b></td>
         <td class="p"><a href="#" class="rp-fp" data-fichap="${esc(d.cod)}" data-fichaf="${esc(d.suc)}"><b>${esc(nomProd(d))}</b></a><code>${esc(d.cod)}</code>${d.lab ? `<small class="pd-labp">${esc(d.lab)}</small>` : ""}${d.quien ? `<small class="pd-labp">${d.asig ? "asignó" : "pidió"}: ${esc(d.quien)}</small>` : ""}${x.veces.length > 1 ? `<small class="pd-rep" title="${esc(x.veces.map(v => v.f.toLocaleString("es-PE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + " · " + (v.q || 1)).join("\n"))}">🔁 ${d.asig ? "asignado" : "pedido"} ${x.veces.length} veces · ${esc(x.veces.map(v => fCorta(fLoc(v.f)) + " (" + (v.q || 1) + ")").join(", "))}</small>` : ""}${d.asig && d.mot ? `<small class="pd-labp">📝 ${esc(d.mot)}</small>` : ""}</td>
         <td class="der"><b>${nn(x.pidio)}</b></td><td>${x.ult ? `${fCorta(x.ult.fecha)} · <b>${nn(x.ult.q)}</b>` : x.sinKar ? '<span class="muted">sin kardex de esas fechas</span>' : '<span class="muted">–</span>'}</td>
-        <td class="der">${s0 == null ? "…" : s0 > 0 ? `<b>${nn(s0)}</b>` : '<span class="rojo-t">0</span>'}</td><td>${(u => u ? `${fCorta(u.f)} · <b>${nn(u.q)}</b>${u.prov ? `<small class="pd-prov">${esc(u.prov)}</small>` : ""}` : '<span class="muted">–</span>')(sgUltComp(d.cod))}</td><td class="der">${sh == null ? '<span class="muted">–</span>' : nn(+sh)}</td>
+        <td class="der">${s0 == null ? "…" : s0 > 0 ? `<b>${nn(s0)}</b>` : '<span class="rojo-t">0</span>'}</td><td>${(u => u ? `${fCorta(u.f)} · <b>${nn(u.q)}</b>${u.prov ? `<small class="pd-prov">${esc(u.prov)}</small>` : ""}` : '<span class="muted">–</span>')(sgUltComp(d.cod))}</td><td class="der">${sh == null ? '<span class="muted">–</span>' : nn(+sh)}</td><td class="sg-vta">${x.est === "falta" ? sgVentaSuc(d.cod, d.suc) : '<span class="muted">–</span>'}</td>
         <td>${x.dentro.length ? x.dentro.map(e => `${fCorta(e.fecha)} · <b>${nn(e.q)}</b>`).join("<br>") : '<span class="muted">nada</span>'}</td>
         <td class="der ${x.pend > 0 ? "rojo-t" : ""}"><b>${x.pend > 0 ? nn(x.pend) : "–"}</b></td><td><span class="chip ${SG_EST[x.est][1]}">${SG_EST[x.est][0]}</span>${x.est !== "ok" && s0 > 0 ? '<br><small class="verde-t">hay stock en droguería para atender</small>' : ""}</td>
         <td class="sg-otras">${x.est !== "ok" && s0 != null && !(s0 > 0) ? sgOtrasTxt(d.cod, d.suc) : '<span class="muted">–</span>'}</td></tr>`; }).join("")
-      : '<tr class="vacia"><td colspan="12">No hay pedidos con estos filtros.</td></tr>') + "</tbody>";
+      : '<tr class="vacia"><td colspan="13">No hay pedidos con estos filtros.</td></tr>') + "</tbody>";
   const ms = S.sg.meses || [];
   $("sgNota").textContent = `Se cuenta lo que llegó a la sucursal (CARGO ENVIO) desde el pedido hasta el siguiente pedido del mismo producto. Kardex guardado de ${ms[0] || "?"} a ${ms[ms.length - 1] || "?"}: lo que llegó después del último kardex subido todavía no se ve.`;
 }
