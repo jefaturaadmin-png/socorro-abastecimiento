@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612051600";
+const VERSION_PROY = "202612051700";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -2054,7 +2054,11 @@ function sgFilas() {
 }
 // partes: «falta atender» se divide en con stock en droguería (se puede atender ya) y sin stock (hay que comprar)
 const sgDrog = c => S.drogStk ? +(S.drogStk[c]?.[0] || 0) : 0;
-const sgPasaVer = (x, ver) => !ver || (ver === "falta_con" ? x.est === "falta" && sgDrog(x.d.cod) > 0 : ver === "falta_sin" ? x.est === "falta" && !(sgDrog(x.d.cod) > 0) : x.est === ver);
+// stock de la sucursal que pidió hoy (último kardex); «sin stock» = menos de 1 (no tiene ni una caja entera)
+const sgStkSuc = (c, f) => +(S.karStock?.[c]?.[f]?.[0] || 0);
+const sgPasaVer = (x, ver) => !ver || (ver === "falta_con" ? x.est === "falta" && sgDrog(x.d.cod) > 0
+  : ver === "falta_con0" ? x.est === "falta" && sgDrog(x.d.cod) > 0 && sgStkSuc(x.d.cod, x.d.suc) < 1
+  : ver === "falta_sin" ? x.est === "falta" && !(sgDrog(x.d.cod) > 0) : x.est === ver);
 // última compra: fecha, cantidad y a quién (proveedor/distribuidor)
 const sgUltComp = c => { const u = S.ultCompra?.[c]; if (!u) return null; return { f: String(u[0]).slice(0, 10), q: u[1], prov: provUlt(c, u) }; };
 // OTRAS SUCURSALES con stock (último kardex) para trasladar cuando droguería no tiene: su stock y su venta
@@ -2090,7 +2094,7 @@ function pintarSeg() {
   if (!S.ped) { $("sgTabla").innerHTML = '<tbody><tr class="vacia"><td>Leyendo los pedidos de urgencia…</td></tr></tbody>'; return; }
   if (!S.sg.env) { $("sgTabla").innerHTML = '<tbody><tr class="vacia"><td>Leyendo los envíos del kardex…</td></tr></tbody>'; return; }
   const todas = sgFilas(), ver = S.sg.ver || "", l = todas.filter(x => sgPasaVer(x, ver)), n = k => todas.filter(x => sgPasaVer(x, k)).length;
-  $("sgRes").innerHTML = [["", "Todos", todas.length], ["falta_con", "🔴 Falta atender · CON stock en droguería", n("falta_con")], ["falta_sin", "🔴 Falta atender · SIN stock en droguería", n("falta_sin")], ["parcial", SG_EST.parcial[0], n("parcial")], ["ok", SG_EST.ok[0], n("ok")]]
+  $("sgRes").innerHTML = [["", "Todos", todas.length], ["falta_con", "🔴 Falta atender · CON stock en droguería", n("falta_con")], ["falta_con0", "🔥 Falta atender · CON stock en droguería y SIN stock en la sucursal", n("falta_con0")], ["falta_sin", "🔴 Falta atender · SIN stock en droguería", n("falta_sin")], ["parcial", SG_EST.parcial[0], n("parcial")], ["ok", SG_EST.ok[0], n("ok")]]
     .map(([k, t, c]) => `<button type="button" class="card ent-card${ver === k ? " act" : ""}" data-sgver="${k}"><b>${nf(c)}</b><small>${esc(t)}</small></button>`).join("");
   const nn = v => nf(Math.round(v * 100) / 100), sd = c => S.drogStk ? +(S.drogStk[c]?.[0] || 0) : null;
   $("sgTabla").innerHTML = `<thead><tr><th>Pedido</th><th>Suc.</th><th>Producto</th><th class="der">Pidió</th><th title="Último abastecimiento antes del pedido">Últ. abast.</th><th class="der" title="Stock de droguería (último kardex)">Drog.</th><th title="Última compra: fecha, cantidad y proveedor">Últ. compra</th><th class="der" title="Stock de la sucursal hoy (último kardex)">Stock suc.</th><th title="Lo que vendió la sucursal que pidió: los 3 meses anteriores y el mes en curso (en los que faltan atender)">Venta suc.</th><th title="Lo que le llegó después del pedido">Llegó</th><th class="der">Pend.</th><th>Estado</th><th title="Si droguería no tiene: otras sucursales con stock para trasladar, con su venta de los 3 meses anteriores y el mes en curso">Trasladar de otra sucursal</th></tr></thead><tbody>` +
