@@ -184,7 +184,8 @@ async function kmGuardar(nuevos) {   // nuevos: Map("mes|grupo" → [[numkar, in
     (enMem.get(mes) || enMem.set(mes, new Map()).get(mes)).set(g, o);
   }
   // índice de COMPRAS de cada mes que cambió (para «Rebates por factura»: así no se leen todos los movimientos al abrirlo)
-  for (const [mes, gs] of enMem) { msg(`Actualizando las compras de ${mes}…`); try { await kmIndiceCompras(mes, meta, gs); } catch (e) { console.warn("índice de compras", mes, e); } }
+  for (const [mes, gs] of enMem) { msg(`Actualizando las compras y envíos de ${mes}…`); try { await kmIndiceCompras(mes, meta, gs); } catch (e) { console.warn("índice de compras", mes, e); }
+    try { await kmIndiceEnvios(mes, meta, gs); } catch (e) { console.warn("índice de envíos", mes, e); } }
   return total;
 }
 const kmFirma = b => Object.keys(b || {}).sort((x, y) => x - y).map(k => b[k]).join(",");
@@ -199,6 +200,30 @@ async function kmIndiceCompras(mes, meta, enMem = new Map()) {
   m.c = id; m.cv = cv; if (prev) assetsShim.delete(prev).catch(() => {});
   return l;
 }
+// ENVÍOS a las sucursales («CARGO ENVIO» en el almacén de la sucursal) de un mes, para «Seguimiento de urgencias»: [numkar, cod, almacén, fecha, ingE, ingF]
+const kmEnviosDe = o => { const l = []; for (const x of o.r) { const t = o.t[x[5]] || "", alm = o.a[x[3]]; if (ENVIO.test(t) && alm !== DROG && (x[7] || x[8])) l.push([x[0], x[2], alm, x[4], x[7], x[8]]); } return l; };
+async function kmIndiceEnvios(mes, meta, enMem = new Map()) {
+  const m = meta[mes]; if (!m?.b) return [];
+  const l = []; for (const [g, a] of Object.entries(m.b)) l.push(...kmEnviosDe(enMem.get(g) || await kmLeer(a)));
+  const prev = m.e, { id } = await assetsShim.upload(new Blob([JSON.stringify(l)])), ev = kmFirma(m.b);
+  await setDoc(doc(db, "proy_config", "kmov"), { m: { [mes]: { e: id, ev } } }, { merge: true });
+  m.e = id; m.ev = ev; if (prev) assetsShim.delete(prev).catch(() => {});
+  return l;
+}
+// los envíos guardados entre dos fechas («AAAA-MM-DD»), en cajas (con la fracción de cada producto del maestro)
+const kmCacheEnv = new Map();
+window.kardexEnvios = async (desde = "", hasta = "", avance = () => {}) => {
+  const meta = await kmMeta(), meses = Object.keys(meta).filter(m => (!desde || m >= desde.slice(0, 7)) && (!hasta || m <= hasta.slice(0, 7))).sort();
+  const mae = await leerMaestro().catch(() => ({ prod: {} })), fr = c => +mae.prod?.[c]?.[1] || 1;
+  let hechas = 0; const out = [];
+  for (const mes of meses) { const m = meta[mes], k = mes + "|" + kmFirma(m.b); let l = kmCacheEnv.get(k);
+    if (!l) { if (m.e && m.ev === kmFirma(m.b)) { const r = await assetsShim.fetch(m.e); l = r.ok ? await r.json() : null; }
+      if (!l) { try { l = await kmIndiceEnvios(mes, meta); } catch { l = []; for (const a of Object.values(m.b || {})) l.push(...kmEnviosDe(await kmLeer(a))); } }
+      kmCacheEnv.set(k, l); }
+    for (const x of l) if ((!desde || x[3].slice(0, 10) >= desde) && (!hasta || x[3].slice(0, 10) <= hasta)) out.push({ nk: x[0], cod: x[1], alm: x[2], fecha: x[3], q: Math.round(((+x[4] || 0) + (+x[5] || 0) / fr(x[1])) * 1000) / 1000 });
+    avance(++hechas, meses.length); }
+  return { envios: out, meses: Object.keys(meta).sort() };
+};
 // para el módulo: los movimientos de un producto (todos los meses guardados, o desde/hasta «AAAA-MM»)
 window.kardexMovimientos = async (cod, desde = "", hasta = "") => {
   const meta = await kmMeta(), g = String(kmGrupo(cod)), out = [];

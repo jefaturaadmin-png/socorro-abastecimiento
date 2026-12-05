@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612041800";
+const VERSION_PROY = "202612051000";
 const VERSION_COMP = "202611031900";
 
 /* ===================== utilidades ===================== */
@@ -78,6 +78,7 @@ const VISTAS = [
   { id: "porsucursal", nombre: "Módulos por sucursal", vista: "vSucx", c: "suc", ic: "i-tienda", desc: "Un módulo por cada sucursal: stock, lo que necesita y lo que hay que pedir", porSuc: true },
   { id: "kardex", nombre: "Kardex", vista: "vKar", c: "kar", ic: "i-bajar", desc: "Subir el kardex del día y publicar las listas", ayuda: "también publica las listas" },
   { id: "kmov", nombre: "Kardex por producto", vista: "vKmov", c: "kar", ic: "i-buscar", desc: "Los movimientos de un producto uno por uno, por almacén y fechas (como en el sistema)" },
+  { id: "segurg", nombre: "Seguimiento de urgencias", vista: "vSeg", c: "suc", ic: "i-lista", desc: "Cada pedido de urgencia contra lo que le llegó a la sucursal (kardex): atendido, parcial o falta atender" },
   { id: "rebates", nombre: "Rebates por factura", vista: "vReb", c: "comp", ic: "i-lista", desc: "Lo comprado por factura y laboratorio (del kardex) y el rebate de cada uno" },
   { id: "indicadores", nombre: "Indicadores", vista: "vInd", c: "est", ic: "i-grafico", desc: "Participación de las sucursales por línea y por familia" },
   { id: "proyeccion", nombre: "Proyección de compras", vista: "vProy", ic: "i-grafico", desc: "Pronóstico, reposición y alertas" },
@@ -393,11 +394,12 @@ function pintarNav() {
 }
 $("nav").addEventListener("click", e => { const b = e.target.closest("[data-ir]"); if (b) ir(b.dataset.ir); });
 
-function mostrar(id) { ["vLogin", "vClave", "vInicio", "vQuimico", "vAdmin", "vUsuarios", "vProy", "vComp", "vMapa", "vEst", "vSuc", "vFalt", "vAten", "vPed", "vEval", "vCompL", "vNue", "vEnt", "vFlujo", "vFlued", "vRutas", "vDrog", "vSucx", "vInd", "vKar", "vFicha", "vRep", "vKmov", "vReb"].forEach(v => $(v).hidden = v !== id); }
+function mostrar(id) { ["vLogin", "vClave", "vInicio", "vQuimico", "vAdmin", "vUsuarios", "vProy", "vComp", "vMapa", "vEst", "vSuc", "vFalt", "vAten", "vPed", "vEval", "vCompL", "vNue", "vEnt", "vFlujo", "vFlued", "vRutas", "vDrog", "vSucx", "vInd", "vKar", "vFicha", "vRep", "vKmov", "vReb", "vSeg"].forEach(v => $(v).hidden = v !== id); }
 function ir(vista) {
   // La proyección se carga la primera vez que se abre (es pesada y solo la usa el administrador).
   if (vista === "vProy" && !$("proyFrame").src) $("proyFrame").src = "proyeccion.html?v=" + VERSION_PROY;
   if (vista === "vKar" && !$("karFrame").src) $("karFrame").src = "proyeccion.html?solo=kar&v=" + VERSION_PROY;
+  if (vista === "vSeg") setTimeout(pintarSeg, 0);
   if (vista === "vReb" && !$("rebFrame").src) $("rebFrame").src = "proyeccion.html?solo=reb&v=" + VERSION_PROY;
   if (vista === "vKmov" && !$("kmovFrame").src) $("kmovFrame").src = "proyeccion.html?solo=kmov&v=" + VERSION_PROY;
   if (vista === "vSuc" && !$("sucFrame").src) $("sucFrame").src = "proyeccion.html?solo=suc&v=" + VERSION_PROY;
@@ -2001,6 +2003,75 @@ function cargarProvs() {
 }
 // el guardado en el maestro (desde el próximo kardex) o, si no, el de la última compra guardada de ese producto
 const provUlt = (c, u) => u?.[3] || S.provUlt?.get(c)?.cli || (cargarProvs(), "");
+/* ===================== SEGUIMIENTO DE URGENCIAS =====================
+   Cada pedido de urgencia (urgencias) contra los «CARGO ENVIO» de esa sucursal en el kardex guardado:
+   lo enviado DESPUÉS del pedido (hasta el siguiente pedido del mismo producto en esa sucursal) ≥ lo pedido → Atendido;
+   algo pero menos → Parcial (queda pendiente); nada → Falta atender. */
+S.sg = { env: null, cargando: false };
+{ const h = new Date(), iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; $("sgHa").value = iso(h); $("sgDe").value = iso(new Date(h - 30 * 864e5)); }
+const fLoc = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+const fCorta = t => t ? `${t.slice(8, 10)}/${t.slice(5, 7)}/${t.slice(2, 4)}` : "";
+async function sgCargarEnvios() {
+  if (S.sg.cargando) return; S.sg.cargando = true; $("sgEst").textContent = "Leyendo los envíos del kardex…";
+  const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
+  for (let i = 0; i < 240; i++) { let w = null; try { w = fr.contentWindow; } catch {} if (w?.kardexEnvios) break; await new Promise(r => setTimeout(r, 500)); }
+  try { const w = fr.contentWindow, desde = new Date(new Date($("sgDe").value + "T00:00:00") - 120 * 864e5);   // 4 meses antes: para el último abastecimiento
+    const r = await w.kardexEnvios(fLoc(desde).slice(0, 10), "", (n, t) => { $("sgEst").textContent = `Leyendo los envíos del kardex… ${Math.round(n / t * 100)} %`; });
+    const m = new Map(); for (const e of r.envios) { const k = e.alm + "|" + e.cod; (m.get(k) || m.set(k, []).get(k)).push(e); }
+    for (const l of m.values()) l.sort((a, b) => a.fecha.localeCompare(b.fecha));
+    S.sg.env = m; S.sg.desdeEnv = fLoc(desde).slice(0, 10); S.sg.meses = r.meses; $("sgEst").textContent = "";
+  } catch (e) { $("sgEst").textContent = "No se pudieron leer los envíos: " + (e.message || e); S.sg.env = new Map(); }
+  S.sg.cargando = false; if (S.vista === "vSeg") pintarSeg();
+}
+function sgFilas() {
+  const de = $("sgDe").value, ha = $("sgHa").value, suc = $("sgSuc").value, q = norm($("sgQ").value).trim();
+  const todos = (S.ped?.datos || []).filter(d => d.f && d.suc && d.cod).sort((a, b) => a.f - b.f);
+  const sig = new Map(), porClave = new Map(); for (const d of todos) { const k = d.suc + "|" + d.cod; (porClave.get(k) || porClave.set(k, []).get(k)).push(d); }
+  const out = [];
+  for (const d of todos) { const dia = fLoc(d.f).slice(0, 10); if ((de && dia < de) || (ha && dia > ha) || (suc && d.suc !== suc)) continue;
+    if (q && !norm(`${d.cod} ${nomProd(d)} ${d.lab || ""}`).includes(q)) continue;
+    const k = d.suc + "|" + d.cod, lista = porClave.get(k), i = lista.indexOf(d), sigF = lista[i + 1] ? fLoc(lista[i + 1].f) : "9999", desdeF = fLoc(d.f);
+    const env = (S.sg.env?.get(k) || []), dentro = env.filter(e => e.fecha >= desdeF && e.fecha < sigF), antes = env.filter(e => e.fecha < desdeF);
+    const enviado = Math.round(dentro.reduce((a, e) => a + e.q, 0) * 1000) / 1000, pidio = +d.q || 1;
+    const est = enviado >= pidio - 1e-6 ? "ok" : enviado > 0 ? "parcial" : "falta";
+    out.push({ d, dia, pidio, enviado, pend: Math.max(0, Math.round((pidio - enviado) * 1000) / 1000), dentro, ult: antes[antes.length - 1] || null, est,
+      sinKar: S.sg.desdeEnv && dia < S.sg.desdeEnv }); }
+  return out.reverse();
+}
+const SG_EST = { ok: ["🟢 Atendido", "verde"], parcial: ["🟡 Parcial · queda pendiente", "amb"], falta: ["🔴 Falta atender", "rojo"] };
+function pintarSeg() {
+  if (S.vista !== "vSeg") return;
+  cargarPedidos(); cargarDrogStk(); if (!S.sg.env && !S.sg.cargando) sgCargarEnvios();
+  const sucs = [...new Set((S.ped?.datos || []).map(d => d.suc).filter(Boolean))].sort(); const v = $("sgSuc").value;
+  $("sgSuc").innerHTML = `<option value="">Todas</option>` + sucs.map(f => `<option value="${esc(f)}" ${f === v ? "selected" : ""}>${esc(corto(f))}</option>`).join("");
+  if (!S.ped) { $("sgTabla").innerHTML = '<tbody><tr class="vacia"><td>Leyendo los pedidos de urgencia…</td></tr></tbody>'; return; }
+  if (!S.sg.env) { $("sgTabla").innerHTML = '<tbody><tr class="vacia"><td>Leyendo los envíos del kardex…</td></tr></tbody>'; return; }
+  const todas = sgFilas(), ver = S.sg.ver || "", l = todas.filter(x => !ver || x.est === ver), n = k => todas.filter(x => x.est === k).length;
+  $("sgRes").innerHTML = [["", "Todos", todas.length], ["falta", SG_EST.falta[0], n("falta")], ["parcial", SG_EST.parcial[0], n("parcial")], ["ok", SG_EST.ok[0], n("ok")]]
+    .map(([k, t, c]) => `<button type="button" class="card ent-card${ver === k ? " act" : ""}" data-sgver="${k}"><b>${nf(c)}</b><small>${esc(t)}</small></button>`).join("");
+  const nn = v => nf(Math.round(v * 100) / 100), sd = c => S.drogStk ? +(S.drogStk[c]?.[0] || 0) : null;
+  $("sgTabla").innerHTML = `<thead><tr><th>Pedido</th><th>Sucursal</th><th>Producto</th><th class="der">Pidió</th><th>Último abastecimiento (antes del pedido)</th><th class="der">Stock droguería</th><th class="der">Stock suc. hoy</th><th>Le llegó después del pedido</th><th class="der">Pendiente</th><th>Estado</th></tr></thead><tbody>` +
+    (l.length ? l.slice(0, 1500).map(x => { const d = x.d, s0 = sd(d.cod), sh = S.karStock?.[d.cod]?.[d.suc]?.[0];
+      return `<tr><td class="f">${d.f.toLocaleString("es-PE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" })}</td><td><b>${esc(corto(d.suc))}</b></td>
+        <td class="p"><a href="#" class="rp-fp" data-fichap="${esc(d.cod)}" data-fichaf="${esc(d.suc)}"><b>${esc(nomProd(d))}</b></a><code>${esc(d.cod)}</code>${d.lab ? `<small class="pd-labp">${esc(d.lab)}</small>` : ""}${d.quien ? `<small class="pd-labp">pidió: ${esc(d.quien)}</small>` : ""}</td>
+        <td class="der"><b>${nn(x.pidio)}</b></td><td>${x.ult ? `${fCorta(x.ult.fecha)} · <b>${nn(x.ult.q)}</b>` : x.sinKar ? '<span class="muted">sin kardex de esas fechas</span>' : '<span class="muted">–</span>'}</td>
+        <td class="der">${s0 == null ? "…" : s0 > 0 ? `<b>${nn(s0)}</b>` : '<span class="rojo-t">0</span>'}</td><td class="der">${sh == null ? '<span class="muted">–</span>' : nn(+sh)}</td>
+        <td>${x.dentro.length ? x.dentro.map(e => `${fCorta(e.fecha)} · <b>${nn(e.q)}</b>`).join("<br>") : '<span class="muted">nada</span>'}</td>
+        <td class="der ${x.pend > 0 ? "rojo-t" : ""}"><b>${x.pend > 0 ? nn(x.pend) : "–"}</b></td><td><span class="chip ${SG_EST[x.est][1]}">${SG_EST[x.est][0]}</span>${x.est !== "ok" && s0 > 0 ? '<br><small class="verde-t">hay stock en droguería para atender</small>' : ""}</td></tr>`; }).join("")
+      : '<tr class="vacia"><td colspan="10">No hay pedidos con estos filtros.</td></tr>') + "</tbody>";
+  const ms = S.sg.meses || [];
+  $("sgNota").textContent = `Se cuenta lo que llegó a la sucursal (CARGO ENVIO) desde el pedido hasta el siguiente pedido del mismo producto. Kardex guardado de ${ms[0] || "?"} a ${ms[ms.length - 1] || "?"}: lo que llegó después del último kardex subido todavía no se ve.`;
+}
+$("sgRes").addEventListener("click", e => { const b = e.target.closest("[data-sgver]"); if (!b) return; S.sg.ver = b.dataset.sgver; pintarSeg(); });
+["sgSuc", "sgHa"].forEach(id => $(id).addEventListener("change", pintarSeg));
+$("sgDe").addEventListener("change", () => { if (S.sg.desdeEnv && new Date($("sgDe").value) - new Date(S.sg.desdeEnv) < 120 * 864e5 - 1) { S.sg.env = null; } pintarSeg(); });
+$("sgQ").addEventListener("input", pintarSeg);
+$("sgXls").addEventListener("click", () => { const ver = S.sg.ver || "", l = sgFilas().filter(x => !ver || x.est === ver); if (!l.length) return toast("No hay nada para descargar.");
+  const r2 = v => Math.round(v * 100) / 100;
+  excelDe(l.map(x => ({ "Fecha del pedido": fLoc(x.d.f).slice(0, 16), Sucursal: corto(x.d.suc), "Código": x.d.cod, Producto: nomProd(x.d), Laboratorio: x.d.lab || "", Pidió: r2(x.pidio), "Quién pidió": x.d.quien || "",
+    "Último abastecimiento": x.ult ? fCorta(x.ult.fecha) : "", "Cant. último abastecimiento": x.ult ? r2(x.ult.q) : "", "Stock droguería": S.drogStk ? r2(+(S.drogStk[x.d.cod]?.[0] || 0)) : "",
+    "Le llegó después": r2(x.enviado), "Fechas de lo que llegó": x.dentro.map(e => fCorta(e.fecha) + " (" + r2(e.q) + ")").join(" · "), Pendiente: r2(x.pend), Estado: SG_EST[x.est][0].replace(/^\S+ /, "") })),
+    "Seguimiento", "seguimiento_urgencias"); });
 const bloqueadosAhora = () => [...S.bloqueos.values()].filter(d => d.estado === "bloqueado");
 $("aCsv").addEventListener("click", () => {
   const filas = bloqueadosAhora().filter(d => !S.af.farm || d.farmacia === S.af.farm);
@@ -2121,7 +2192,7 @@ function cargarPedidos() {
   S.pedListo = new Promise(listo => {
     const un = onSnapshot(collection(db, "urgencias"), sn => {
       S.pedDocs = sn.docs.map(d => ({ id: d.id, ...d.data() })); armarPed(); S.pdErr = ""; S.pdCargando = false; listo();
-      if (S.vista === "vPed") pintarPedidos(); else if (S.vista === "vRep") pintarRpCmp();   // urgencias en «Notas y comentarios», en vivo
+      if (S.vista === "vPed") pintarPedidos(); else if (S.vista === "vRep") pintarRpCmp(); else if (S.vista === "vSeg") pintarSeg();   // urgencias en «Notas y comentarios», en vivo
     }, e => {
       S.pdErr = "No se pudieron leer los pedidos de la plataforma. " + textoError(e); S.pdCargando = false; S.pedSub = false; listo();
       if (S.vista === "vPed") pintarPedidos();
