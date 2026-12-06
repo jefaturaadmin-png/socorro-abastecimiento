@@ -3412,14 +3412,15 @@ catch { S.rf.N = 30; S.rf.R = 7; S.rfEd = new Map(); }
 const rfGuardarEd = () => { try { localStorage.setItem("rfEd", JSON.stringify([...S.rfEd].slice(-4000))); } catch {} };
 const rfVen = (c, f) => { if (!S.rpVtasOk || !f) return null; try { return $("fichaFrame").contentWindow.ventasRes(c, f); } catch { return null; } };
 // venta por día de un producto en una sucursal. Venta del mes = la MAYOR de: promedio ponderado de los 3 meses anteriores
-// (1-2-3, el más reciente pesa más), el último mes completo, y lo que va del mes en curso + lo que falta al ritmo del último mes.
+// (1-2-3, el más reciente pesa más), el último mes completo, y lo que va del mes en curso + lo que falta al ritmo medio entre este mes y el último.
 // Sin ventas mensuales: la del reporte.
 function rfDem(c, f, ventaRep, diasRep) {
   const v = rfVen(c, f), dRep = diasRep > 0 && ventaRep != null ? ventaRep / diasRep : null;
   let meses = null, dAct = null, dia = 0, mes = null, wavg = null, ult = null, proy = null;
   if (v && !v.sin) { meses = v.meses; const q = v.meses.map(([, x]) => x || 0); wavg = (q[0] + 2 * q[1] + 3 * q[2]) / 6; ult = q[2]; mes = Math.max(wavg, ult);
     if (v.conDias && v.dia > 0) { dia = v.dia; const va = v.sem.reduce((a, b) => a + b, 0); dAct = va / v.dia; const fin = new Date(+v.act.slice(0, 4), +v.act.slice(5, 7), 0).getDate();
-      proy = va + ult * Math.max(0, fin - dia) / fin; mes = Math.max(mes, proy); } }
+      const rit = dia >= 5 ? (va / dia + ult / fin) / 2 : ult / fin;   // lo que falta: al ritmo medio entre este mes y el último (desde el día 5)
+      proy = va + rit * Math.max(0, fin - dia); mes = Math.max(mes, proy); } }
   const d = mes != null ? mes / 30.4 : (dRep ?? 0), base = wavg != null ? wavg / 30.4 : (dRep ?? 0);
   return { d, base, wavg, ult, proy, dRep, dAct, dia, meses, sinHist: !v, sube: proy != null && dia >= 5 && proy > wavg * 1.3 && proy >= 1, baja: proy != null && dia >= 10 && proy < wavg * 0.5 && wavg >= 1 };
 }
