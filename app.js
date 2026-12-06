@@ -3431,6 +3431,7 @@ function rfCalcular() {
       if (!(venta > 0)) continue; Object.assign(fila(it.c), { n: it.n, l: it.lab, venta, stockRep: stock, qr: redPed(venta - stock) }); }
     for (const [c, e] of E?.items || []) if (e.q > 0) { const x = fila(c); x.qe = e.q; x.n ||= e.n; x.l ||= e.l; }
     if (suc) for (const d of S.ped?.datos || []) { if (d.suc !== suc || !d.cod || !d.f || +d.f < desdeU) continue;
+      const kv = S.karStock?.[d.cod]?.[suc]?.[0]; if (S.karStock && +(kv || 0) >= Math.max(1, +d.q || 1) && !m.has(d.cod)) continue;   // ya tiene lo que pidió: no se lista
       const x = fila(d.cod); x.n ||= d.nom || ""; x.l ||= d.lab || ""; if (!x.urg) x.urg = { q: Math.max(1, Math.round(+d.q || 1)), f: d.f, n: 1 }; else { x.urg.n++; if (d.f > x.urg.f) Object.assign(x.urg, { f: d.f, q: Math.max(1, Math.round(+d.q || 1)) }); } }
     const pre = rpElKey(r, "");
     for (const [k, el] of S.rpEleg || []) { if (!k.startsWith(pre) || !(el.de === "add" || el.de === "man") || !(el.q > 0)) continue; const c = k.slice(pre.length);
@@ -3468,7 +3469,7 @@ function rfCalcular() {
     dar(p => !p.otra && p.g < p.need, (a, b) => urge(a) - urge(b) || cov(a) - cov(b)); // 2) el resto a la que le dura menos
     const txt = `Droguería tiene ${nf(Math.round(drog * 100) / 100)}: ` + parts.filter(p => !p.otra && (p.g || p.need)).map(p => `${corto(p.x.suc)} ${p.g}/${p.need}`).join(", ") +
       (res.filter(p => p.g).length ? ` · se guarda para ${RD} días de: ${res.filter(p => p.g).map(p => `${corto(p.f)} ${p.g}`).join(", ")}` : "");
-    for (const p of parts) if (!p.otra) { p.x.prop = p.g; p.x.lim = p.g < p.need; p.x.reparto = txt; }
+    for (const p of parts) if (!p.otra) { p.x.prop = p.g; p.x.lim = avail0 > 0 && p.g < p.need; p.x.reparto = txt; }
   }
   return filas;
 }
@@ -3503,7 +3504,7 @@ const rfLuego = () => { clearTimeout(S.rfT); S.rfT = setTimeout(pintarRf, 300); 
 function pintarRf() {
   const box = $("rfBox"), sucs = rfSucs(); box.hidden = !sucs.length || S.vista !== "vRep"; if (box.hidden) return;
   escucharRpNotas(); rpPrepararVentas(); if (!S.drogStk && !S.karStock) cargarDrogStk().then(rfLuego);
-  if (!S.auxMap) cargarAux(); if (!S.rp.res) rpCalcular();
+  if (!S.auxMap) cargarAux(); if (!S.rp.res) rpCalcular(); if (!S.rf.catPed) { S.rf.catPed = true; cargarCatalogo().then(() => { S.rf.firma = ""; rfLuego(); }).catch(() => {}); }
   if (S.rf.suc && !sucs.some(r => rpKey(r) === S.rf.suc)) S.rf.suc = "";
   $("rfSuc").innerHTML = `<option value="">Todas (${sucs.length})</option>` + sucs.map(r => `<option value="${esc(rpKey(r))}">${esc(rpNomSuc(r))}</option>`).join(""); $("rfSuc").value = S.rf.suc;
   $("rfN").value = S.rf.N; $("rfR").value = S.rf.R; $("rfVer").value = S.rf.ver;
