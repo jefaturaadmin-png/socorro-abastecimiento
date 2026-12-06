@@ -3407,8 +3407,8 @@ $("rpSucsTxt").addEventListener("change", async e => { const sl = e.target.close
    · droguería: si alcanza para todos (incluida la reserva de las demás sucursales), se atiende todo; si no, primero todas llegan a los
      días de reserva (también las que no están en la lista) y luego se reparte, de una en una caja, a la que le dura menos */
 S.rf = { suc: "", ver: "", q: "", res: null, firma: "", kRef: null, dRef: null };
-try { S.rf.N = +localStorage.getItem("rfN") || 30; S.rf.R = localStorage.getItem("rfR") != null ? +localStorage.getItem("rfR") : 7; S.rfEd = new Map(JSON.parse(localStorage.getItem("rfEd") || "[]")); }
-catch { S.rf.N = 30; S.rf.R = 7; S.rfEd = new Map(); }
+try { S.rf.T = localStorage.getItem("rfT") != null ? +localStorage.getItem("rfT") : 15; S.rf.N = +localStorage.getItem("rfN") || 30; S.rf.R = localStorage.getItem("rfR") != null ? +localStorage.getItem("rfR") : 7; S.rfEd = new Map(JSON.parse(localStorage.getItem("rfEd") || "[]")); }
+catch { S.rf.T = 15; S.rf.N = 30; S.rf.R = 7; S.rfEd = new Map(); }
 const rfGuardarEd = () => { try { localStorage.setItem("rfEd", JSON.stringify([...S.rfEd].slice(-4000))); } catch {} };
 const rfVen = (c, f) => { if (!S.rpVtasOk || !f) return null; try { return $("fichaFrame").contentWindow.ventasRes(c, f); } catch { return null; } };
 // venta por día de un producto en una sucursal. Venta del mes = la MAYOR de: promedio ponderado de los 3 meses anteriores
@@ -3464,6 +3464,9 @@ function rfCalcular() {
       let bloq = suc ? rfBloq(suc, x.c) : ""; if (!bloq && resp?.estado === "otro_medicamento") bloq = "💬 la sucursal usa otro producto en su cambio" + (resp.alternativa || resp.altCod ? ": " + (resp.alternativa || resp.altCod) : "");
       x.resp = resp ? (RESP_TXT_RP[resp.estado] || resp.estado) + (resp.comentario ? ": " + resp.comentario : "") : "";
       let need = redPed(d * N - stock), min = redPed(d * RD - stock), por = "";
+      // solo los que se ACABAN en los días elegidos (o antes): los demás no se atienden ahora (las urgencias justificadas y la cantidad fija sí)
+      x.dura = d > 0 ? stock / d : null; x.noAcaba = false;
+      if (S.rf.T > 0 && (x.dura != null ? x.dura > S.rf.T + 1e-9 : stock > 0)) { need = 0; min = 0; x.noAcaba = true; }
       // urgencia PENDIENTE: no se atiende lo pedido sin más; solo si su mejor mes (3 anteriores o el actual) no lo cubre el stock:
       // entonces se le sube hasta ese mes (al menos 1, sin pasar de lo pedido). Sin venta o con stock que ya cubre su mejor mes: nada
       if (x.urg) { x.urg.just = 0; x.urg.pico = Math.max(0, ...(dem.meses || []).map(([, q]) => q || 0), dem.dAct != null ? dem.dAct * dem.dia : 0);
@@ -3509,7 +3512,8 @@ function rfPorque(x) {
   if (x.resp) t.push("💬 sucursal: " + x.resp + (x.dem.conserv ? ` → se toma solo su mes normal (${nf(Math.round((x.dem.med || 0) * 10) / 10)})` : ""));
   if (x.dem.atip) t.push(`último mes atípico (${nf(Math.round(x.dem.ult * 10) / 10)}): se toma su mes normal (${nf(Math.round(x.dem.med * 10) / 10)})`);
   if (x.fija) t.push("✋ cantidad fija (Kardex)");
-  else if (x.d > 0) t.push(`se toma ${n2(x.d * 30.4)}/mes (${x.dem.conserv ? "mes normal" : x.dem.wavg != null ? `prom. ${n2(x.dem.wavg)} · último mes ${n2(x.dem.atip ? x.dem.med : x.dem.ult)}${x.dem.proy != null ? ` · este mes va a ${n2(x.dem.proy)}` : ""}: el mayor` : "del reporte"}) · tiene ${n2(x.stock)} · para ${S.rf.N} d necesita ${nf(x.need)}`);
+  else if (x.noAcaba && !x.need) t.push(x.dura != null ? `le dura ${nf(Math.round(x.dura))} d (más de ${S.rf.T}): no se atiende ahora` : "tiene stock y no vende: no se atiende");
+  else if (x.d > 0 && !x.noAcaba) t.push(`se toma ${n2(x.d * 30.4)}/mes (${x.dem.conserv ? "mes normal" : x.dem.wavg != null ? `prom. ${n2(x.dem.wavg)} · último mes ${n2(x.dem.atip ? x.dem.med : x.dem.ult)}${x.dem.proy != null ? ` · este mes va a ${n2(x.dem.proy)}` : ""}: el mayor` : "del reporte"}) · tiene ${n2(x.stock)} · para ${S.rf.N} d necesita ${nf(x.need)}`);
   else if (x.urg) t.push("sin venta registrada");
   else t.push("sin venta en los últimos meses");
   if (x.dem.sube) t.push("↑ este mes va más rápido");
@@ -3540,9 +3544,9 @@ function pintarRf() {
   if (!S.auxMap) cargarAux(); if (!S.rp.res) rpCalcular(); if (!S.rf.catPed) { S.rf.catPed = true; cargarCatalogo().then(() => { S.rf.firma = ""; rfLuego(); }).catch(() => {}); }
   if (S.rf.suc && !sucs.some(r => rpKey(r) === S.rf.suc)) S.rf.suc = "";
   $("rfSuc").innerHTML = `<option value="">Todas (${sucs.length})</option>` + sucs.map(r => `<option value="${esc(rpKey(r))}">${esc(rpNomSuc(r))}</option>`).join(""); $("rfSuc").value = S.rf.suc;
-  $("rfN").value = S.rf.N; $("rfR").value = S.rf.R; $("rfVer").value = S.rf.ver;
+  $("rfT").value = S.rf.T; $("rfN").value = S.rf.N; $("rfR").value = S.rf.R; $("rfVer").value = S.rf.ver;
   let ff = ""; try { ff = S.rpVtasOk ? $("fichaFrame").contentWindow?.fichaDatosFirma?.() || "" : ""; } catch {}
-  const firma = [ff, S.rf.N, S.rf.R, sucs.map(rpKey).join(","), [...S.rpCmps.values()].map(e => e.id + e.subido).join(","), S.ped?.datos?.length || 0, S.bloqueos?.size || 0, S.rpN?.bat?.size || 0, S.rpN?.resp?.size || 0, S.rpUrgDias, JSON.stringify(S.rpCfgProd || {}).length, S.rpEleg?.size || 0].join("|");
+  const firma = [ff, S.rf.T, S.rf.N, S.rf.R, sucs.map(rpKey).join(","), [...S.rpCmps.values()].map(e => e.id + e.subido).join(","), S.ped?.datos?.length || 0, S.bloqueos?.size || 0, S.rpN?.bat?.size || 0, S.rpN?.resp?.size || 0, S.rpUrgDias, JSON.stringify(S.rpCfgProd || {}).length, S.rpEleg?.size || 0].join("|");
   if (firma !== S.rf.firma || S.rf.kRef !== S.karStock || S.rf.dRef !== S.drogStk || S.rf.eRef !== S.sg.env || !S.rf.res) { S.rf.res = rfCalcular(); S.rf.firma = firma; S.rf.kRef = S.karStock; S.rf.dRef = S.drogStk; S.rf.eRef = S.sg.env; }
   const todos = S.rf.res, hoy = rfHoyMap(), n2 = v => v == null ? "–" : nf(Math.round(v * 100) / 100);
   $("rfRes").innerHTML = (!S.rpVtasOk ? `<p class="muted rf-cargando">Leyendo las ventas mensuales de la ficha… (mientras tanto se usa solo el reporte)</p>` : "") +
@@ -3565,8 +3569,9 @@ $("rfVer").addEventListener("change", e => { S.rf.ver = e.target.value; pintarRf
 $("rfQ").addEventListener("input", e => { S.rf.q = e.target.value; rfLuego(); });
 const rfPonN = v => { S.rf.N = Math.max(1, Math.min(180, Math.round(+v || 30))); try { localStorage.setItem("rfN", S.rf.N); } catch {} pintarRf(); };
 const rfPonR = v => { S.rf.R = Math.max(0, Math.min(60, Math.round(+v || 0))); try { localStorage.setItem("rfR", S.rf.R); } catch {} pintarRf(); };
-$("rfN").addEventListener("change", e => rfPonN(e.target.value)); $("rfR").addEventListener("change", e => rfPonR(e.target.value));
-$("rfBox").addEventListener("click", e => { const n = e.target.closest("[data-rfn]"); if (n) return rfPonN(n.dataset.rfn); const r = e.target.closest("[data-rfr]"); if (r) return rfPonR(r.dataset.rfr);
+const rfPonT = v => { S.rf.T = Math.max(0, Math.min(180, Math.round(+v || 0))); try { localStorage.setItem("rfT", S.rf.T); } catch {} pintarRf(); };
+$("rfT").addEventListener("change", e => rfPonT(e.target.value)); $("rfN").addEventListener("change", e => rfPonN(e.target.value)); $("rfR").addEventListener("change", e => rfPonR(e.target.value));
+$("rfBox").addEventListener("click", e => { const n = e.target.closest("[data-rfn]"); if (n) return rfPonN(n.dataset.rfn); const r = e.target.closest("[data-rfr]"); if (r) return rfPonR(r.dataset.rfr); const t = e.target.closest("[data-rft]"); if (t) return rfPonT(t.dataset.rft);
   const z = e.target.closest("[data-rfreset]"); if (z) { S.rfEd.delete(z.dataset.rfreset); rfGuardarEd(); pintarRf(); } });
 $("rfTabla").addEventListener("change", e => { const i = e.target.closest("[data-rfed]"); if (!i) return; const x = (S.rf.res || []).find(y => rfKey(y) === i.dataset.rfed);
   const q = i.value === "" ? null : Math.max(0, Math.round(+i.value || 0)); if (q == null || (x && q === x.prop)) S.rfEd.delete(i.dataset.rfed); else S.rfEd.set(i.dataset.rfed, q); rfGuardarEd(); pintarRf(); });
@@ -3585,7 +3590,7 @@ $("rfXls").addEventListener("click", () => {
   const r2 = v => v == null ? "" : Math.round(v * 100) / 100;
   excelDe(l.map(x => ({ Sucursal: rpNomSuc(x.r), "Código": x.c, Medicamento: x.n, Laboratorio: x.l, Auxiliar: auxTxt(auxDe(x.c, x.l)), "Reporte (vendió − stock)": x.venta != null ? x.qr : "", "Su Excel": x.qe ?? "",
     ...Object.fromEntries((x.dem.meses || []).map(([m, q]) => ["Venta " + MES_C[+m.slice(5) - 1], r2(q)])), "Venta mes en curso": x.dem.dAct != null ? r2(x.dem.dAct * x.dem.dia) : "",
-    "Venta estimada / mes": r2(x.d * 30), "Stock hoy": r2(x.stock), "Le dura (días)": x.d > 0 ? Math.round(x.stock / x.d) : "", "Stock droguería": r2(x.drog), [`Necesita (${S.rf.N} d)`]: x.need,
+    "Venta estimada / mes": r2(x.d * 30), "Stock hoy": r2(x.stock), "Stock droguería": r2(x.drog), "Le dura (días)": x.dura != null ? Math.round(x.dura) : "", [`Necesita (se acaba en ${S.rf.T || "–"} d, cubrir ${S.rf.N} d)`]: x.need,
     "Propuesta": x.prop, Atender: rfQf(x), "En la lista": x.hoy, "Por qué": rfPorque(x) })), "Reporte final", "reporte_final_" + (S.rf.suc ? rpNomSuc(l[0].r) : "todas").toLowerCase().replace(/\W+/g, "_") + `_${S.rf.N}d`);
 });
 
