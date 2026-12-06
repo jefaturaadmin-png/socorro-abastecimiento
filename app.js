@@ -3467,7 +3467,7 @@ function rfCalcular() {
     const dar = (ok, orden) => { while (av > 0) { let b = null; for (const p of parts) if (ok(p) && (!b || orden(p, b) < 0)) b = p; if (!b) break; b.g++; av--; } };
     dar(p => p.g < p.min, (a, b) => urge(a) - urge(b) || cov(a) - cov(b));          // 1) todas a los días de reserva (urgencias primero)
     dar(p => !p.otra && p.g < p.need, (a, b) => urge(a) - urge(b) || cov(a) - cov(b)); // 2) el resto a la que le dura menos
-    const txt = `Droguería tiene ${nf(Math.round(drog * 100) / 100)}: ` + parts.filter(p => !p.otra && (p.g || p.need)).map(p => `${corto(p.x.suc)} ${p.g}/${p.need}`).join(", ") +
+    const txt = `Droguería tiene ${nf(Math.round(drog * 100) / 100)}: ` + parts.filter(p => !p.otra && (p.g || p.need)).map(p => `${rpNomSuc0(p.x.r)} ${p.g}/${p.need}`).join(", ") +
       (res.filter(p => p.g).length ? ` · se guarda para ${RD} días de: ${res.filter(p => p.g).map(p => `${corto(p.f)} ${p.g}`).join(", ")}` : "");
     for (const p of parts) if (!p.otra) { p.x.prop = p.g; p.x.lim = avail0 > 0 && p.g < p.need; p.x.reparto = txt; }
   }
