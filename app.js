@@ -3534,11 +3534,13 @@ function rfCalcular() {
     if (!tot) continue;
     for (const x of rows) x.resOtras = res;
     if (tot + totRes <= avail0) continue;
-    const parts = [...rows.map(x => ({ x, st: x.stock, d: x.d, need: x.need, min: x.min, g: 0, u: x.urg?.just ? x.stock + x.urg.just : 0 })), ...res];
-    const cov = p => (p.st + p.g) / Math.max(p.d, 1e-6), urge = p => p.u && p.st + p.g < p.u - 1e-9 ? 0 : 1;
+    // DROGUERÍA NO ALCANZA: se reparte PAREJO entre todas según su venta (la urgencia no pasa por delante: con poco stock todas lo necesitan);
+    // la reserva de cada una es la de sus días de reserva (salvo la cantidad fija del Kardex)
+    const parts = [...rows.map(x => ({ x, st: x.stock, d: x.d, need: x.need, min: x.fija ? x.min : Math.min(x.need, redPed(x.d * RD - x.stock)), g: 0 })), ...res];
+    const cov = p => (p.st + p.g) / Math.max(p.d, 1e-6), urge = () => 0;
     let av = avail0;
     const dar = (ok, orden) => { while (av > 0) { let b = null; for (const p of parts) if (ok(p) && (!b || orden(p, b) < 0)) b = p; if (!b) break; b.g++; av--; } };
-    dar(p => p.g < p.min, (a, b) => urge(a) - urge(b) || cov(a) - cov(b));          // 1) todas a los días de reserva (urgencias primero)
+    dar(p => p.g < p.min, (a, b) => urge(a) - urge(b) || cov(a) - cov(b));          // 1) todas a los días de reserva (primero a la que le dura menos)
     dar(p => p.g < p.need, (a, b) => urge(a) - urge(b) || cov(a) - cov(b));            // 2) el resto a la que le dura menos (de TODAS las sucursales)
     const txt = `Droguería tiene ${nf(Math.round(drog * 100) / 100)}: ` + parts.filter(p => !p.otra && (p.g || p.need)).map(p => `${rpNomSuc0(p.x.r)} ${p.g}/${p.need}`).join(", ") +
       (res.length ? ` · se guarda para las demás: ${res.map(p => `${corto(p.f)} ${p.g}/${p.need}`).join(", ")}` : "");
