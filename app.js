@@ -2972,7 +2972,7 @@ const rpNomSuc = r => { const n = rpNomSuc0(r), dd = d => d ? `${String(d.getDat
 function pintarRep() {
   if (!S.auxMap) cargarAux();   // auxiliar de cada producto (para la columna y el Excel por hojas)
   const R = S.rp, fD = d => d ? d.toLocaleDateString("es-PE") : "?";
-  const fila = (r, arch) => `<span class="${arch ? "rp-archivado" : ""}"><b>${esc(rpNomSuc(r))}</b> · ${fD(r.desde)} al ${fD(r.hasta)} (${r.dias || "?"} días) ${arch ? "" : `<button type="button" class="btn sm rp-fe" data-rpfe="${esc(r.id || r.archivo)}" title="Corregir las fechas del reporte">📅 fechas</button> `}· ${nf(r.items.length)} productos${r.subido ? ` <small class="muted">· guardado el ${new Date(r.subido).toLocaleString("es-PE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}${r.porNombre ? " por " + esc(r.porNombre) : ""}</small>` : ""}
+  const fila = (r, arch) => `<span class="${arch ? "rp-archivado" : ""}"><b>${esc(rpNomSuc(r))}</b> · ${fD(r.desde)} al ${fD(r.hasta)} (${r.dias || "?"} días) ${arch ? "" : `<button type="button" class="btn sm rp-fe" data-rpfe="${esc(r.id || r.archivo)}" title="Corregir las fechas del reporte">📅 fechas</button> `}${!r.suc && !r.esDrog && r.id ? `<label class="rp-sinsuc">⚠ ¿De qué sucursal es? <select data-rpsucset="${esc(r.id)}"><option value="">Elegir…</option>${FARMACIAS.filter(f => /^ALMACEN /.test(f)).map(f => `<option value="${esc(f)}">${esc(corto(f))}</option>`).join("")}</select></label> ` : ""}· ${nf(r.items.length)} productos${r.subido ? ` <small class="muted">· guardado el ${new Date(r.subido).toLocaleString("es-PE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}${r.porNombre ? " por " + esc(r.porNombre) : ""}</small>` : ""}
     <button type="button" class="btn sm" data-rparch="${esc(r.id || "")}" data-v="${arch ? "0" : "1"}" title="${arch ? "Volver a trabajar con este reporte" : "Guardarlo como terminado: sale de la lista pero no se borra (con sus decisiones y su Excel)"}">${arch ? "↩ Volver a trabajar" : "📦 Archivar"}</button> <button type="button" class="btn sm rp-borrar" data-rpborrar="${esc(r.id || "")}" title="Borrar TODO lo de ${esc(rpNomSuc0(r))} en este módulo: sus reportes, su Excel y sus decisiones">🗑 Eliminar todo de ${esc(rpNomSuc0(r))}</button>${!arch && rpAntDe(r) ? ` <button type="button" class="btn sm rp-ant" data-rpsep="${esc(r.id || "")}" title="Hay decisiones o un Excel de antes de subir este reporte: son del reporte anterior de esta sucursal">⚠ ${rpAntDe(r)} decisiones de un reporte anterior · separarlas</button>` : ""}</span>`;
   $("rpSucsTxt").innerHTML = (R.sucs.length ? R.sucs.map(r => fila(r, false)).join("<br>") : "Sin archivos") +
     ((R.arch || []).length ? `<br><button type="button" class="btn sm" data-rpverarch>${S.rpVerArch ? "▾" : "▸"} Archivados (${R.arch.length})</button>` + (S.rpVerArch ? "<br>" + R.arch.map(r => fila(r, true)).join("<br>") : "") : "");
@@ -3395,6 +3395,11 @@ $("rpCmpXls").addEventListener("click", () => {
     "Comparación", "comparacion_" + rpNomSuc(rpCmpR() || {}).toLowerCase().replace(/\W+/g, "_"));
 });
 
+// REPORTE SIN SUCURSAL (el nombre del archivo no la dice, p. ej. «oretga 60d.TXT»): se elige y se guarda en el reporte
+$("rpSucsTxt").addEventListener("change", async e => { const sl = e.target.closest("[data-rpsucset]"); if (!sl || !sl.value) return;
+  const r = [...S.rp.sucs, ...(S.rp.arch || [])].find(x => x.id === sl.dataset.rpsucset); if (!r) return;
+  r.suc = sl.value; r.est = nombreFarm(sl.value); pintarRep(); toast(`El reporte «${r.archivo}» quedó como ${corto(sl.value)}`);
+  if (!S.prev) try { await setDoc(doc(db, "proy_config", r.id), { suc: r.suc, est: r.est }, { merge: true }); } catch (x) { avisar(x); } });
 /* ===================== REPORTE FINAL: propuesta de cuánto atender a cada sucursal =====================
    Por producto y sucursal (la del último reporte subido de cada una):
    · venta por día = (2 × promedio de los 3 meses anteriores + venta del reporte) ÷ 3, y la semana en curso pesa hasta 40 % (si va más rápido, sube)
