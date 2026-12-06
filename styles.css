@@ -936,3 +936,4 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .rf-up { color: #1f7a2e; font-weight: 800 } .rf-dn { color: #b42318; font-weight: 800 }
 .rp-sinsuc { display: inline-flex; align-items: center; gap: 4px; color: #b42318; font-weight: 700; font-size: 12.5px } .rp-sinsuc select { min-height: 0; height: 26px; padding: 0 6px; font-size: 12.5px }
 #rfTabla .rp-notas { min-width: 170px; max-width: 240px }
+.rp-nota.urg.urg-ok { background: #e3f4e6; color: #1f7a2e } .rp-nota.urg.urg-par { background: #fff3c4; color: #8a5a00 }
