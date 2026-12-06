@@ -3413,16 +3413,22 @@ const rfGuardarEd = () => { try { localStorage.setItem("rfEd", JSON.stringify([.
 const rfVen = (c, f) => { if (!S.rpVtasOk || !f) return null; try { return $("fichaFrame").contentWindow.ventasRes(c, f); } catch { return null; } };
 // venta por día de un producto en una sucursal. Venta del mes = la MAYOR de: promedio ponderado de los 3 meses anteriores
 // (1-2-3, el más reciente pesa más), el último mes completo, y lo que va del mes en curso + lo que falta al ritmo medio entre este mes y el último.
+// · Si el último mes fue ATÍPICO (más del doble de lo normal = la mediana de los 3 meses) y este mes no lo confirma, no se toma ese mes.
+// · conserv (la sucursal dijo «no requiere» / «no se mueve»): se toma solo el mes normal (la mediana), sin el ritmo de este mes.
 // Sin ventas mensuales: la del reporte.
-function rfDem(c, f, ventaRep, diasRep) {
+function rfDem(c, f, ventaRep, diasRep, conserv = false) {
   const v = rfVen(c, f), dRep = diasRep > 0 && ventaRep != null ? ventaRep / diasRep : null;
-  let meses = null, dAct = null, dia = 0, mes = null, wavg = null, ult = null, proy = null;
-  if (v && !v.sin) { meses = v.meses; const q = v.meses.map(([, x]) => x || 0); wavg = (q[0] + 2 * q[1] + 3 * q[2]) / 6; ult = q[2]; mes = Math.max(wavg, ult);
-    if (v.conDias && v.dia > 0) { dia = v.dia; const va = v.sem.reduce((a, b) => a + b, 0); dAct = va / v.dia; const fin = new Date(+v.act.slice(0, 4), +v.act.slice(5, 7), 0).getDate();
-      const rit = dia >= 5 ? (va / dia + ult / fin) / 2 : ult / fin;   // lo que falta: al ritmo medio entre este mes y el último (desde el día 5)
+  let meses = null, dAct = null, dia = 0, mes = null, wavg = null, ult = null, proy = null, med = null, atip = false;
+  if (v && !v.sin) { meses = v.meses; const q = v.meses.map(([, x]) => x || 0); wavg = (q[0] + 2 * q[1] + 3 * q[2]) / 6; ult = q[2]; med = [...q].sort((a, b) => a - b)[1];
+    let ultU = ult, va = null, fin = 30;
+    if (v.conDias && v.dia > 0) { dia = v.dia; va = v.sem.reduce((a, b) => a + b, 0); dAct = va / v.dia; fin = new Date(+v.act.slice(0, 4), +v.act.slice(5, 7), 0).getDate(); }
+    // último mes atípico: más del doble del mes normal y este mes no va a ese ritmo
+    if (ult > 2 * Math.max(med, 0.5) && ult - med >= 2 && !(dAct != null && dia >= 5 && dAct * fin >= ult * 0.6)) { atip = true; ultU = med; wavg = (q[0] + q[1] + med) / 3; }
+    mes = conserv ? med : Math.max(wavg, ultU);
+    if (va != null && !conserv) { const rit = dia >= 5 ? (dAct + ultU / fin) / 2 : ultU / fin;   // lo que falta: al ritmo medio entre este mes y el último (desde el día 5)
       proy = va + rit * Math.max(0, fin - dia); mes = Math.max(mes, proy); } }
-  const d = mes != null ? mes / 30.4 : (dRep ?? 0), base = wavg != null ? wavg / 30.4 : (dRep ?? 0);
-  return { d, base, wavg, ult, proy, dRep, dAct, dia, meses, sinHist: !v, sube: proy != null && dia >= 5 && proy > wavg * 1.3 && proy >= 1, baja: proy != null && dia >= 10 && proy < wavg * 0.5 && wavg >= 1 };
+  const d = mes != null ? mes / 30.4 : (conserv ? 0 : dRep ?? 0), base = wavg != null ? wavg / 30.4 : (dRep ?? 0);
+  return { d, base, wavg, ult, proy, med, atip, conserv, dRep, dAct, dia, meses, sinHist: !v, sube: !conserv && proy != null && dia >= 5 && proy > wavg * 1.3 && proy >= 1, baja: proy != null && dia >= 10 && proy < wavg * 0.5 && wavg >= 1 };
 }
 const rfBloq = (suc, c) => { for (const id of [suc + "__" + c, "TODAS__" + c]) { const x = S.bloqueos?.get(id); if (x?.estado === "bloqueado") return "⛔ bloqueado" + (id.startsWith("TODAS") ? " en todas" : "") + (x.motivo ? ": " + x.motivo : ""); }
   const b = S.rpN?.bat?.get(c); return b ? "🚫 atención bloqueada" + (b.motivo ? ": " + b.motivo : "") : ""; };
@@ -3452,7 +3458,11 @@ function rfCalcular() {
     for (const x of m.values()) {
       const pc = prodCat(x.c); x.n ||= pc?.n || x.c; x.l ||= pc?.ln || "";
       const kv = suc ? S.karStock?.[x.c]?.[suc]?.[0] : null, stock = S.karStock && suc ? +(kv || 0) : (x.stockRep ?? 0);
-      const dem = rfDem(x.c, suc, x.venta, r.dias), d = dem.d, bloq = suc ? rfBloq(suc, x.c) : "", fija = suc ? S.rpCfgProd?.[suc]?.[x.c] : null;
+      // lo que respondió la sucursal (atencion_resp): «no requiere» / «no se mueve» → solo el mes normal; «existe otro producto» → no se atiende
+      const resp = suc ? S.rpN?.resp?.get(suc + "__" + x.c) : null, conserv = resp && (resp.estado === "no_requiere" || resp.estado === "no_se_mueve");
+      const dem = rfDem(x.c, suc, x.venta, r.dias, !!conserv), d = dem.d, fija = suc ? S.rpCfgProd?.[suc]?.[x.c] : null;
+      let bloq = suc ? rfBloq(suc, x.c) : ""; if (!bloq && resp?.estado === "otro_medicamento") bloq = "💬 la sucursal usa otro producto en su cambio" + (resp.alternativa || resp.altCod ? ": " + (resp.alternativa || resp.altCod) : "");
+      x.resp = resp ? (RESP_TXT_RP[resp.estado] || resp.estado) + (resp.comentario ? ": " + resp.comentario : "") : "";
       let need = redPed(d * N - stock), min = redPed(d * RD - stock), por = "";
       // urgencia PENDIENTE: no se atiende lo pedido sin más; solo si su mejor mes (3 anteriores o el actual) no lo cubre el stock:
       // entonces se le sube hasta ese mes (al menos 1, sin pasar de lo pedido). Sin venta o con stock que ya cubre su mejor mes: nada
@@ -3496,8 +3506,10 @@ const rfQf = x => S.rfEd.has(rfKey(x)) ? S.rfEd.get(rfKey(x)) : x.prop;
 function rfPorque(x) {
   const n2 = v => nf(Math.round(v * 100) / 100), t = [];
   if (x.bloq) return x.bloq;
+  if (x.resp) t.push("💬 sucursal: " + x.resp + (x.dem.conserv ? ` → se toma solo su mes normal (${nf(Math.round((x.dem.med || 0) * 10) / 10)})` : ""));
+  if (x.dem.atip) t.push(`último mes atípico (${nf(Math.round(x.dem.ult * 10) / 10)}): se toma su mes normal (${nf(Math.round(x.dem.med * 10) / 10)})`);
   if (x.fija) t.push("✋ cantidad fija (Kardex)");
-  else if (x.d > 0) t.push(`se toma ${n2(x.d * 30.4)}/mes (${x.dem.wavg != null ? `prom. ${n2(x.dem.wavg)} · último mes ${n2(x.dem.ult)}${x.dem.proy != null ? ` · este mes va a ${n2(x.dem.proy)}` : ""}: el mayor` : "del reporte"}) · tiene ${n2(x.stock)} · para ${S.rf.N} d necesita ${nf(x.need)}`);
+  else if (x.d > 0) t.push(`se toma ${n2(x.d * 30.4)}/mes (${x.dem.conserv ? "mes normal" : x.dem.wavg != null ? `prom. ${n2(x.dem.wavg)} · último mes ${n2(x.dem.atip ? x.dem.med : x.dem.ult)}${x.dem.proy != null ? ` · este mes va a ${n2(x.dem.proy)}` : ""}: el mayor` : "del reporte"}) · tiene ${n2(x.stock)} · para ${S.rf.N} d necesita ${nf(x.need)}`);
   else if (x.urg) t.push("sin venta registrada");
   else t.push("sin venta en los últimos meses");
   if (x.dem.sube) t.push("↑ este mes va más rápido");
@@ -3530,7 +3542,7 @@ function pintarRf() {
   $("rfSuc").innerHTML = `<option value="">Todas (${sucs.length})</option>` + sucs.map(r => `<option value="${esc(rpKey(r))}">${esc(rpNomSuc(r))}</option>`).join(""); $("rfSuc").value = S.rf.suc;
   $("rfN").value = S.rf.N; $("rfR").value = S.rf.R; $("rfVer").value = S.rf.ver;
   let ff = ""; try { ff = S.rpVtasOk ? $("fichaFrame").contentWindow?.fichaDatosFirma?.() || "" : ""; } catch {}
-  const firma = [ff, S.rf.N, S.rf.R, sucs.map(rpKey).join(","), [...S.rpCmps.values()].map(e => e.id + e.subido).join(","), S.ped?.datos?.length || 0, S.bloqueos?.size || 0, S.rpN?.bat?.size || 0, S.rpUrgDias, JSON.stringify(S.rpCfgProd || {}).length, S.rpEleg?.size || 0].join("|");
+  const firma = [ff, S.rf.N, S.rf.R, sucs.map(rpKey).join(","), [...S.rpCmps.values()].map(e => e.id + e.subido).join(","), S.ped?.datos?.length || 0, S.bloqueos?.size || 0, S.rpN?.bat?.size || 0, S.rpN?.resp?.size || 0, S.rpUrgDias, JSON.stringify(S.rpCfgProd || {}).length, S.rpEleg?.size || 0].join("|");
   if (firma !== S.rf.firma || S.rf.kRef !== S.karStock || S.rf.dRef !== S.drogStk || S.rf.eRef !== S.sg.env || !S.rf.res) { S.rf.res = rfCalcular(); S.rf.firma = firma; S.rf.kRef = S.karStock; S.rf.dRef = S.drogStk; S.rf.eRef = S.sg.env; }
   const todos = S.rf.res, hoy = rfHoyMap(), n2 = v => v == null ? "–" : nf(Math.round(v * 100) / 100);
   $("rfRes").innerHTML = (!S.rpVtasOk ? `<p class="muted rf-cargando">Leyendo las ventas mensuales de la ficha… (mientras tanto se usa solo el reporte)</p>` : "") +
