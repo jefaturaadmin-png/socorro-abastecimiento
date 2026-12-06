@@ -3516,7 +3516,13 @@ function rfCalcular() {
     const urgP = rows.filter(x => x.urg && x.urg.at === false && !x.bloq && !x.fija && x.urg.q > x.need + 1e-9);
     if (!rows.some(x => x.need > 0) && !urgP.length) continue;
     const res = [];
-    if (RD > 0 && S.karStock) for (const f of otras) { const st = +(S.karStock[c]?.[f]?.[0] || 0), dm = rfDem(c, f, null, 0), q = redPed(dm.d * RD - st); if (q > 0) res.push({ f, st, d: dm.d, need: q, min: q, g: 0, otra: true }); }
+    // LAS DEMÁS SUCURSALES (las que no están en esta lista), con su stock y su venta del kardex: entran al reparto igual que las de la
+    // lista (misma regla: solo si se les acaba en los días elegidos; necesitan lo de los días a cubrir menos su stock). Lo que les toca
+    // no se entrega aquí: se queda guardado en droguería para ellas
+    if (S.karStock) for (const f of otras) { const st = +(S.karStock[c]?.[f]?.[0] || 0), dm = rfDem(c, f, null, 0); if (!(dm.d > 0)) continue;
+      if (S.rf.T > 0 && st / dm.d > S.rf.T * 1.1 + 1e-9) continue;
+      const need = redPed(dm.d * N - st); if (!(need > 0)) continue;
+      res.push({ f, st, d: dm.d, need, min: Math.min(need, redPed(dm.d * RD - st)), g: 0, otra: true }); }
     const totRes = res.reduce((a, x) => a + x.need, 0);
     // SOBRESTOCK EN DROGUERÍA: si después de cubrir a todas las sucursales (y la reserva de las demás) todavía sobra para lo que
     // pidieron en urgencia, se atiende lo pedido completo, aunque su venta mensual no lo justifique. Urgencias más antiguas primero
@@ -3533,9 +3539,9 @@ function rfCalcular() {
     let av = avail0;
     const dar = (ok, orden) => { while (av > 0) { let b = null; for (const p of parts) if (ok(p) && (!b || orden(p, b) < 0)) b = p; if (!b) break; b.g++; av--; } };
     dar(p => p.g < p.min, (a, b) => urge(a) - urge(b) || cov(a) - cov(b));          // 1) todas a los días de reserva (urgencias primero)
-    dar(p => !p.otra && p.g < p.need, (a, b) => urge(a) - urge(b) || cov(a) - cov(b)); // 2) el resto a la que le dura menos
+    dar(p => p.g < p.need, (a, b) => urge(a) - urge(b) || cov(a) - cov(b));            // 2) el resto a la que le dura menos (de TODAS las sucursales)
     const txt = `Droguería tiene ${nf(Math.round(drog * 100) / 100)}: ` + parts.filter(p => !p.otra && (p.g || p.need)).map(p => `${rpNomSuc0(p.x.r)} ${p.g}/${p.need}`).join(", ") +
-      (res.filter(p => p.g).length ? ` · se guarda para ${RD} días de: ${res.filter(p => p.g).map(p => `${corto(p.f)} ${p.g}`).join(", ")}` : "");
+      (res.length ? ` · se guarda para las demás: ${res.map(p => `${corto(p.f)} ${p.g}/${p.need}`).join(", ")}` : "");
     for (const p of parts) if (!p.otra) { p.x.prop = p.g; p.x.lim = avail0 > 0 && p.g < p.need; p.x.reparto = txt; }
   }
   return filas;
@@ -3560,7 +3566,7 @@ function rfPorque(x) {
       : x.stock >= u.q ? `${fu} · pendiente, pero ya tiene stock` : `${fu} · pendiente, no se atiende: su venta mensual (máx. ${nf(Math.round(u.pico * 10) / 10)}) no lo justifica`); }
   if (x.drog != null && !(x.drog >= 1) && x.need > 0) t.push("droguería en 0");
   else if (x.lim) t.push("⚠ " + x.reparto);
-  else if (x.resOtras?.length && x.need > 0) t.push(`alcanza también para ${S.rf.R} d de ${x.resOtras.length} sucursal${x.resOtras.length === 1 ? "" : "es"} más`);
+  else if (x.resOtras?.length && x.need > 0) t.push(`alcanza también para ${x.resOtras.length} sucursal${x.resOtras.length === 1 ? "" : "es"} más que no están en la lista (${x.resOtras.map(p => corto(p.f) + " " + p.need).join(", ")})`);
   if (x.dem.sinHist) t.push("(aún sin ventas mensuales: solo el reporte)");
   return t.join(" · ");
 }
