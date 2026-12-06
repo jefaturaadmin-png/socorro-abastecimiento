@@ -3494,8 +3494,8 @@ function rfCalcular() {
       if (S.rf.T > 0 && (x.dura != null ? x.dura > S.rf.T * 1.1 + 1e-9   /* un poco más o un poco menos: +10 % */ : stock > 0)) { need = 0; min = 0; x.noAcaba = true; }
       // venta inusual este mes: se le repone lo vendido este mes (si su stock no lo cubre ya)
       // PISO: si el reporte (vendió − stock) y su Excel dicen cantidades distintas, se le da al menos el punto medio (reporte 3 y Excel 1 → 2)
-      x.piso = 0;
-      if (!x.noAcaba && x.qe > 0 && x.qr > 0) { const p = Math.round((x.qr + x.qe) / 2); if (p > need) { need = p; x.piso = p; } }
+      x.piso = 0; x.pisoSube = false;
+      if (!x.noAcaba && x.qe > 0 && x.qr > 0) { const p = Math.round((x.qr + x.qe) / 2); x.piso = p; if (p > need) { need = p; x.pisoSube = true; } }
       x.repVa = 0;
       if (dem.rapido && dem.vaMes > 0 && (!x.noAcaba || stock < dem.vaMes)) { const q = Math.round(dem.vaMes); if (q > need) { x.repVa = q; need = q; min = Math.max(min, Math.min(q, redPed(d * RD - stock))); x.noAcaba = false; } }
       // urgencia PENDIENTE: no se atiende lo pedido sin más; solo si su mejor mes (3 anteriores o el actual) no lo cubre el stock:
@@ -3573,7 +3573,7 @@ function rfPorque(x) {
   else if (x.d > 0 && !x.noAcaba) t.push(`se toma ${n2(x.d * 30.4)}/mes (${x.dem.conserv ? "mes normal" : x.dem.wavg != null ? `prom. ${n2(x.dem.wavg)} · último mes ${n2(x.dem.atip ? x.dem.med : x.dem.ult)}${x.dem.proy != null ? ` · este mes va a ${n2(x.dem.proy)}` : ""}: el mayor` : "del reporte"}) · tiene ${n2(x.stock)} · para ${S.rf.N} d necesita ${nf(x.need)}`);
   else if (x.urg) t.push("sin venta registrada");
   else t.push("sin venta en los últimos meses");
-  if (x.piso) t.push(`reporte ${nf(x.qr)} y su Excel ${nf(x.qe)}: se le da al menos ${nf(x.piso)}`);
+  if (x.pisoSube) t.push(`reporte ${nf(x.qr)} y su Excel ${nf(x.qe)}: se le da al menos ${nf(x.piso)}`);
   if (x.dem.rapido) t.push(`⚡ venta inusual este mes: ya vendió ${n2(x.dem.vaMes)} en ${x.dem.dia} días (más que su mes normal): no se proyecta${x.repVa ? `, se le repone lo vendido: ${nf(x.repVa)}` : ""}`);
   if (x.dem.sube) t.push("↑ este mes va más rápido");
   if (x.dem.baja) t.push("↓ este mes va más lento");
