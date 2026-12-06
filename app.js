@@ -28,6 +28,8 @@ const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Pro
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
 const VERSION_PROY = "202612061930";
 const VERSION_COMP = "202611031900";
+// versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
+const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
 
 /* ===================== utilidades ===================== */
 const $ = id => document.getElementById(id);
@@ -564,10 +566,13 @@ function vigilarVersionPublicada() {
   if (vigilarVersionPublicada.ok) return; vigilarVersionPublicada.ok = true;
   const revisar = async () => {
     try {
+      // se compara con la versión de ESTE app.js (la que se cargó), no con VERSION_PROY (esa es la de proyeccion.html):
+      // antes se comparaba con VERSION_PROY y, si no coincidían, la página se recargaba sola cada 3 minutos
       const t = await (await fetch("index.html?_=" + Date.now(), { cache: "no-store" })).text(), v = t.match(/app\.js\?v=(\d+)/)?.[1];
-      if (!v || v <= VERSION_PROY) return;
+      if (!v || !VERSION_APP || v <= VERSION_APP) return;
       const ocupado = () => document.querySelector("dialog[open]") || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) && document.activeElement.value;
-      if (!ocupado()) return location.reload();
+      // solo se recarga sola si la pestaña está escondida y nadie escribe; si la está mirando, solo avisa (no se pierde lo que hace)
+      if (document.hidden && !ocupado()) return location.reload();
       const av = $("avisoGlobal"); av.hidden = false; av.innerHTML = 'Hay una versión nueva de la página. <button type="button" class="btn sm" onclick="location.reload()">Actualizar ahora</button>';
     } catch {}
   };
@@ -3328,6 +3333,7 @@ const rpAt = x => x.el ? x.el.q : x.res === "dif" || x.res === "urg" ? null : x.
 const rpDeTxt = de => ({ urg1: "urgencia sin atender: se atiende lo que falta", urg0: "urgencia de producto sin ventas: se atiende lo pedido", rep: "del reporte", exc: "de su Excel", man: "escrita a mano", add: "añadido", del: "eliminado", pen: "pendiente", fin: "del reporte final" })[de] || "";
 function pintarRpCmp() {
   rfLuego();   // el reporte final se vuelve a pintar (con los mismos datos)
+  if (escribiendo("rpCmpTabla", pintarRpCmp)) return;
   const R = S.rp, box = $("rpCmpBox"); box.hidden = !R.sucs.length; if (!R.sucs.length) return;
   if (!S.rpCmpSuc || !R.sucs.some(x => rpKey(x) === S.rpCmpSuc)) S.rpCmpSuc = rpKey(R.sucs[0]);
   $("rpCmpSuc").innerHTML = R.sucs.map(r => `<option value="${esc(rpKey(r))}">${esc(rpNomSuc(r))}</option>`).join(""); $("rpCmpSuc").value = S.rpCmpSuc;
@@ -3430,7 +3436,31 @@ $("rpSucsTxt").addEventListener("change", async e => { const sl = e.target.close
 S.rf = { suc: "", ver: "", q: "", res: null, firma: "", kRef: null, dRef: null };
 try { S.rf.T = localStorage.getItem("rfT") != null ? +localStorage.getItem("rfT") : 15; S.rf.N = +localStorage.getItem("rfN") || 30; S.rf.R = localStorage.getItem("rfR") != null ? +localStorage.getItem("rfR") : 7; S.rfEd = new Map(JSON.parse(localStorage.getItem("rfEd") || "[]")); }
 catch { S.rf.T = 15; S.rf.N = 30; S.rf.R = 7; S.rfEd = new Map(); }
-const rfGuardarEd = () => { try { localStorage.setItem("rfEd", JSON.stringify([...S.rfEd].slice(-4000))); } catch {} };
+// GUARDADO AUTOMÁTICO de las cantidades cambiadas en el reporte final: en este navegador (al instante) y en la nube
+// (proy_config/rfed_<usuario>, 1,5 s después de dejar de escribir), así no se pierden si la página se recarga o se abre en otra PC
+const rfGuardarEd = () => { try { localStorage.setItem("rfEd", JSON.stringify([...S.rfEd].slice(-4000))); localStorage.setItem("rfEdT", String(Date.now())); } catch {}
+  rfMarca("guardando…"); clearTimeout(S.rfEdTm); S.rfEdTm = setTimeout(rfSubirEd, 1500); };
+const rfMarca = t => { const m = $("rfGuardado"); if (m) m.textContent = t ? "💾 " + t : ""; };
+async function rfSubirEd() {
+  if (S.prev || !S.perfil?.uid) return rfMarca("guardado en este navegador");
+  try { await setDoc(doc(db, "proy_config", "rfed_" + S.perfil.uid), { tipo: "rfed", datos: JSON.stringify([...S.rfEd].slice(-4000)), t: Date.now() });
+    rfMarca("guardado " + new Date().toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })); }
+  catch { rfMarca("guardado solo en este navegador (sin conexión)"); }
+}
+async function rfBajarEd() {   // al abrir: si en la nube hay cambios más nuevos (p. ej. de otra PC), se usan esos
+  if (S.rfEdBaj || !S.perfil?.uid || S.prev) return; S.rfEdBaj = true;
+  try { const d = (await getDoc(doc(db, "proy_config", "rfed_" + S.perfil.uid))).data(), tl = +(localStorage.getItem("rfEdT") || 0);
+    if (d && +d.t > tl) { S.rfEd = new Map(JSON.parse(d.datos || "[]")); try { localStorage.setItem("rfEd", d.datos || "[]"); localStorage.setItem("rfEdT", String(d.t)); } catch {} rfLuego(); }
+    else if (S.rfEd.size && (!d || +d.t < tl)) rfSubirEd(); } catch {}
+}
+// NO REPINTAR MIENTRAS ESCRIBE: si el cursor está en un campo de esa tabla, se repinta recién al salir del campo
+// (antes los avisos en vivo repintaban la tabla y se perdía el número que estaba escribiendo)
+function escribiendo(id, fn) {
+  const a = document.activeElement, t = $(id);
+  if (!a || !t || a.tagName !== "INPUT" || !t.contains(a)) return false;
+  if (!a.dataset.esperaRep) { a.dataset.esperaRep = "1"; a.addEventListener("blur", () => setTimeout(fn, 0), { once: true }); }
+  return true;
+}
 const rfVen = (c, f) => { if (!S.rpVtasOk || !f) return null; try { return $("fichaFrame").contentWindow.ventasRes(c, f); } catch { return null; } };
 // venta por día de un producto en una sucursal. Venta del mes = la MAYOR de: promedio ponderado de los 3 meses anteriores
 // (1-2-3, el más reciente pesa más), el último mes completo, y lo que va del mes en curso + lo que falta al ritmo medio entre este mes y el último.
@@ -3586,6 +3616,7 @@ const rfHoyMap = () => new Map((S.rp.res || []).map(p => [rpKey(p.r) + "|" + p.i
 const rfLuego = () => { clearTimeout(S.rfT); S.rfT = setTimeout(pintarRf, 300); };
 function pintarRf() {
   const box = $("rfBox"), sucs = rfSucs(); box.hidden = !sucs.length || S.vista !== "vRep"; if (box.hidden) return;
+  if (escribiendo("rfTabla", pintarRf)) return; rfBajarEd();
   escucharRpNotas(); rpPrepararVentas(); if (!S.drogStk && !S.karStock) cargarDrogStk().then(rfLuego); if (!S.sg.env && !S.sg.cargando) sgCargarEnvios();
   if (!S.auxMap) cargarAux(); if (!S.rp.res) rpCalcular(); if (!S.rf.catPed) { S.rf.catPed = true; cargarCatalogo().then(() => { S.rf.firma = ""; rfLuego(); }).catch(() => {}); }
   if (S.rf.suc && !sucs.some(r => rpKey(r) === S.rf.suc)) S.rf.suc = "";
@@ -3618,6 +3649,9 @@ const rfPonT = v => { S.rf.T = Math.max(0, Math.min(180, Math.round(+v || 0))); 
 $("rfT").addEventListener("change", e => rfPonT(e.target.value)); $("rfN").addEventListener("change", e => rfPonN(e.target.value)); $("rfR").addEventListener("change", e => rfPonR(e.target.value));
 $("rfBox").addEventListener("click", e => { const n = e.target.closest("[data-rfn]"); if (n) return rfPonN(n.dataset.rfn); const r = e.target.closest("[data-rfr]"); if (r) return rfPonR(r.dataset.rfr); const t = e.target.closest("[data-rft]"); if (t) return rfPonT(t.dataset.rft);
   const z = e.target.closest("[data-rfreset]"); if (z) { S.rfEd.delete(z.dataset.rfreset); rfGuardarEd(); pintarRf(); } });
+// mientras escribe la cantidad ya queda guardada (sin repintar la tabla)
+$("rfTabla").addEventListener("input", e => { const i = e.target.closest("[data-rfed]"); if (!i || i.value === "") return; const x = (S.rf.res || []).find(y => rfKey(y) === i.dataset.rfed);
+  const q = Math.max(0, Math.round(+i.value || 0)); if (x && q === x.prop) S.rfEd.delete(i.dataset.rfed); else S.rfEd.set(i.dataset.rfed, q); rfGuardarEd(); });
 $("rfTabla").addEventListener("change", e => { const i = e.target.closest("[data-rfed]"); if (!i) return; const x = (S.rf.res || []).find(y => rfKey(y) === i.dataset.rfed);
   const q = i.value === "" ? null : Math.max(0, Math.round(+i.value || 0)); if (q == null || (x && q === x.prop)) S.rfEd.delete(i.dataset.rfed); else S.rfEd.set(i.dataset.rfed, q); rfGuardarEd(); pintarRf(); });
 $("rfAplicar").addEventListener("click", async () => {
