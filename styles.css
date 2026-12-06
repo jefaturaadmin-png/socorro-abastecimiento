@@ -935,3 +935,4 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .rf-pq { font-size: 11.5px; line-height: 1.35; min-width: 220px; max-width: 380px; white-space: normal; color: #444 }
 .rf-up { color: #1f7a2e; font-weight: 800 } .rf-dn { color: #b42318; font-weight: 800 }
 .rp-sinsuc { display: inline-flex; align-items: center; gap: 4px; color: #b42318; font-weight: 700; font-size: 12.5px } .rp-sinsuc select { min-height: 0; height: 26px; padding: 0 6px; font-size: 12.5px }
+#rfTabla .rp-notas { min-width: 170px; max-width: 240px }
