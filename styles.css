@@ -924,3 +924,13 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 #sgTabla td.sg-vta { font-size: 11.5px; white-space: nowrap; line-height: 1.35 } .sg-act { color: #1d4ed8 }
 .sg-sucs label.check { display: inline-flex; flex-direction: row; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid #dde3ec; border-radius: 16px; background: #fff; cursor: pointer; font-size: 12.5px }
 .sg-sucs input[type=checkbox] { width: 15px; height: 15px; min-height: 0; margin: 0; padding: 0 } .sg-sucs label.check:has(input:checked) { background: #e8f0fb; border-color: #9db4e6; font-weight: 700 }
+/* Reposición por reportes · Reporte final */
+.rf-box { border: 2px solid #7bc596 } .rf-box h2 { color: #1f7a2e }
+.rf-dias { display: inline-flex; align-items: center; gap: 4px } .rf-dias input { width: 64px; min-height: 0; height: 32px; padding: 2px 6px } .rf-dias .btn { padding: 1px 8px; min-height: 0; height: 28px }
+.rf-regla { font-size: 12.5px; margin: 0 0 10px }
+.rf-cargando { flex-basis: 100%; margin: 0; font-size: 13px }
+#rfTabla td.rf-at { background: #e9f6ec; white-space: nowrap } .rf-in { width: 62px; min-height: 0; height: 30px; padding: 2px 6px; font-weight: 700; color: #1f7a2e; text-align: right; border: 1.5px solid #7bc596; border-radius: 6px } .rf-in.ed { border-color: #e8a33d; background: #fffaf0; color: #8a5a00 }
+#rfTabla td.rf-dif { color: #b42318; font-weight: 700 }
+#rfTabla tr.rf-lim td { background-color: #fff8e6 } #rfTabla tr.rf-lim td.rf-at { background: #fdebc8 }
+.rf-pq { font-size: 11.5px; line-height: 1.35; min-width: 220px; max-width: 380px; white-space: normal; color: #444 }
+.rf-up { color: #1f7a2e; font-weight: 800 } .rf-dn { color: #b42318; font-weight: 800 }

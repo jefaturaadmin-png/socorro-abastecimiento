@@ -2989,7 +2989,7 @@ function pintarRep() {
   const filas = rpFilas(), uno = R.suc || R.sucs.length === 1, det = R.det, n2 = v => nf(Math.round(v * 100) / 100);
   $("rpTit").textContent = `Lo que se va a entregar · ${nf(filas.length)} productos`;
   $("rpTabla").innerHTML = `<thead><tr>${uno ? "" : "<th>Sucursal</th>"}<th>Código</th><th>Medicamento</th><th>Laboratorio</th><th>Auxiliar</th><th class="der">Cantidad</th>${det ? `<th class="der">Vendió</th><th class="der">Stock</th>` : ""}</tr></thead><tbody>` +
-    (filas.length ? filas.slice(0, 2000).map(p => `<tr>${uno ? "" : `<td><b>${esc(rpNomSuc(p.r))}</b></td>`}<td><code>${esc(p.it.c)}</code></td><td><a href="#" class="rp-fp" data-fichap="${esc(p.it.c)}" data-fichaf="${esc(p.r.suc || "")}" title="Ver la ficha: real vs. pronóstico y reparto por farmacia"><b>${esc(p.it.n)}</b></a></td><td>${esc(p.it.lab)}</td><td>${auxDe(p.it.c, p.it.lab) ? `<span class="chip azul">Aux. ${auxDe(p.it.c, p.it.lab)}</span>` : '<span class="muted">–</span>'}</td><td class="der"><b>${nf(p.q)}</b>${p.el ? ` <small class="muted" title="cantidad elegida en «Comparar con mi Excel» (${p.el.de === "rep" ? "del reporte" : p.el.de === "man" ? "escrita a mano" : "de su Excel"})">✎</small>` : ""}</td>
+    (filas.length ? filas.slice(0, 2000).map(p => `<tr>${uno ? "" : `<td><b>${esc(rpNomSuc(p.r))}</b></td>`}<td><code>${esc(p.it.c)}</code></td><td><a href="#" class="rp-fp" data-fichap="${esc(p.it.c)}" data-fichaf="${esc(p.r.suc || "")}" title="Ver la ficha: real vs. pronóstico y reparto por farmacia"><b>${esc(p.it.n)}</b></a></td><td>${esc(p.it.lab)}</td><td>${auxDe(p.it.c, p.it.lab) ? `<span class="chip azul">Aux. ${auxDe(p.it.c, p.it.lab)}</span>` : '<span class="muted">–</span>'}</td><td class="der"><b>${nf(p.q)}</b>${p.el ? ` <small class="muted" title="cantidad elegida en «Comparar con mi Excel» (${rpDeTxt(p.el.de)})">✎</small>` : ""}</td>
       ${det ? `<td class="der">${n2(p.venta)}</td><td class="der">${n2(p.stock)}</td>` : ""}</tr>`).join("")
       : `<tr class="vacia"><td colspan="8">Nada con estos filtros.</td></tr>`) + "</tbody>";
 }
@@ -3307,8 +3307,9 @@ const rpDrog = c => S.karStock ? +(S.karStock[c]?.["DROGUERIA FS"]?.[0] || 0) : 
 const rpHoyTxt = (x, suc) => { const v = suc ? S.karStock?.[x.c]?.[suc]?.[0] : null; if (v == null || Math.abs(+v - (x.stock || 0)) < 0.01) return "";
   return `<small class="rp-hoy rp-hoy2" title="El reporte decía ${nf(Math.round((x.stock || 0) * 100) / 100)}; el último kardex dice ${nf(Math.round(+v * 100) / 100)}">hoy ${nf(Math.round(+v * 100) / 100)}</small>`; };
 const rpAt = x => x.el ? x.el.q : x.res === "dif" || x.res === "urg" ? null : x.res === "exc" ? 0 : x.qr;
-const rpDeTxt = de => ({ rep: "del reporte", exc: "de su Excel", man: "escrita a mano", add: "añadido", del: "eliminado", pen: "pendiente" })[de] || "";
+const rpDeTxt = de => ({ rep: "del reporte", exc: "de su Excel", man: "escrita a mano", add: "añadido", del: "eliminado", pen: "pendiente", fin: "del reporte final" })[de] || "";
 function pintarRpCmp() {
+  rfLuego();   // el reporte final se vuelve a pintar (con los mismos datos)
   const R = S.rp, box = $("rpCmpBox"); box.hidden = !R.sucs.length; if (!R.sucs.length) return;
   if (!S.rpCmpSuc || !R.sucs.some(x => rpKey(x) === S.rpCmpSuc)) S.rpCmpSuc = rpKey(R.sucs[0]);
   $("rpCmpSuc").innerHTML = R.sucs.map(r => `<option value="${esc(rpKey(r))}">${esc(rpNomSuc(r))}</option>`).join(""); $("rpCmpSuc").value = S.rpCmpSuc;
@@ -3392,6 +3393,166 @@ $("rpCmpXls").addEventListener("click", () => {
   const r2 = v => v == null ? "" : Math.round(v * 100) / 100;
   excelDe(l.map(x => ({ "Código": x.c, Medicamento: x.n, Laboratorio: x.l, Auxiliar: auxTxt(auxDe(x.c, x.l)), "Reporte (vendió − stock)": x.qr, "Su Excel": x.qe ?? "", Atender: rpAt(x) ?? "", Diferencia: (x.qe || 0) - x.qr, "Vendió": r2(x.venta), Stock: r2(x.stock), "Stock en el reporte": x.stkHoy ? r2(x.stockRep) : r2(x.stock), "Le dura (días)": rpDiasDura(x, rpCmpR()?.dias || 0) ?? (x.stock > 0 ? "sin venta" : ""), "Stock droguería": rpDrog(x.c) == null ? "" : r2(rpDrog(x.c)), "Notas y comentarios": rpNotas((rpCmpR() || {}).suc || "", x.c).map(n => n.t.replace(/^\S+ /, "") + (n.q ? " (" + n.q + ")" : "")).join(" · "), Resultado: RP_RES[x.res][0] + (x.por ? ": " + x.por : "") })),
     "Comparación", "comparacion_" + rpNomSuc(rpCmpR() || {}).toLowerCase().replace(/\W+/g, "_"));
+});
+
+/* ===================== REPORTE FINAL: propuesta de cuánto atender a cada sucursal =====================
+   Por producto y sucursal (la del último reporte subido de cada una):
+   · venta por día = (2 × promedio de los 3 meses anteriores + venta del reporte) ÷ 3, y la semana en curso pesa hasta 40 % (si va más rápido, sube)
+   · necesita = venta por día × días a cubrir − stock de hoy (último kardex); urgencia que sigue sin stock: al menos lo pedido; bloqueado: 0; cantidad fija: esa
+   · droguería: si alcanza para todos (incluida la reserva de las demás sucursales), se atiende todo; si no, primero todas llegan a los
+     días de reserva (también las que no están en la lista) y luego se reparte, de una en una caja, a la que le dura menos */
+S.rf = { suc: "", ver: "", q: "", res: null, firma: "", kRef: null, dRef: null };
+try { S.rf.N = +localStorage.getItem("rfN") || 30; S.rf.R = localStorage.getItem("rfR") != null ? +localStorage.getItem("rfR") : 7; S.rfEd = new Map(JSON.parse(localStorage.getItem("rfEd") || "[]")); }
+catch { S.rf.N = 30; S.rf.R = 7; S.rfEd = new Map(); }
+const rfGuardarEd = () => { try { localStorage.setItem("rfEd", JSON.stringify([...S.rfEd].slice(-4000))); } catch {} };
+const rfVen = (c, f) => { if (!S.rpVtasOk || !f) return null; try { return $("fichaFrame").contentWindow.ventasRes(c, f); } catch { return null; } };
+// venta por día de un producto en una sucursal
+function rfDem(c, f, ventaRep, diasRep) {
+  const v = rfVen(c, f), dRep = diasRep > 0 && ventaRep != null ? ventaRep / diasRep : null;
+  let dMes = null, dAct = null, dia = 0, meses = null;
+  if (v && !v.sin) { meses = v.meses; dMes = v.meses.reduce((a, [, q]) => a + (q || 0), 0) / 3 / 30.4;
+    if (v.conDias && v.dia > 0) { dia = v.dia; dAct = v.sem.reduce((a, b) => a + b, 0) / v.dia; } }
+  const base = dMes != null ? (dRep != null ? (2 * dMes + dRep) / 3 : dMes) : (dRep ?? 0);
+  const w = dAct != null ? Math.min(0.4, dia / 60) : 0, d = base * (1 - w) + (dAct ?? 0) * w;
+  return { d, base, dMes, dRep, dAct, dia, meses, sinHist: !v, sube: dAct != null && dia >= 5 && dAct > base * 1.4 && dAct * 30 >= 1, baja: dAct != null && dia >= 10 && dAct < base * 0.5 && base * 30 >= 1 };
+}
+const rfBloq = (suc, c) => { for (const id of [suc + "__" + c, "TODAS__" + c]) { const x = S.bloqueos?.get(id); if (x?.estado === "bloqueado") return "⛔ bloqueado" + (id.startsWith("TODAS") ? " en todas" : "") + (x.motivo ? ": " + x.motivo : ""); }
+  const b = S.rpN?.bat?.get(c); return b ? "🚫 atención bloqueada" + (b.motivo ? ": " + b.motivo : "") : ""; };
+// las sucursales en trabajo: el último reporte subido de cada una (S.rp.sucs viene ordenado del último al primero)
+const rfSucs = () => { const v = new Set(), out = []; for (const r of S.rp.sucs) { const k = r.suc || rpKey(r); if (v.has(k)) continue; v.add(k); out.push(r); } return out; };
+function rfCalcular() {
+  const N = Math.max(1, S.rf.N), RD = Math.max(0, S.rf.R), sucs = rfSucs(), enT = new Set(sucs.map(r => r.suc).filter(Boolean));
+  const otras = FARMACIAS.filter(f => /^ALMACEN /.test(f) && !enT.has(f)), desdeU = Date.now() - (S.rpUrgDias || 14) * 864e5;
+  const filas = [], porCod = new Map();
+  for (const r of sucs) {
+    const suc = r.suc, frDe = rpFracc([r]), E = rpCmpDe(r), m = new Map();
+    const fila = c => m.get(c) || m.set(c, { c, n: "", l: "", qr: 0, qe: null, venta: null, stockRep: null, urg: null, man: false }).get(c);
+    for (const it of r.items) { const fr = frDe(it.c, it.n), venta = it.ce + (fr ? it.cf / fr : 0), stock = it.se + (fr ? it.sf / fr : 0);
+      if (!(venta > 0)) continue; Object.assign(fila(it.c), { n: it.n, l: it.lab, venta, stockRep: stock, qr: redPed(venta - stock) }); }
+    for (const [c, e] of E?.items || []) if (e.q > 0) { const x = fila(c); x.qe = e.q; x.n ||= e.n; x.l ||= e.l; }
+    if (suc) for (const d of S.ped?.datos || []) { if (d.suc !== suc || !d.cod || !d.f || +d.f < desdeU) continue;
+      const x = fila(d.cod); x.n ||= d.nom || ""; x.l ||= d.lab || ""; if (!x.urg) x.urg = { q: Math.max(1, Math.round(+d.q || 1)), f: d.f, n: 1 }; else { x.urg.n++; if (d.f > x.urg.f) Object.assign(x.urg, { f: d.f, q: Math.max(1, Math.round(+d.q || 1)) }); } }
+    const pre = rpElKey(r, "");
+    for (const [k, el] of S.rpEleg || []) { if (!k.startsWith(pre) || !(el.de === "add" || el.de === "man") || !(el.q > 0)) continue; const c = k.slice(pre.length);
+      if (m.has(c)) continue; const x = fila(c); x.n = el.n || ""; x.l = el.l || ""; x.man = true; }
+    for (const x of m.values()) {
+      const pc = prodCat(x.c); x.n ||= pc?.n || x.c; x.l ||= pc?.ln || "";
+      const kv = suc ? S.karStock?.[x.c]?.[suc]?.[0] : null, stock = S.karStock && suc ? +(kv || 0) : (x.stockRep ?? 0);
+      const dem = rfDem(x.c, suc, x.venta, r.dias), d = dem.d, bloq = suc ? rfBloq(suc, x.c) : "", fija = suc ? S.rpCfgProd?.[suc]?.[x.c] : null;
+      let need = redPed(d * N - stock), min = redPed(d * RD - stock), por = "";
+      if (x.urg && stock < x.urg.q - 1e-9) { const u = Math.ceil(x.urg.q - stock - 1e-9); need = Math.max(need, u); min = Math.max(min, u); }
+      if (x.man && !(d > 0)) { const el = S.rpEleg.get(rpElKey(r, x.c)); need = Math.max(need, el?.q || 0); }
+      if (fija?.q != null) { const rec = Math.max(0, Math.floor(stock - (+fija.st0 || 0) + 1e-9)); need = Math.max(0, Math.round(+fija.q || 0) - rec); min = need; por = "✋ cantidad fija"; }
+      if (bloq) { need = 0; min = 0; por = bloq; }
+      min = Math.min(min, need);
+      const row = { ...x, r, suc, stock, dem, d, need, min, bloq, fija: fija?.q != null, por, prop: need, lim: false, reparto: "" };
+      filas.push(row); (porCod.get(x.c) || porCod.set(x.c, []).get(x.c)).push(row);
+    }
+  }
+  // REPARTO del stock de droguería
+  for (const [c, rows] of porCod) {
+    const drog = rpDrog(c), tot = rows.reduce((a, x) => a + x.need, 0);
+    for (const x of rows) x.drog = drog;
+    if (drog == null || !tot) continue;
+    const avail0 = Math.max(0, Math.floor(drog + 1e-9));
+    const res = [];
+    if (RD > 0 && S.karStock) for (const f of otras) { const st = +(S.karStock[c]?.[f]?.[0] || 0), dm = rfDem(c, f, null, 0), q = redPed(dm.d * RD - st); if (q > 0) res.push({ f, st, d: dm.d, need: q, min: q, g: 0, otra: true }); }
+    const totRes = res.reduce((a, x) => a + x.need, 0);
+    for (const x of rows) x.resOtras = res;
+    if (tot + totRes <= avail0) continue;
+    const parts = [...rows.map(x => ({ x, st: x.stock, d: x.d, need: x.need, min: x.min, g: 0, u: x.urg ? x.urg.q : 0 })), ...res];
+    const cov = p => (p.st + p.g) / Math.max(p.d, 1e-6), urge = p => p.u && p.st + p.g < p.u - 1e-9 ? 0 : 1;
+    let av = avail0;
+    const dar = (ok, orden) => { while (av > 0) { let b = null; for (const p of parts) if (ok(p) && (!b || orden(p, b) < 0)) b = p; if (!b) break; b.g++; av--; } };
+    dar(p => p.g < p.min, (a, b) => urge(a) - urge(b) || cov(a) - cov(b));          // 1) todas a los días de reserva (urgencias primero)
+    dar(p => !p.otra && p.g < p.need, (a, b) => urge(a) - urge(b) || cov(a) - cov(b)); // 2) el resto a la que le dura menos
+    const txt = `Droguería tiene ${nf(Math.round(drog * 100) / 100)}: ` + parts.filter(p => !p.otra && (p.g || p.need)).map(p => `${corto(p.x.suc)} ${p.g}/${p.need}`).join(", ") +
+      (res.filter(p => p.g).length ? ` · se guarda para ${RD} días de: ${res.filter(p => p.g).map(p => `${corto(p.f)} ${p.g}`).join(", ")}` : "");
+    for (const p of parts) if (!p.otra) { p.x.prop = p.g; p.x.lim = p.g < p.need; p.x.reparto = txt; }
+  }
+  return filas;
+}
+const rfKey = x => rpElKey(x.r, x.c);
+const rfQf = x => S.rfEd.has(rfKey(x)) ? S.rfEd.get(rfKey(x)) : x.prop;
+function rfPorque(x) {
+  const n2 = v => nf(Math.round(v * 100) / 100), t = [];
+  if (x.bloq) return x.bloq;
+  if (x.fija) t.push("✋ cantidad fija (Kardex)");
+  else if (x.d > 0) t.push(`vende ≈ ${n2(x.d * 30)}/mes · tiene ${n2(x.stock)} · para ${S.rf.N} d necesita ${nf(x.need)}`);
+  else if (x.urg) t.push("sin venta registrada");
+  else t.push("sin venta en los últimos meses");
+  if (x.dem.sube) t.push("↑ este mes va más rápido");
+  if (x.dem.baja) t.push("↓ este mes va más lento");
+  if (x.urg) t.push(`⚡ urgencia del ${x.urg.f.toLocaleDateString("es-PE")} · pidió ${nf(x.urg.q)}${x.urg.n > 1 ? ` (${x.urg.n} pedidos)` : ""}${x.stock >= x.urg.q ? " · ya tiene stock" : ""}`);
+  if (x.drog != null && !(x.drog >= 1) && x.need > 0) t.push("droguería en 0");
+  else if (x.lim) t.push("⚠ " + x.reparto);
+  else if (x.resOtras?.length && x.need > 0) t.push(`alcanza también para ${S.rf.R} d de ${x.resOtras.length} sucursal${x.resOtras.length === 1 ? "" : "es"} más`);
+  if (x.dem.sinHist) t.push("(aún sin ventas mensuales: solo el reporte)");
+  return t.join(" · ");
+}
+function rfVisibles() {
+  const q = norm(S.rf.q || "").trim(), hoy = rfHoyMap();
+  return (S.rf.res || []).filter(x => (!S.rf.suc || rpKey(x.r) === S.rf.suc) && (!q || norm(`${x.c} ${x.n} ${x.l}`).includes(q))).map(x => (x.hoy = hoy.get(rpKey(x.r) + "|" + x.c) || 0, x))
+    .filter(x => { const v = S.rf.ver, qf = rfQf(x);
+      return !v || (v === "si" ? qf > 0 : v === "no" ? !(qf > 0) : v === "lim" ? x.lim : v === "d0" ? x.drog != null && !(x.drog >= 1) : v === "dif" ? qf !== x.hoy : v === "ed" ? S.rfEd.has(rfKey(x)) : v === "urg" ? !!x.urg : true); })
+    .sort((a, b) => (S.rf.suc ? 0 : rpNomSuc(a.r).localeCompare(rpNomSuc(b.r))) || a.l.localeCompare(b.l) || a.n.localeCompare(b.n));
+}
+// lo que hoy está en «Lo que se va a entregar» (con las decisiones ya tomadas)
+const rfHoyMap = () => new Map((S.rp.res || []).map(p => [rpKey(p.r) + "|" + p.it.c, p.q]));
+const rfLuego = () => { clearTimeout(S.rfT); S.rfT = setTimeout(pintarRf, 300); };
+function pintarRf() {
+  const box = $("rfBox"), sucs = rfSucs(); box.hidden = !sucs.length || S.vista !== "vRep"; if (box.hidden) return;
+  escucharRpNotas(); rpPrepararVentas(); if (!S.drogStk && !S.karStock) cargarDrogStk().then(rfLuego);
+  if (!S.auxMap) cargarAux(); if (!S.rp.res) rpCalcular();
+  if (S.rf.suc && !sucs.some(r => rpKey(r) === S.rf.suc)) S.rf.suc = "";
+  $("rfSuc").innerHTML = `<option value="">Todas (${sucs.length})</option>` + sucs.map(r => `<option value="${esc(rpKey(r))}">${esc(rpNomSuc(r))}</option>`).join(""); $("rfSuc").value = S.rf.suc;
+  $("rfN").value = S.rf.N; $("rfR").value = S.rf.R; $("rfVer").value = S.rf.ver;
+  let ff = ""; try { ff = S.rpVtasOk ? $("fichaFrame").contentWindow?.fichaDatosFirma?.() || "" : ""; } catch {}
+  const firma = [ff, S.rf.N, S.rf.R, sucs.map(rpKey).join(","), [...S.rpCmps.values()].map(e => e.id + e.subido).join(","), S.ped?.datos?.length || 0, S.bloqueos?.size || 0, S.rpN?.bat?.size || 0, S.rpUrgDias, JSON.stringify(S.rpCfgProd || {}).length, S.rpEleg?.size || 0].join("|");
+  if (firma !== S.rf.firma || S.rf.kRef !== S.karStock || S.rf.dRef !== S.drogStk || !S.rf.res) { S.rf.res = rfCalcular(); S.rf.firma = firma; S.rf.kRef = S.karStock; S.rf.dRef = S.drogStk; }
+  const todos = S.rf.res, hoy = rfHoyMap(), n2 = v => v == null ? "–" : nf(Math.round(v * 100) / 100);
+  $("rfRes").innerHTML = (!S.rpVtasOk ? `<p class="muted rf-cargando">Leyendo las ventas mensuales de la ficha… (mientras tanto se usa solo el reporte)</p>` : "") +
+    sucs.map(r => { const l = todos.filter(x => x.r === r), si = l.filter(x => rfQf(x) > 0), lim = l.filter(x => x.lim).length;
+      return `<button type="button" class="card ent-card${S.rf.suc === rpKey(r) ? " act" : ""}" data-rfsuc="${esc(rpKey(r))}"><b>${esc(rpNomSuc(r))}</b><small>Atender <b>${nf(si.length)}</b> productos · ${nf(si.reduce((a, x) => a + rfQf(x), 0))} unidades${lim ? ` · <span class="rojo-t">${lim} repartidos</span>` : ""}</small></button>`; }).join("");
+  const v = rfVisibles(), uno = !!S.rf.suc || sucs.length === 1;
+  $("rfTabla").innerHTML = `<thead><tr>${uno ? "" : "<th>Sucursal</th>"}<th>Código</th><th>Medicamento</th><th>Laboratorio</th><th class="der" title="Vendió − stock, del reporte">Reporte</th><th class="der">Su Excel</th><th title="3 meses anteriores y el mes en curso por semanas">Ventas</th><th class="der" title="Venta estimada por mes (con la que se calcula)">Venta/mes</th><th class="der" title="Stock de hoy (último kardex)">Stock</th><th class="der">Le dura</th><th class="der" title="Stock de droguería del último kardex">Droguería</th><th class="der" title="Lo que propone el reporte final (puede cambiarlo)">Atender</th><th class="der" title="Lo que hoy está en «Lo que se va a entregar»">En la lista</th><th>Por qué</th></tr></thead><tbody>` +
+    (v.length ? v.slice(0, 1500).map(x => { const k = rfKey(x), ed = S.rfEd.has(k), qf = rfQf(x), dura = x.d > 0 ? Math.round(x.stock / x.d) : null;
+      return `<tr class="${x.lim ? "rf-lim" : ""}">${uno ? "" : `<td><b>${esc(rpNomSuc(x.r))}</b></td>`}<td><code>${esc(x.c)}</code></td><td><a href="#" class="rp-fp" data-fichap="${esc(x.c)}" data-fichaf="${esc(x.suc || "")}"><b>${esc(x.n)}</b></a>${auxDe(x.c, x.l) ? ` <span class="chip azul">Aux. ${auxDe(x.c, x.l)}</span>` : ""}</td><td>${esc(x.l)}</td>
+        <td class="der">${x.venta != null ? nf(x.qr) : '<span class="muted">–</span>'}</td><td class="der">${x.qe == null ? '<span class="muted">–</span>' : nf(x.qe)}</td><td class="rp-vtas">${rpVentasTxt(x.c, x.suc)}</td>
+        <td class="der">${n2(x.d * 30)}${x.dem.sube ? ' <span class="rf-up" title="Este mes va más rápido">↑</span>' : x.dem.baja ? ' <span class="rf-dn" title="Este mes va más lento">↓</span>' : ""}</td><td class="der">${n2(x.stock)}${x.stockRep != null && Math.abs(x.stockRep - x.stock) > 0.01 ? `<small class="rp-hoy" title="En el reporte decía ${n2(x.stockRep)}">rep. ${n2(x.stockRep)}</small>` : ""}</td>
+        <td class="der">${dura == null ? '<span class="muted">·</span>' : `<span class="${dura < 7 ? "rojo-t" : ""}">${nf(dura)} d</span>`}</td><td class="der">${x.drog == null ? "…" : x.drog >= 1 ? `<b>${n2(x.drog)}</b>` : `<span class="rojo-t">${n2(x.drog)}</span>`}</td>
+        <td class="der rf-at"><input type="number" min="0" step="1" class="rf-in${ed ? " ed" : ""}" data-rfed="${esc(k)}" value="${qf}" title="Propuesta: ${x.prop}">${ed ? `<button type="button" class="ab-x rp-desh" data-rfreset="${esc(k)}" title="Volver a la propuesta (${x.prop})">↺</button>` : ""}</td>
+        <td class="der ${qf !== x.hoy ? "rf-dif" : ""}">${nf(x.hoy)}</td><td class="rf-pq">${esc(rfPorque(x))}</td></tr>`; }).join("") + (v.length > 1500 ? `<tr class="vacia"><td colspan="14">… y ${nf(v.length - 1500)} más (use los filtros o el Excel)</td></tr>` : "")
+      : `<tr class="vacia"><td colspan="14">Nada con estos filtros.</td></tr>`) + "</tbody>";
+}
+$("rfSuc").addEventListener("change", e => { S.rf.suc = e.target.value; pintarRf(); });
+$("rfRes").addEventListener("click", e => { const b = e.target.closest("[data-rfsuc]"); if (!b) return; S.rf.suc = S.rf.suc === b.dataset.rfsuc ? "" : b.dataset.rfsuc; pintarRf(); });
+$("rfVer").addEventListener("change", e => { S.rf.ver = e.target.value; pintarRf(); });
+$("rfQ").addEventListener("input", e => { S.rf.q = e.target.value; rfLuego(); });
+const rfPonN = v => { S.rf.N = Math.max(1, Math.min(180, Math.round(+v || 30))); try { localStorage.setItem("rfN", S.rf.N); } catch {} pintarRf(); };
+const rfPonR = v => { S.rf.R = Math.max(0, Math.min(60, Math.round(+v || 0))); try { localStorage.setItem("rfR", S.rf.R); } catch {} pintarRf(); };
+$("rfN").addEventListener("change", e => rfPonN(e.target.value)); $("rfR").addEventListener("change", e => rfPonR(e.target.value));
+$("rfBox").addEventListener("click", e => { const n = e.target.closest("[data-rfn]"); if (n) return rfPonN(n.dataset.rfn); const r = e.target.closest("[data-rfr]"); if (r) return rfPonR(r.dataset.rfr);
+  const z = e.target.closest("[data-rfreset]"); if (z) { S.rfEd.delete(z.dataset.rfreset); rfGuardarEd(); pintarRf(); } });
+$("rfTabla").addEventListener("change", e => { const i = e.target.closest("[data-rfed]"); if (!i) return; const x = (S.rf.res || []).find(y => rfKey(y) === i.dataset.rfed);
+  const q = i.value === "" ? null : Math.max(0, Math.round(+i.value || 0)); if (q == null || (x && q === x.prop)) S.rfEd.delete(i.dataset.rfed); else S.rfEd.set(i.dataset.rfed, q); rfGuardarEd(); pintarRf(); });
+$("rfAplicar").addEventListener("click", async () => {
+  const l = rfVisibles().filter(x => rfQf(x) !== x.hoy);
+  if (!l.length) return toast("Lo que está viendo ya coincide con «Lo que se va a entregar».");
+  const si = l.filter(x => rfQf(x) > 0).length;
+  if (!confirm(`¿Pasar ${l.length} producto${l.length === 1 ? "" : "s"} a «Lo que se va a entregar»?\n· ${si} con la cantidad del reporte final\n· ${l.length - si} en 0 (pasan a Eliminados)\nSe puede deshacer con «↺ Deshacer el último bloque».`)) return;
+  const por = S.perfil?.nombre || S.perfil?.usuario || "", fecha = new Date().toISOString(), antes = [];
+  for (const x of l) { const k = rfKey(x), q = rfQf(x); antes.push([k, S.rpEleg.get(k) || null]); S.rpEleg.set(k, { q, de: q > 0 ? "fin" : "del", n: x.n, l: x.l, por, fecha, bloque: "reporte final" }); S.rfEd.delete(k); }
+  rfGuardarEd(); S.rpBlUlt = antes; pintarRep(); toast(`${l.length} productos pasados desde el reporte final`);
+  if (!S.prev) try { await rpGuardarEleg(); } catch (x) { avisar(x); }
+});
+$("rfXls").addEventListener("click", () => {
+  const l = rfVisibles(); if (!l.length) return toast("No hay nada para descargar con estos filtros.");
+  const r2 = v => v == null ? "" : Math.round(v * 100) / 100;
+  excelDe(l.map(x => ({ Sucursal: rpNomSuc(x.r), "Código": x.c, Medicamento: x.n, Laboratorio: x.l, Auxiliar: auxTxt(auxDe(x.c, x.l)), "Reporte (vendió − stock)": x.venta != null ? x.qr : "", "Su Excel": x.qe ?? "",
+    ...Object.fromEntries((x.dem.meses || []).map(([m, q]) => ["Venta " + MES_C[+m.slice(5) - 1], r2(q)])), "Venta mes en curso": x.dem.dAct != null ? r2(x.dem.dAct * x.dem.dia) : "",
+    "Venta estimada / mes": r2(x.d * 30), "Stock hoy": r2(x.stock), "Le dura (días)": x.d > 0 ? Math.round(x.stock / x.d) : "", "Stock droguería": r2(x.drog), [`Necesita (${S.rf.N} d)`]: x.need,
+    "Propuesta": x.prop, Atender: rfQf(x), "En la lista": x.hoy, "Por qué": rfPorque(x) })), "Reporte final", "reporte_final_" + (S.rf.suc ? rpNomSuc(l[0].r) : "todas").toLowerCase().replace(/\W+/g, "_") + `_${S.rf.N}d`);
 });
 
 /* ===================== vista previa: el administrador ve la página como la ve un usuario ===================== */
