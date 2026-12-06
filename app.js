@@ -3493,6 +3493,9 @@ function rfCalcular() {
       x.dura = d > 0 ? stock / d : null; x.noAcaba = false;
       if (S.rf.T > 0 && (x.dura != null ? x.dura > S.rf.T * 1.1 + 1e-9   /* un poco más o un poco menos: +10 % */ : stock > 0)) { need = 0; min = 0; x.noAcaba = true; }
       // venta inusual este mes: se le repone lo vendido este mes (si su stock no lo cubre ya)
+      // PISO: si el reporte (vendió − stock) y su Excel dicen cantidades distintas, se le da al menos el punto medio (reporte 3 y Excel 1 → 2)
+      x.piso = 0;
+      if (!x.noAcaba && x.qe > 0 && x.qr > 0) { const p = Math.round((x.qr + x.qe) / 2); if (p > need) { need = p; x.piso = p; } }
       x.repVa = 0;
       if (dem.rapido && dem.vaMes > 0 && (!x.noAcaba || stock < dem.vaMes)) { const q = Math.round(dem.vaMes); if (q > need) { x.repVa = q; need = q; min = Math.max(min, Math.min(q, redPed(d * RD - stock))); x.noAcaba = false; } }
       // urgencia PENDIENTE: no se atiende lo pedido sin más; solo si su mejor mes (3 anteriores o el actual) no lo cubre el stock:
@@ -3543,14 +3546,17 @@ function rfCalcular() {
     if (tot + totRes <= avail0) continue;
     // DROGUERÍA NO ALCANZA: se reparte PAREJO entre todas según su venta (la urgencia no pasa por delante: con poco stock todas lo necesitan);
     // la reserva de cada una es la de sus días de reserva (salvo la cantidad fija del Kardex)
-    const parts = [...rows.map(x => ({ x, st: x.stock, d: x.d, need: x.need, min: x.fija ? x.min : Math.min(x.need, redPed(x.d * RD - x.stock)), g: 0 })), ...res];
+    const parts = [...rows.map(x => ({ x, st: x.stock, d: x.d, need: x.need, min: x.fija ? x.min : Math.min(x.need, Math.max(redPed(x.d * RD - x.stock), x.piso || 0, x.repVa || 0)), g: 0 })), ...res];
     const cov = p => (p.st + p.g) / Math.max(p.d, 1e-6), urge = () => 0;
     let av = avail0;
     const dar = (ok, orden) => { while (av > 0) { let b = null; for (const p of parts) if (ok(p) && (!b || orden(p, b) < 0)) b = p; if (!b) break; b.g++; av--; } };
     dar(p => p.g < p.min, (a, b) => urge(a) - urge(b) || cov(a) - cov(b));          // 1) todas a los días de reserva (primero a la que le dura menos)
-    dar(p => p.g < p.need, (a, b) => urge(a) - urge(b) || cov(a) - cov(b));            // 2) el resto a la que le dura menos (de TODAS las sucursales)
+    // 2) lo que queda, a la que le dura menos (de TODAS las sucursales), pero solo hasta 2 veces los días de reserva (con 7: dos semanas);
+    //    lo que sobra después se queda en droguería hasta que llegue el pedido
+    const tope = RD > 0 ? 2 * RD : Infinity;
+    dar(p => p.g < p.need && (p.st + p.g) < p.d * tope - 1e-9, (a, b) => urge(a) - urge(b) || cov(a) - cov(b));
     const txt = `Droguería tiene ${nf(Math.round(drog * 100) / 100)}: ` + parts.filter(p => !p.otra && (p.g || p.need)).map(p => `${rpNomSuc0(p.x.r)} ${p.g}/${p.need}`).join(", ") +
-      (res.length ? ` · se guarda para las demás: ${res.map(p => `${corto(p.f)} ${p.g}/${p.need}`).join(", ")}` : "");
+      (res.length ? ` · se guarda para las demás: ${res.map(p => `${corto(p.f)} ${p.g}/${p.need}`).join(", ")}` : "") + (av > 0 ? ` · queda en droguería: ${nf(av)} (todas ya tienen para ${tope} días)` : "");
     for (const p of parts) if (!p.otra) { p.x.prop = p.g; p.x.lim = avail0 > 0 && p.g < p.need; p.x.reparto = txt; }
   }
   return filas;
@@ -3567,6 +3573,7 @@ function rfPorque(x) {
   else if (x.d > 0 && !x.noAcaba) t.push(`se toma ${n2(x.d * 30.4)}/mes (${x.dem.conserv ? "mes normal" : x.dem.wavg != null ? `prom. ${n2(x.dem.wavg)} · último mes ${n2(x.dem.atip ? x.dem.med : x.dem.ult)}${x.dem.proy != null ? ` · este mes va a ${n2(x.dem.proy)}` : ""}: el mayor` : "del reporte"}) · tiene ${n2(x.stock)} · para ${S.rf.N} d necesita ${nf(x.need)}`);
   else if (x.urg) t.push("sin venta registrada");
   else t.push("sin venta en los últimos meses");
+  if (x.piso) t.push(`reporte ${nf(x.qr)} y su Excel ${nf(x.qe)}: se le da al menos ${nf(x.piso)}`);
   if (x.dem.rapido) t.push(`⚡ venta inusual este mes: ya vendió ${n2(x.dem.vaMes)} en ${x.dem.dia} días (más que su mes normal): no se proyecta${x.repVa ? `, se le repone lo vendido: ${nf(x.repVa)}` : ""}`);
   if (x.dem.sube) t.push("↑ este mes va más rápido");
   if (x.dem.baja) t.push("↓ este mes va más lento");
