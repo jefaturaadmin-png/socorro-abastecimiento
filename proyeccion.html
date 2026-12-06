@@ -1620,9 +1620,9 @@ window.verFichaP = (c, f = '') => { S.fpDesde = ''; S.cur = String(c); S.origen 
   if (S.fpFarm && !$('fpFCard').hidden) setTimeout(() => $('fpFCard').scrollIntoView({ block: 'start' }), 60); else scrollTo({ top: 0 }); };
 // VENTAS de un producto en una farmacia, para otros módulos (Reposición por reportes): los 3 meses anteriores y el mes en curso por semanas
 // (1.ª = días 1-7, 2.ª = 8-14, 3.ª = 15-21, 4.ª = 22 al fin). En cajas. null si todavía no hay datos.
-window.fichaDatosFirma = () => S.P?.p ? `${S.P.p.length}|${S.P.corte}|${S.P.dias?.hasta || ''}` : '';   // cambia cuando llegan datos nuevos
+window.fichaDatosFirma = () => S.P?.p && !S.ejemplo ? `${S.P.p.length}|${S.P.corte}|${S.P.dias?.hasta || ''}` : '';   // cambia cuando llegan datos nuevos
 window.ventasRes = (c, f) => {
-  const o = S.P; if (!o?.p) return null; const p = S.idx?.get(String(c)); if (!p) return { sin: true };
+  const o = S.P; if (!o?.p || S.ejemplo) return null; const p = S.idx?.get(String(c)); if (!p) return { sin: true };   // con los datos de ejemplo (aún cargando) no hay ventas
   const hm = o.hfm || [], hv = p.hf?.[f] || null, dv = p.dv?.[f] || [];
   const porDia = new Map(); if (o.dias) for (const [i, q] of dv) { const d = fechaDia(i); porDia.set(d, (porDia.get(d) || 0) + q); }
   const mesDe = mes => { const i = hm.indexOf(mes); if (hv && i >= 0 && hv[i] != null) return hv[i]; let v = null; for (const [d, q] of porDia) if (d.startsWith(mes)) v = (v || 0) + q; return v; };
