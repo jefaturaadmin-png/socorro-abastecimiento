@@ -3549,7 +3549,7 @@ function pintarRf() {
   const firma = [ff, S.rf.T, S.rf.N, S.rf.R, sucs.map(rpKey).join(","), [...S.rpCmps.values()].map(e => e.id + e.subido).join(","), S.ped?.datos?.length || 0, S.bloqueos?.size || 0, S.rpN?.bat?.size || 0, S.rpN?.resp?.size || 0, S.rpUrgDias, JSON.stringify(S.rpCfgProd || {}).length, S.rpEleg?.size || 0].join("|");
   if (firma !== S.rf.firma || S.rf.kRef !== S.karStock || S.rf.dRef !== S.drogStk || S.rf.eRef !== S.sg.env || !S.rf.res) { S.rf.res = rfCalcular(); S.rf.firma = firma; S.rf.kRef = S.karStock; S.rf.dRef = S.drogStk; S.rf.eRef = S.sg.env; }
   const todos = S.rf.res, hoy = rfHoyMap(), n2 = v => v == null ? "–" : nf(Math.round(v * 100) / 100);
-  $("rfRes").innerHTML = (!S.rpVtasOk ? `<p class="muted rf-cargando">Leyendo las ventas mensuales de la ficha… (mientras tanto se usa solo el reporte)</p>` : "") +
+  $("rfRes").innerHTML = (!S.rpVtasOk ? `<p class="muted rf-cargando">Leyendo las ventas mensuales de la ficha… (tarda 1 a 2 minutos; mientras tanto la propuesta usa solo el reporte y no se puede pasar a la lista)</p>` : "") +
     sucs.map(r => { const l = todos.filter(x => x.r === r), si = l.filter(x => rfQf(x) > 0), lim = l.filter(x => x.lim).length;
       return `<button type="button" class="card ent-card${S.rf.suc === rpKey(r) ? " act" : ""}" data-rfsuc="${esc(rpKey(r))}"><b>${esc(rpNomSuc(r))}</b><small>Atender <b>${nf(si.length)}</b> productos · ${nf(si.reduce((a, x) => a + rfQf(x), 0))} unidades${lim ? ` · <span class="rojo-t">${lim} repartidos</span>` : ""}</small></button>`; }).join("");
   const v = rfVisibles(), uno = !!S.rf.suc || sucs.length === 1;
@@ -3576,6 +3576,7 @@ $("rfBox").addEventListener("click", e => { const n = e.target.closest("[data-rf
 $("rfTabla").addEventListener("change", e => { const i = e.target.closest("[data-rfed]"); if (!i) return; const x = (S.rf.res || []).find(y => rfKey(y) === i.dataset.rfed);
   const q = i.value === "" ? null : Math.max(0, Math.round(+i.value || 0)); if (q == null || (x && q === x.prop)) S.rfEd.delete(i.dataset.rfed); else S.rfEd.set(i.dataset.rfed, q); rfGuardarEd(); pintarRf(); });
 $("rfAplicar").addEventListener("click", async () => {
+  if (!S.rpVtasOk) return toast("Espere: todavía se están leyendo las ventas mensuales (sin ellas la propuesta no está completa).");
   const l = rfVisibles().filter(x => rfQf(x) !== x.hoy);
   if (!l.length) return toast("Lo que está viendo ya coincide con «Lo que se va a entregar».");
   const si = l.filter(x => rfQf(x) > 0).length;
