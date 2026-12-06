@@ -3411,15 +3411,17 @@ try { S.rf.N = +localStorage.getItem("rfN") || 30; S.rf.R = localStorage.getItem
 catch { S.rf.N = 30; S.rf.R = 7; S.rfEd = new Map(); }
 const rfGuardarEd = () => { try { localStorage.setItem("rfEd", JSON.stringify([...S.rfEd].slice(-4000))); } catch {} };
 const rfVen = (c, f) => { if (!S.rpVtasOk || !f) return null; try { return $("fichaFrame").contentWindow.ventasRes(c, f); } catch { return null; } };
-// venta por día de un producto en una sucursal
+// venta por día de un producto en una sucursal. Venta del mes = la MAYOR de: promedio ponderado de los 3 meses anteriores
+// (1-2-3, el más reciente pesa más), el último mes completo, y lo que va del mes en curso + lo que falta al ritmo del último mes.
+// Sin ventas mensuales: la del reporte.
 function rfDem(c, f, ventaRep, diasRep) {
   const v = rfVen(c, f), dRep = diasRep > 0 && ventaRep != null ? ventaRep / diasRep : null;
-  let dMes = null, dAct = null, dia = 0, meses = null;
-  if (v && !v.sin) { meses = v.meses; dMes = v.meses.reduce((a, [, q]) => a + (q || 0), 0) / 3 / 30.4;
-    if (v.conDias && v.dia > 0) { dia = v.dia; dAct = v.sem.reduce((a, b) => a + b, 0) / v.dia; } }
-  const base = dMes != null ? (dRep != null ? (2 * dMes + dRep) / 3 : dMes) : (dRep ?? 0);
-  const w = dAct != null ? Math.min(0.4, dia / 60) : 0, d = base * (1 - w) + (dAct ?? 0) * w;
-  return { d, base, dMes, dRep, dAct, dia, meses, sinHist: !v, sube: dAct != null && dia >= 5 && dAct > base * 1.4 && dAct * 30 >= 1, baja: dAct != null && dia >= 10 && dAct < base * 0.5 && base * 30 >= 1 };
+  let meses = null, dAct = null, dia = 0, mes = null, wavg = null, ult = null, proy = null;
+  if (v && !v.sin) { meses = v.meses; const q = v.meses.map(([, x]) => x || 0); wavg = (q[0] + 2 * q[1] + 3 * q[2]) / 6; ult = q[2]; mes = Math.max(wavg, ult);
+    if (v.conDias && v.dia > 0) { dia = v.dia; const va = v.sem.reduce((a, b) => a + b, 0); dAct = va / v.dia; const fin = new Date(+v.act.slice(0, 4), +v.act.slice(5, 7), 0).getDate();
+      proy = va + ult * Math.max(0, fin - dia) / fin; mes = Math.max(mes, proy); } }
+  const d = mes != null ? mes / 30.4 : (dRep ?? 0), base = wavg != null ? wavg / 30.4 : (dRep ?? 0);
+  return { d, base, wavg, ult, proy, dRep, dAct, dia, meses, sinHist: !v, sube: proy != null && dia >= 5 && proy > wavg * 1.3 && proy >= 1, baja: proy != null && dia >= 10 && proy < wavg * 0.5 && wavg >= 1 };
 }
 const rfBloq = (suc, c) => { for (const id of [suc + "__" + c, "TODAS__" + c]) { const x = S.bloqueos?.get(id); if (x?.estado === "bloqueado") return "⛔ bloqueado" + (id.startsWith("TODAS") ? " en todas" : "") + (x.motivo ? ": " + x.motivo : ""); }
   const b = S.rpN?.bat?.get(c); return b ? "🚫 atención bloqueada" + (b.motivo ? ": " + b.motivo : "") : ""; };
@@ -3494,7 +3496,7 @@ function rfPorque(x) {
   const n2 = v => nf(Math.round(v * 100) / 100), t = [];
   if (x.bloq) return x.bloq;
   if (x.fija) t.push("✋ cantidad fija (Kardex)");
-  else if (x.d > 0) t.push(`vende ≈ ${n2(x.d * 30)}/mes · tiene ${n2(x.stock)} · para ${S.rf.N} d necesita ${nf(x.need)}`);
+  else if (x.d > 0) t.push(`se toma ${n2(x.d * 30.4)}/mes (${x.dem.wavg != null ? `prom. ${n2(x.dem.wavg)} · último mes ${n2(x.dem.ult)}${x.dem.proy != null ? ` · este mes va a ${n2(x.dem.proy)}` : ""}: el mayor` : "del reporte"}) · tiene ${n2(x.stock)} · para ${S.rf.N} d necesita ${nf(x.need)}`);
   else if (x.urg) t.push("sin venta registrada");
   else t.push("sin venta en los últimos meses");
   if (x.dem.sube) t.push("↑ este mes va más rápido");
@@ -3538,7 +3540,7 @@ function pintarRf() {
     (v.length ? v.slice(0, 1500).map(x => { const k = rfKey(x), ed = S.rfEd.has(k), qf = rfQf(x), dura = x.d > 0 ? Math.round(x.stock / x.d) : null;
       return `<tr class="${x.lim ? "rf-lim" : ""}">${uno ? "" : `<td><b>${esc(rpNomSuc(x.r))}</b></td>`}<td><code>${esc(x.c)}</code></td><td><a href="#" class="rp-fp" data-fichap="${esc(x.c)}" data-fichaf="${esc(x.suc || "")}"><b>${esc(x.n)}</b></a>${auxDe(x.c, x.l) ? ` <span class="chip azul">Aux. ${auxDe(x.c, x.l)}</span>` : ""}</td><td>${esc(x.l)}</td>
         <td class="der">${x.venta != null ? nf(x.qr) : '<span class="muted">–</span>'}</td><td class="der">${x.qe == null ? '<span class="muted">–</span>' : nf(x.qe)}</td><td class="rp-vtas">${rpVentasTxt(x.c, x.suc)}</td>
-        <td class="der">${n2(x.d * 30)}${x.dem.sube ? ' <span class="rf-up" title="Este mes va más rápido">↑</span>' : x.dem.baja ? ' <span class="rf-dn" title="Este mes va más lento">↓</span>' : ""}</td><td class="der">${n2(x.stock)}${x.stockRep != null && Math.abs(x.stockRep - x.stock) > 0.01 ? `<small class="rp-hoy" title="En el reporte decía ${n2(x.stockRep)}">rep. ${n2(x.stockRep)}</small>` : ""}</td>
+        <td class="der">${n2(x.d * 30.4)}${x.dem.sube ? ' <span class="rf-up" title="Este mes va más rápido">↑</span>' : x.dem.baja ? ' <span class="rf-dn" title="Este mes va más lento">↓</span>' : ""}</td><td class="der">${n2(x.stock)}${x.stockRep != null && Math.abs(x.stockRep - x.stock) > 0.01 ? `<small class="rp-hoy" title="En el reporte decía ${n2(x.stockRep)}">rep. ${n2(x.stockRep)}</small>` : ""}</td>
         <td class="der">${dura == null ? '<span class="muted">·</span>' : `<span class="${dura < 7 ? "rojo-t" : ""}">${nf(dura)} d</span>`}</td><td class="der">${x.drog == null ? "…" : x.drog >= 1 ? `<b>${n2(x.drog)}</b>` : `<span class="rojo-t">${n2(x.drog)}</span>`}</td>
         <td class="der rf-at"><input type="number" min="0" step="1" class="rf-in${ed ? " ed" : ""}" data-rfed="${esc(k)}" value="${qf}" title="Propuesta: ${x.prop}">${ed ? `<button type="button" class="ab-x rp-desh" data-rfreset="${esc(k)}" title="Volver a la propuesta (${x.prop})">↺</button>` : ""}</td>
         <td class="der ${qf !== x.hoy ? "rf-dif" : ""}">${nf(x.hoy)}</td><td class="rf-pq">${esc(rfPorque(x))}</td></tr>`; }).join("") + (v.length > 1500 ? `<tr class="vacia"><td colspan="14">… y ${nf(v.length - 1500)} más (use los filtros o el Excel)</td></tr>` : "")
