@@ -3443,7 +3443,8 @@ function rfDem(c, f, ventaRep, diasRep, conserv = false) {
     let ultU = ult, va = null, fin = 30;
     if (v.conDias && v.dia > 0) { dia = v.dia; va = v.sem.reduce((a, b) => a + b, 0); dAct = va / v.dia; fin = new Date(+v.act.slice(0, 4), +v.act.slice(5, 7), 0).getDate(); }
     // último mes atípico: más del doble del mes normal y este mes no va a ese ritmo
-    if (ult > 2 * Math.max(med, 0.5) && ult - med >= 2 && !(dAct != null && dia >= 5 && dAct * fin >= ult * 0.6)) { atip = true; ultU = med; wavg = (q[0] + q[1] + med) / 3; }
+    // el mes ATÍPICO no lo decide la página: solo cuenta si la sucursal lo dice (respuesta «no se requiere» / «no se mueve»
+    // o un comentario que diga atípico / inusual): eso llega como conserv y se toma su mes normal
     mes = conserv ? med : Math.max(wavg, ultU);
     if (va != null && !conserv) { const rit = dia >= 5 ? (dAct + ultU / fin) / 2 : ultU / fin;   // lo que falta: al ritmo medio entre este mes y el último (desde el día 5)
       proy = va + rit * Math.max(0, fin - dia); mes = Math.max(mes, proy); } }
@@ -3479,7 +3480,8 @@ function rfCalcular() {
       const pc = prodCat(x.c); x.n ||= pc?.n || x.c; x.l ||= pc?.ln || "";
       const kv = suc ? S.karStock?.[x.c]?.[suc]?.[0] : null, stock = S.karStock && suc ? +(kv || 0) : (x.stockRep ?? 0);
       // lo que respondió la sucursal (atencion_resp): «no requiere» / «no se mueve» → solo el mes normal; «existe otro producto» → no se atiende
-      const resp = suc ? S.rpN?.resp?.get(suc + "__" + x.c) : null, conserv = resp && (resp.estado === "no_requiere" || resp.estado === "no_se_mueve");
+      const resp = suc ? S.rpN?.resp?.get(suc + "__" + x.c) : null, conserv = resp && (resp.estado === "no_requiere" || resp.estado === "no_se_mueve"
+        || /AT[IÍ]PIC|INUSUAL|POCO USUAL|FUERA DE LO (NORMAL|COMUN|COMÚN)/i.test(String(resp.comentario || "")));
       const dem = rfDem(x.c, suc, x.venta, r.dias, !!conserv), d = dem.d, fija = suc ? S.rpCfgProd?.[suc]?.[x.c] : null;
       let bloq = suc ? rfBloq(suc, x.c) : ""; if (!bloq && resp?.estado === "otro_medicamento") bloq = "💬 la sucursal usa otro producto en su cambio" + (resp.alternativa || resp.altCod ? ": " + (resp.alternativa || resp.altCod) : "");
       x.resp = resp ? (RESP_TXT_RP[resp.estado] || resp.estado) + (resp.comentario ? ": " + resp.comentario : "") : "";
