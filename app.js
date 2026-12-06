@@ -3509,13 +3509,23 @@ function rfCalcular() {
   }
   // REPARTO del stock de droguería
   for (const [c, rows] of porCod) {
-    const drog = rpDrog(c), tot = rows.reduce((a, x) => a + x.need, 0);
+    const drog = rpDrog(c);
     for (const x of rows) x.drog = drog;
-    if (drog == null || !tot) continue;
+    if (drog == null) continue;
     const avail0 = Math.max(0, Math.floor(drog + 1e-9));
+    const urgP = rows.filter(x => x.urg && x.urg.at === false && !x.bloq && !x.fija && x.urg.q - x.stock > x.need + 1e-9);
+    if (!rows.some(x => x.need > 0) && !urgP.length) continue;
     const res = [];
     if (RD > 0 && S.karStock) for (const f of otras) { const st = +(S.karStock[c]?.[f]?.[0] || 0), dm = rfDem(c, f, null, 0), q = redPed(dm.d * RD - st); if (q > 0) res.push({ f, st, d: dm.d, need: q, min: q, g: 0, otra: true }); }
     const totRes = res.reduce((a, x) => a + x.need, 0);
+    // SOBRESTOCK EN DROGUERÍA: si después de cubrir a todas las sucursales (y la reserva de las demás) todavía sobra para lo que
+    // pidieron en urgencia, se atiende lo pedido (lo pedido − su stock), aunque su venta mensual no lo justifique. Urgencias más antiguas primero
+    let libre = avail0 - rows.reduce((a, x) => a + x.need, 0) - totRes;
+    for (const x of urgP.sort((a, b) => a.urg.f - b.urg.f)) { const full = Math.ceil(x.urg.q - x.stock - 1e-9), extra = full - x.need;
+      if (extra <= 0 || extra > libre) continue;
+      libre -= extra; x.need = full; x.min = Math.max(x.min, full); x.prop = full; x.urg.just = full; x.urg.sobre = true; }
+    const tot = rows.reduce((a, x) => a + x.need, 0);
+    if (!tot) continue;
     for (const x of rows) x.resOtras = res;
     if (tot + totRes <= avail0) continue;
     const parts = [...rows.map(x => ({ x, st: x.stock, d: x.d, need: x.need, min: x.min, g: 0, u: x.urg?.just ? x.stock + x.urg.just : 0 })), ...res];
@@ -3546,7 +3556,7 @@ function rfPorque(x) {
   if (x.dem.baja) t.push("↓ este mes va más lento");
   if (x.urg) { const u = x.urg, fu = `urgencia del ${u.f.toLocaleDateString("es-PE")} · pidió ${nf(u.q)}${u.n > 1 ? ` (${u.n} pedidos)` : ""}`;
     t.push(u.at === true ? `✓ ${fu}: ya atendida (envío del ${fCorta(String(u.envF).slice(0, 10))})` : u.at == null ? `⚡ ${fu} · verificando si ya se atendió…`
-      : x.stock >= u.q ? `${fu} · pendiente, pero ya tiene stock` : u.just && u.nuevo ? `⚡ ${fu} · pendiente: producto sin ventas (nuevo), se atiende lo pedido: ${nf(u.just)}` : u.just ? `⚡ ${fu} · pendiente: se atiende ${nf(u.just)} (su mejor mes fue ${nf(Math.round(u.pico * 10) / 10)})`
+      : x.stock >= u.q ? `${fu} · pendiente, pero ya tiene stock` : u.just && u.sobre ? `⚡ ${fu} · pendiente: droguería tiene de sobra (${nf(Math.round((x.drog || 0) * 100) / 100)}), se atiende lo pedido: ${nf(u.just)}` : u.just && u.nuevo ? `⚡ ${fu} · pendiente: producto sin ventas (nuevo), se atiende lo pedido: ${nf(u.just)}` : u.just ? `⚡ ${fu} · pendiente: se atiende ${nf(u.just)} (su mejor mes fue ${nf(Math.round(u.pico * 10) / 10)})`
       : `${fu} · pendiente, no se atiende: su venta mensual (máx. ${nf(Math.round(u.pico * 10) / 10)}) no lo justifica`); }
   if (x.drog != null && !(x.drog >= 1) && x.need > 0) t.push("droguería en 0");
   else if (x.lim) t.push("⚠ " + x.reparto);
