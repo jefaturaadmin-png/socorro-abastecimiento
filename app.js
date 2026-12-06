@@ -3250,7 +3250,10 @@ function rpComparar() {
       out.push({ c, n: el.n || prodCat(c)?.n || "", l: el.l || prodCat(c)?.ln || "", qr: 0, qe: null, venta: 0, stock: stK != null ? +stK : 0, base: "man", res: rpTipoEl(el) === "ok" ? "man" : rpTipoEl(el), el, por: "añadido a mano" }); ya.add(c); } }
   // URGENCIAS SIN ATENDER (falta o parcial, según «Seguimiento de urgencias») con stock en droguería: van SÍ O SÍ en la lista, por lo que
   // falta (lo pedido − lo que le llegó después del pedido). Manda lo que usted eligió a mano en esa fila; lo hecho «en bloque» no cuenta
-  if (sucU) for (const x of out) { if (x.el && !x.el.bloque) continue; const ue = urgEst(sucU, x.c);
+  // Lo que se decidió en el «Reporte final» (pasado a la lista, cantidad escrita ahí, o su propuesta) es la decisión FINAL: la urgencia no la cambia
+  const rfDe = new Map((S.rf?.res || []).filter(y => y.r === r).map(y => [y.c, y]));
+  const decFinal = x => x.el?.bloque === "reporte final" || S.rfEd?.has(rpElKey(r, x.c)) || rfDe.has(x.c);
+  if (sucU) for (const x of out) { if (x.el && !x.el.bloque) continue; if (decFinal(x)) continue; const ue = urgEst(sucU, x.c);
     if (!ue || !(ue.est === "falta" || ue.est === "parcial") || !(ue.pend > 0) || rfBloq(sucU, x.c) || !((rpDrog(x.c) || 0) > 0)) continue;
     const ya = x.res === "dif" ? Math.max(x.qr || 0, x.qe || 0) : (rpAt(x) || 0); if (ya >= ue.pend) continue;
     x.el = { q: ue.pend, de: "urg1", auto: true }; x.res = "ok"; }
@@ -3624,7 +3627,7 @@ function pintarRf() {
   $("rfT").value = S.rf.T; $("rfN").value = S.rf.N; $("rfR").value = S.rf.R; $("rfVer").value = S.rf.ver;
   let ff = ""; try { ff = S.rpVtasOk ? $("fichaFrame").contentWindow?.fichaDatosFirma?.() || "" : ""; } catch {}
   const firma = [ff, S.rf.T, S.rf.N, S.rf.R, sucs.map(rpKey).join(","), [...S.rpCmps.values()].map(e => e.id + e.subido).join(","), S.ped?.datos?.length || 0, S.bloqueos?.size || 0, S.rpN?.bat?.size || 0, S.rpN?.resp?.size || 0, S.rpUrgDias, JSON.stringify(S.rpCfgProd || {}).length, S.rpEleg?.size || 0].join("|");
-  if (firma !== S.rf.firma || S.rf.kRef !== S.karStock || S.rf.dRef !== S.drogStk || S.rf.eRef !== S.sg.env || !S.rf.res) { S.rf.res = rfCalcular(); S.rf.firma = firma; S.rf.kRef = S.karStock; S.rf.dRef = S.drogStk; S.rf.eRef = S.sg.env; }
+  if (firma !== S.rf.firma || S.rf.kRef !== S.karStock || S.rf.dRef !== S.drogStk || S.rf.eRef !== S.sg.env || !S.rf.res) { S.rf.res = rfCalcular(); S.rf.firma = firma; S.rf.kRef = S.karStock; S.rf.dRef = S.drogStk; S.rf.eRef = S.sg.env; setTimeout(pintarRpCmp, 0); }
   const todos = S.rf.res, hoy = rfHoyMap(), n2 = v => v == null ? "–" : nf(Math.round(v * 100) / 100);
   $("rfRes").innerHTML = (!S.rpVtasOk ? `<p class="muted rf-cargando">Leyendo las ventas mensuales de la ficha… (tarda 1 a 2 minutos; mientras tanto la propuesta usa solo el reporte y no se puede pasar a la lista)</p>` : "") +
     sucs.map(r => { const l = todos.filter(x => x.r === r), si = l.filter(x => rfQf(x) > 0), lim = l.filter(x => x.lim).length;
