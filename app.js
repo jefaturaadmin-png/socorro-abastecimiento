@@ -3155,7 +3155,7 @@ const rpAntDe = r => { if (r.k || !r.subido) return 0; const t0 = Date.parse(r.s
 // ELIMINAR EN BLOQUE (lo que se está viendo): los que les dura más de N días, o los que droguería tiene en 0
 async function rpEliminarBloque(cond, txt, de = "del") {   // de: "del" (eliminar) o "pen" (pasar a pendientes)
   const r = rpCmpR(); if (!r) return;
-  const dias = r.dias || 0, l = rpComparar().filter(x => rpEnVer(x) && rpPasaClas(x) && x.res !== "del" && x.res !== de && cond(x, dias));
+  const dias = r.dias || 0, l = rpComparar().filter(x => rpEnVer(x) && rpPasaClas(x) && x.res !== "del" && x.res !== de && !x.el?.auto && cond(x, dias));
   if (!l.length) return toast("No hay productos que cumplan eso en lo que está viendo.");
   const pl = l.length === 1 ? "" : "s";
   if (!confirm(de === "pen" ? `¿Pasar ${l.length} producto${pl} a «Pendientes» (${txt})? No se entregan por ahora y quedan para decidir después. Se puede deshacer.`
@@ -3193,6 +3193,21 @@ async function rpLeerMiExcel(a) {
     const q = +String(f[iQ] ?? "").replace(",", ".") || 0, x = m.get(c);
     m.set(c, { c, n: iN >= 0 ? String(f[iN]).trim() : "", l: iL >= 0 ? String(f[iL]).trim() : "", q: (x?.q || 0) + q }); }
   return { archivo: a.name, items: m, suc: sucDeNombre(a.name) };
+}
+// URGENCIA de un PRODUCTO SIN VENTAS (nuevo): la última urgencia de la sucursal (días del criterio de Atención) cuando el producto
+// no vendió nada en los meses guardados ni en el mes en curso ni en el reporte. Devuelve lo que se le atiende (lo pedido − su stock)
+// o null si no aplica (hay ventas, aún no se leyeron, bloqueado, droguería en 0, ya se le envió después del pedido, ya tiene lo pedido)
+function rpUrgNueva(suc, x) {
+  if (!suc || x.venta > 0) return null; const desde = Date.now() - (S.rpUrgDias || 14) * 864e5; let u = null;
+  for (const d of S.ped?.datos || []) if (d.suc === suc && d.cod === x.c && d.f && +d.f >= desde && (!u || d.f > u.f)) u = d;
+  if (!u) return null;
+  const v = rfVen(x.c, suc); if (!v) return null;   // todavía no se leyeron las ventas mensuales
+  if (!v.sin && Math.max(0, ...(v.meses || []).map(([, q]) => +q || 0), ...(v.conDias ? v.sem || [] : []).map(q => +q || 0)) > 0) return null;
+  if (rfBloq(suc, x.c)) return null;
+  const sd = rpDrog(x.c); if (sd != null && !(sd > 0)) return null;
+  if (S.sg.env && (S.sg.env.get(suc + "|" + x.c) || []).some(e => e.fecha >= fLoc(u.f))) return null;
+  const q = Math.ceil(Math.max(1, Math.round(+u.q || 1)) - (x.stock || 0) - 1e-9);
+  return q > 0 ? q : null;
 }
 // lo que sale del reporte (vendió − stock) sin elecciones: base de la comparación
 function rpBase(r) { const frDe = rpFracc([r]), out = [];
@@ -3232,6 +3247,11 @@ function rpComparar() {
     for (const [k, el] of S.rpEleg || []) { if (!k.startsWith(pre)) continue; const c = k.slice(pre.length); if (ya.has(c) || rep.has(c)) continue;
       const stK = r.suc ? S.karStock?.[c]?.[r.suc]?.[0] : null;
       out.push({ c, n: el.n || prodCat(c)?.n || "", l: el.l || prodCat(c)?.ln || "", qr: 0, qe: null, venta: 0, stock: stK != null ? +stK : 0, base: "man", res: rpTipoEl(el) === "ok" ? "man" : rpTipoEl(el), el, por: "añadido a mano" }); ya.add(c); } }
+  // PRODUCTO NUEVO / SIN VENTAS con URGENCIA: venta 0 en los meses guardados (y en el reporte) → no se puede asumir que no lo
+  // requiere: se atiende lo que pidió en la urgencia (menos lo que ya tiene). Manda lo que usted eligió a mano en esa fila;
+  // lo eliminado o pasado a pendientes «en bloque» no cuenta. No aplica si está bloqueado, droguería está en 0 o ya se le envió.
+  if (sucU) for (const x of out) { const q = rpUrgNueva(sucU, x); if (q == null || (x.el && !x.el.bloque)) continue;
+    x.el = { q, de: "urg0", auto: true }; x.res = "ok"; }
   // PENDIENTES: el stock es el de HOY (último kardex), no el del reporte; las demás partes quedan como se cargó el reporte
   for (const x of out) if (x.res === "pen" && r.suc) { const v = S.karStock?.[x.c]?.[r.suc]?.[0];
     if (v != null || S.karStock) { x.stockRep = x.stock; x.stock = +(v || 0); x.stkHoy = true; } }
@@ -3307,7 +3327,7 @@ const rpDrog = c => S.karStock ? +(S.karStock[c]?.["DROGUERIA FS"]?.[0] || 0) : 
 const rpHoyTxt = (x, suc) => { const v = suc ? S.karStock?.[x.c]?.[suc]?.[0] : null; if (v == null || Math.abs(+v - (x.stock || 0)) < 0.01) return "";
   return `<small class="rp-hoy rp-hoy2" title="El reporte decía ${nf(Math.round((x.stock || 0) * 100) / 100)}; el último kardex dice ${nf(Math.round(+v * 100) / 100)}">hoy ${nf(Math.round(+v * 100) / 100)}</small>`; };
 const rpAt = x => x.el ? x.el.q : x.res === "dif" || x.res === "urg" ? null : x.res === "exc" ? 0 : x.qr;
-const rpDeTxt = de => ({ rep: "del reporte", exc: "de su Excel", man: "escrita a mano", add: "añadido", del: "eliminado", pen: "pendiente", fin: "del reporte final" })[de] || "";
+const rpDeTxt = de => ({ urg0: "urgencia de producto sin ventas: se atiende lo pedido", rep: "del reporte", exc: "de su Excel", man: "escrita a mano", add: "añadido", del: "eliminado", pen: "pendiente", fin: "del reporte final" })[de] || "";
 function pintarRpCmp() {
   rfLuego();   // el reporte final se vuelve a pintar (con los mismos datos)
   const R = S.rp, box = $("rpCmpBox"); box.hidden = !R.sucs.length; if (!R.sucs.length) return;
@@ -3338,7 +3358,7 @@ function pintarRpCmp() {
       <td>${x.res === "dif" || x.res === "rep" || x.res === "exc" || x.res === "urg" ? `${x.res === "dif" ? "" : `<span class="chip ${RP_RES[x.res][1]}">${RP_RES[x.res][2]}</span>${x.por ? `<br><small class="muted">${esc(x.por)}</small>` : ""}`}<div class="rp-eleg">${x.res === "dif"
           ? `<button type="button" class="btn sm" data-rpel="${esc(x.c)}" data-q="${x.qr}" data-de="rep">Reporte: ${nf(x.qr)}</button><button type="button" class="btn sm" data-rpel="${esc(x.c)}" data-q="${x.qe}" data-de="exc">Excel: ${nf(x.qe)}</button><button type="button" class="rp-b del-b" data-rpel="${esc(x.c)}" data-q="0" data-de="del" title="Eliminar (no se entrega)">✕</button>`
           : `<button type="button" class="rp-b ok-b" data-rpel="${esc(x.c)}" data-q="${x.res === "rep" ? x.qr : x.res === "urg" ? x.qu : x.qe}" data-de="add" title="Añadir ${nf(x.res === "rep" ? x.qr : x.res === "urg" ? x.qu : x.qe)}">✔</button><button type="button" class="rp-b del-b" data-rpel="${esc(x.c)}" data-q="0" data-de="del" title="Eliminar (no se entrega)">✕</button>`}<button type="button" class="rp-b pen-b" data-rpel="${esc(x.c)}" data-q="0" data-de="pen" title="Pendiente (decidir después)">/</button>${rpTeclado(x.c)}</div>`
-        : `<span class="chip ${RP_RES[x.res][1]}">${RP_RES[x.res][2]}</span>${x.res === "ok" || x.res === "man" ? ` <button type="button" class="rp-b del-b rp-mini" data-rpel="${esc(x.c)}" data-q="0" data-de="del" title="Cancelar: no se entrega (pasa a Eliminados)">✕</button> ${rpTeclado(x.c)}` : ""}${x.el ? `<br><small class="muted">${x.el.de === "del" ? "eliminado" : x.el.de === "pen" ? "pendiente" : `elegido: <b>${nf(x.el.q)}</b> (${rpDeTxt(x.el.de)})`} <button type="button" class="ab-x rp-desh" data-rpel="${esc(x.c)}" title="Deshacer (vuelve a como estaba)">↺</button></small>` : ""}${x.por && !x.el ? `<br><small class="muted">${esc(x.por)}</small>` : ""}`}</td></tr>`).join("")
+        : `<span class="chip ${RP_RES[x.res][1]}">${RP_RES[x.res][2]}</span>${x.res === "ok" || x.res === "man" ? ` <button type="button" class="rp-b del-b rp-mini" data-rpel="${esc(x.c)}" data-q="0" data-de="del" title="Cancelar: no se entrega (pasa a Eliminados)">✕</button> ${rpTeclado(x.c)}` : ""}${x.el ? `<br><small class="muted">${x.el.de === "del" ? "eliminado" : x.el.de === "pen" ? "pendiente" : `elegido: <b>${nf(x.el.q)}</b> (${rpDeTxt(x.el.de)})`}${x.el.auto ? "" : ` <button type="button" class="ab-x rp-desh" data-rpel="${esc(x.c)}" title="Deshacer (vuelve a como estaba)">↺</button>`}</small>` : ""}${x.por && !x.el ? `<br><small class="muted">${esc(x.por)}</small>` : ""}`}</td></tr>`).join("")
       : `<tr class="vacia"><td colspan="14">Nada en esta parte.</td></tr>`) + "</tbody>";
 }
 $("rpCmp").addEventListener("change", async e => { const a = e.target.files[0]; e.target.value = ""; if (!a) return;
@@ -3472,7 +3492,11 @@ function rfCalcular() {
       if (x.urg) { x.urg.just = 0; x.urg.pico = Math.max(0, ...(dem.meses || []).map(([, q]) => q || 0), dem.dAct != null ? dem.dAct * dem.dia : 0);
         const pk = x.urg.pico * Math.max(N, 30) / 30;   // al menos su mejor mes
         if (x.urg.at === false && stock < x.urg.q - 1e-9 && pk > 0 && stock <= pk + 1e-9) { const u = Math.min(Math.ceil(x.urg.q - stock - 1e-9), Math.max(1, redPed(pk - stock)));
-          x.urg.just = u; need = Math.max(need, u); min = Math.max(min, u); } }
+          x.urg.just = u; need = Math.max(need, u); min = Math.max(min, u); }
+        // PRODUCTO NUEVO / SIN VENTAS (0 en los meses guardados, en el mes en curso y en el reporte): no se puede asumir que no lo
+        // requiere → se atiende lo que pidió en la urgencia (menos lo que ya tiene)
+        else if (x.urg.at === false && stock < x.urg.q - 1e-9 && !dem.sinHist && !(x.urg.pico > 0) && !(x.venta > 0)) { const u = Math.ceil(x.urg.q - stock - 1e-9);
+          x.urg.just = u; x.urg.nuevo = true; need = Math.max(need, u); min = Math.max(min, u); } }
       if (x.man && !(d > 0)) { const el = S.rpEleg.get(rpElKey(r, x.c)); need = Math.max(need, el?.q || 0); }
       if (fija?.q != null) { const rec = Math.max(0, Math.floor(stock - (+fija.st0 || 0) + 1e-9)); need = Math.max(0, Math.round(+fija.q || 0) - rec); min = need; por = "✋ cantidad fija"; }
       if (bloq) { need = 0; min = 0; por = bloq; }
@@ -3520,7 +3544,7 @@ function rfPorque(x) {
   if (x.dem.baja) t.push("↓ este mes va más lento");
   if (x.urg) { const u = x.urg, fu = `urgencia del ${u.f.toLocaleDateString("es-PE")} · pidió ${nf(u.q)}${u.n > 1 ? ` (${u.n} pedidos)` : ""}`;
     t.push(u.at === true ? `✓ ${fu}: ya atendida (envío del ${fCorta(String(u.envF).slice(0, 10))})` : u.at == null ? `⚡ ${fu} · verificando si ya se atendió…`
-      : x.stock >= u.q ? `${fu} · pendiente, pero ya tiene stock` : u.just ? `⚡ ${fu} · pendiente: se atiende ${nf(u.just)} (su mejor mes fue ${nf(Math.round(u.pico * 10) / 10)})`
+      : x.stock >= u.q ? `${fu} · pendiente, pero ya tiene stock` : u.just && u.nuevo ? `⚡ ${fu} · pendiente: producto sin ventas (nuevo), se atiende lo pedido: ${nf(u.just)}` : u.just ? `⚡ ${fu} · pendiente: se atiende ${nf(u.just)} (su mejor mes fue ${nf(Math.round(u.pico * 10) / 10)})`
       : `${fu} · pendiente, no se atiende: su venta mensual (máx. ${nf(Math.round(u.pico * 10) / 10)}) no lo justifica`); }
   if (x.drog != null && !(x.drog >= 1) && x.need > 0) t.push("droguería en 0");
   else if (x.lim) t.push("⚠ " + x.reparto);
