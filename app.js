@@ -3466,7 +3466,7 @@ function rfCalcular() {
       let need = redPed(d * N - stock), min = redPed(d * RD - stock), por = "";
       // solo los que se ACABAN en los días elegidos (o antes): los demás no se atienden ahora (las urgencias justificadas y la cantidad fija sí)
       x.dura = d > 0 ? stock / d : null; x.noAcaba = false;
-      if (S.rf.T > 0 && (x.dura != null ? x.dura > S.rf.T + 1e-9 : stock > 0)) { need = 0; min = 0; x.noAcaba = true; }
+      if (S.rf.T > 0 && (x.dura != null ? x.dura > S.rf.T * 1.1 + 1e-9   /* un poco más o un poco menos: +10 % */ : stock > 0)) { need = 0; min = 0; x.noAcaba = true; }
       // urgencia PENDIENTE: no se atiende lo pedido sin más; solo si su mejor mes (3 anteriores o el actual) no lo cubre el stock:
       // entonces se le sube hasta ese mes (al menos 1, sin pasar de lo pedido). Sin venta o con stock que ya cubre su mejor mes: nada
       if (x.urg) { x.urg.just = 0; x.urg.pico = Math.max(0, ...(dem.meses || []).map(([, q]) => q || 0), dem.dAct != null ? dem.dAct * dem.dia : 0);
