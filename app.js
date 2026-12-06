@@ -3437,7 +3437,7 @@ const rfVen = (c, f) => { if (!S.rpVtasOk || !f) return null; try { return $("fi
 // Sin ventas mensuales: la del reporte.
 function rfDem(c, f, ventaRep, diasRep, conserv = false) {
   const v = rfVen(c, f), dRep = diasRep > 0 && ventaRep != null ? ventaRep / diasRep : null;
-  let meses = null, dAct = null, dia = 0, mes = null, wavg = null, ult = null, proy = null, med = null, atip = false;
+  let meses = null, dAct = null, dia = 0, mes = null, wavg = null, ult = null, proy = null, med = null, atip = false, rapido = false, vaMes = null;
   if (v && !v.sin) { meses = v.meses; const q = v.meses.map(([, x]) => x || 0); wavg = (q[0] + 2 * q[1] + 3 * q[2]) / 6; ult = q[2]; med = [...q].sort((a, b) => a - b)[1];
     let ultU = ult, va = null, fin = 30;
     if (v.conDias && v.dia > 0) { dia = v.dia; va = v.sem.reduce((a, b) => a + b, 0); dAct = va / v.dia; fin = new Date(+v.act.slice(0, 4), +v.act.slice(5, 7), 0).getDate(); }
@@ -3446,9 +3446,13 @@ function rfDem(c, f, ventaRep, diasRep, conserv = false) {
     // o un comentario que diga atípico / inusual): eso llega como conserv y se toma su mes normal
     mes = conserv ? med : Math.max(wavg, ultU);
     if (va != null && !conserv) { const rit = dia >= 5 ? (dAct + ultU / fin) / 2 : ultU / fin;   // lo que falta: al ritmo medio entre este mes y el último (desde el día 5)
-      proy = va + rit * Math.max(0, fin - dia); mes = Math.max(mes, proy); } }
+      proy = va + rit * Math.max(0, fin - dia);
+      // VENTA INUSUAL al inicio del mes: si a ese ritmo el mes pasaría del doble de su mes normal (p. ej. en la 1.ª semana ya vendió
+      // lo de un mes), no se proyecta: se toma su mes normal y se le repone lo vendido este mes, para ver cómo se mueve
+      if (proy > 2 * Math.max(mes, 0.5) + 1e-9) { rapido = true; vaMes = va; proy = null; }
+      else mes = Math.max(mes, proy); } }
   const d = mes != null ? mes / 30.4 : (conserv ? 0 : dRep ?? 0), base = wavg != null ? wavg / 30.4 : (dRep ?? 0);
-  return { d, base, wavg, ult, proy, med, atip, conserv, dRep, dAct, dia, meses, sinHist: !v, sube: !conserv && proy != null && dia >= 5 && proy > wavg * 1.3 && proy >= 1, baja: proy != null && dia >= 10 && proy < wavg * 0.5 && wavg >= 1 };
+  return { d, base, wavg, ult, proy, med, atip, rapido, vaMes, conserv, dRep, dAct, dia, meses, sinHist: !v, sube: !conserv && proy != null && dia >= 5 && proy > wavg * 1.3 && proy >= 1, baja: proy != null && dia >= 10 && proy < wavg * 0.5 && wavg >= 1 };
 }
 const rfBloq = (suc, c) => { for (const id of [suc + "__" + c, "TODAS__" + c]) { const x = S.bloqueos?.get(id); if (x?.estado === "bloqueado") return "⛔ bloqueado" + (id.startsWith("TODAS") ? " en todas" : "") + (x.motivo ? ": " + x.motivo : ""); }
   const b = S.rpN?.bat?.get(c); return b ? "🚫 atención bloqueada" + (b.motivo ? ": " + b.motivo : "") : ""; };
@@ -3488,6 +3492,9 @@ function rfCalcular() {
       // solo los que se ACABAN en los días elegidos (o antes): los demás no se atienden ahora (las urgencias justificadas y la cantidad fija sí)
       x.dura = d > 0 ? stock / d : null; x.noAcaba = false;
       if (S.rf.T > 0 && (x.dura != null ? x.dura > S.rf.T * 1.1 + 1e-9   /* un poco más o un poco menos: +10 % */ : stock > 0)) { need = 0; min = 0; x.noAcaba = true; }
+      // venta inusual este mes: se le repone lo vendido este mes (si su stock no lo cubre ya)
+      x.repVa = 0;
+      if (dem.rapido && dem.vaMes > 0 && (!x.noAcaba || stock < dem.vaMes)) { const q = Math.round(dem.vaMes); if (q > need) { x.repVa = q; need = q; min = Math.max(min, Math.min(q, redPed(d * RD - stock))); x.noAcaba = false; } }
       // urgencia PENDIENTE: no se atiende lo pedido sin más; solo si su mejor mes (3 anteriores o el actual) no lo cubre el stock:
       // entonces se le sube hasta ese mes (al menos 1, sin pasar de lo pedido). Sin venta o con stock que ya cubre su mejor mes: nada
       if (x.urg) { x.urg.just = 0; x.urg.pico = Math.max(0, ...(dem.meses || []).map(([, q]) => q || 0), dem.dAct != null ? dem.dAct * dem.dia : 0);
@@ -3560,6 +3567,7 @@ function rfPorque(x) {
   else if (x.d > 0 && !x.noAcaba) t.push(`se toma ${n2(x.d * 30.4)}/mes (${x.dem.conserv ? "mes normal" : x.dem.wavg != null ? `prom. ${n2(x.dem.wavg)} · último mes ${n2(x.dem.atip ? x.dem.med : x.dem.ult)}${x.dem.proy != null ? ` · este mes va a ${n2(x.dem.proy)}` : ""}: el mayor` : "del reporte"}) · tiene ${n2(x.stock)} · para ${S.rf.N} d necesita ${nf(x.need)}`);
   else if (x.urg) t.push("sin venta registrada");
   else t.push("sin venta en los últimos meses");
+  if (x.dem.rapido) t.push(`⚡ venta inusual este mes: ya vendió ${n2(x.dem.vaMes)} en ${x.dem.dia} días (más que su mes normal): no se proyecta${x.repVa ? `, se le repone lo vendido: ${nf(x.repVa)}` : ""}`);
   if (x.dem.sube) t.push("↑ este mes va más rápido");
   if (x.dem.baja) t.push("↓ este mes va más lento");
   if (x.urg) { const u = x.urg, fu = `urgencia del ${u.f.toLocaleDateString("es-PE")} · pidió ${nf(u.q)}${u.n > 1 ? ` (${u.n} pedidos)` : ""}`;
