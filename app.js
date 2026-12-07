@@ -2954,9 +2954,14 @@ function rpFracc(reps) {
 function rpCalcular() {
   // SOLO con el reporte de la sucursal: lo que vendió en los días del reporte − lo que tiene ahora = lo que se le entrega
   // (tiene 4 y vendió 10 → 6). No se usa ninguna otra información.
-  const R = S.rp, pedidos = [];
+  const R = S.rp, pedidos = [], rfR = new Set((S.rf?.res || []).map(y => y.r));
   for (const r of R.sucs) {
     const frDe = rpFracc([r]), dias = r.dias || 0;
+    // UNA SOLA LISTA: si esta sucursal ya está en el «Reporte final», lo que se entrega es exactamente lo que dice ahí
+    // (con lo que usted escribió ahí o en «Comparar con mi Excel», y lo añadido a mano hasta que le llegue)
+    if (rfR.has(r)) { for (const y of S.rf.res) { if (y.r !== r) continue; const q = rfQf(y); if (!(q > 0)) continue;
+        pedidos.push({ r, it: { c: y.c, n: y.n, lab: y.l }, qRep: y.qr || 0, q, at: q, el: S.rpEleg?.get(rfKey(y)) || null, venta: y.venta || 0, stock: y.stock || 0, fr: null, dias }); }
+      continue; }
     for (const it of r.items) {
       const fr = frDe(it.c, it.n), venta = it.ce + (fr ? it.cf / fr : 0), stock = it.se + (fr ? it.sf / fr : 0);
       const q = redPed(venta - stock);
@@ -3160,13 +3165,14 @@ const rpAntDe = r => { if (r.k || !r.subido) return 0; const t0 = Date.parse(r.s
 // ELIMINAR EN BLOQUE (lo que se está viendo): los que les dura más de N días, o los que droguería tiene en 0
 async function rpEliminarBloque(cond, txt, de = "del") {   // de: "del" (eliminar) o "pen" (pasar a pendientes)
   const r = rpCmpR(); if (!r) return;
-  const dias = r.dias || 0, l = rpComparar().filter(x => rpEnVer(x) && rpPasaClas(x) && x.res !== "del" && x.res !== de && !x.el?.auto && cond(x, dias));
+  const dias = r.dias || 0, l = rpComparar().filter(x => rpEnVer(x) && rpPasaClas(x) && x.res !== "del" && x.res !== de && !(x.el?.auto && x.el.de === "urg1") && !rpUrgViva(r.suc, x.c) && cond(x, dias));
   if (!l.length) return toast("No hay productos que cumplan eso en lo que está viendo.");
   const pl = l.length === 1 ? "" : "s";
   if (!confirm(de === "pen" ? `¿Pasar ${l.length} producto${pl} a «Pendientes» (${txt})? No se entregan por ahora y quedan para decidir después. Se puede deshacer.`
     : `¿Eliminar ${l.length} producto${pl} (${txt})? Pasan a «Eliminados» y no se entregan. Se puede deshacer.`)) return;
   const por = S.perfil?.nombre || S.perfil?.usuario || "", fecha = new Date().toISOString(), antes = [];
-  for (const x of l) { const k = rpElKey(r, x.c); antes.push([k, S.rpEleg.get(k) || null]); S.rpEleg.set(k, { q: 0, de, n: x.n, l: x.l, por, fecha, bloque: txt }); }
+  for (const x of l) { const k = rpElKey(r, x.c); antes.push([k, S.rpEleg.get(k) || null]); S.rpEleg.set(k, { q: 0, de, n: x.n, l: x.l, por, fecha, bloque: txt, cmp: true }); S.rfEd?.delete(k); }
+  rfGuardarEd();
   S.rpBlUlt = antes; pintarRep(); toast(`${l.length} productos ${de === "pen" ? "pasados a pendientes" : "eliminados"} (${txt})`);
   if (!S.prev) try { await rpGuardarEleg(); } catch (x) { avisar(x); }
 }
@@ -3181,7 +3187,7 @@ async function rpElegir(c, q, de, info) {
   const r = rpCmpR(); if (!r) return;
   let e = info || rpCmpDe(r)?.items.get(c);
   if (!e) { const pc = prodCat(c), u = (S.ped?.datos || []).find(d => d.cod === c); if (pc || u) e = { n: pc?.n || u?.nom || "", l: pc?.ln || u?.lab || "" }; }
-  const k = rpElKey(r, c); if (de) S.rpEleg.set(k, { q, de, ...(e ? { n: e.n, l: e.l } : {}), por: S.perfil?.nombre || S.perfil?.usuario || "", fecha: new Date().toISOString() }); else S.rpEleg.delete(k);
+  const k = rpElKey(r, c); if (S.rfEd?.delete(k)) rfGuardarEd(); if (de) S.rpEleg.set(k, { q, de, ...(e ? { n: e.n, l: e.l } : {}), por: S.perfil?.nombre || S.perfil?.usuario || "", fecha: new Date().toISOString() }); else S.rpEleg.delete(k);
   pintarRep();
   if (!S.prev) try { await rpGuardarEleg(); } catch (x) { avisar(x); }
 }
@@ -3257,6 +3263,17 @@ function rpComparar() {
     if (!ue || !(ue.est === "falta" || ue.est === "parcial") || !(ue.pend > 0) || rfBloq(sucU, x.c) || !((rpDrog(x.c) || 0) > 0)) continue;
     const ya = x.res === "dif" ? Math.max(x.qr || 0, x.qe || 0) : (rpAt(x) || 0); if (ya >= ue.pend) continue;
     x.el = { q: ue.pend, de: "urg1", auto: true }; x.res = "ok"; }
+  // UNA SOLA LISTA: si esta sucursal está en el «Reporte final», cada fila queda con lo mismo que se va a entregar
+  if (rfDe.size) {
+    const at = new Map(out.map(x => [x.c, x]));
+    for (const [c, y] of rfDe) { let x = at.get(c); const q = rfQf(y);
+      if (!x) { if (!(q > 0)) continue; const e = E.items.get(c);
+        x = { c, n: y.n, l: y.l, qr: y.qr || 0, qe: e ? e.q : null, venta: y.venta || 0, stock: y.stock || 0, base: "fin", res: "ok", el: null, por: "" }; out.push(x); at.set(c, x); }
+      const el = S.rpEleg?.get(rpElKey(r, c)), man = rpElMan(el) && !S.rfEd.has(rpElKey(r, c));
+      if (q > 0) { x.el = man ? el : { q, de: S.rfEd.has(rpElKey(r, c)) ? "rfed" : "fin", auto: true }; x.res = man && x.base === "man" ? "man" : "ok"; }
+      else { x.el = man ? el : { q: 0, de: "del", auto: true }; x.res = man && el.de === "pen" ? "pen" : "del"; } }
+    for (const x of out) if (!rfDe.has(x.c)) { x.el = { q: 0, de: "del", auto: true }; x.res = "del"; }
+  }
   // PENDIENTES: el stock es el de HOY (último kardex), no el del reporte; las demás partes quedan como se cargó el reporte
   for (const x of out) if (x.res === "pen" && r.suc) { const v = S.karStock?.[x.c]?.[r.suc]?.[0];
     if (v != null || S.karStock) { x.stockRep = x.stock; x.stock = +(v || 0); x.stkHoy = true; } }
@@ -3333,7 +3350,7 @@ const rpDrog = c => S.karStock ? +(S.karStock[c]?.["DROGUERIA FS"]?.[0] || 0) : 
 const rpHoyTxt = (x, suc) => { const v = suc ? S.karStock?.[x.c]?.[suc]?.[0] : null; if (v == null || Math.abs(+v - (x.stock || 0)) < 0.01) return "";
   return `<small class="rp-hoy rp-hoy2" title="El reporte decía ${nf(Math.round((x.stock || 0) * 100) / 100)}; el último kardex dice ${nf(Math.round(+v * 100) / 100)}">hoy ${nf(Math.round(+v * 100) / 100)}</small>`; };
 const rpAt = x => x.el ? x.el.q : x.res === "dif" || x.res === "urg" ? null : x.res === "exc" ? 0 : x.qr;
-const rpDeTxt = de => ({ urg1: "urgencia sin atender: se atiende lo que falta", urg0: "urgencia de producto sin ventas: se atiende lo pedido", rep: "del reporte", exc: "de su Excel", man: "escrita a mano", add: "añadido", del: "eliminado", pen: "pendiente", fin: "del reporte final" })[de] || "";
+const rpDeTxt = de => ({ urg1: "urgencia sin atender: se atiende lo que falta", urg0: "urgencia de producto sin ventas: se atiende lo pedido", rep: "del reporte", exc: "de su Excel", man: "escrita a mano", add: "añadido", del: "eliminado", pen: "pendiente", fin: "del reporte final", rfed: "escrita en el reporte final" })[de] || "";
 function pintarRpCmp() {
   rfLuego();   // el reporte final se vuelve a pintar (con los mismos datos)
   if (escribiendo("rpCmpTabla", pintarRpCmp)) return;
@@ -3512,8 +3529,13 @@ function rfCalcular() {
       if (u.at === true && !m.has(c)) continue;   // atendida y no sale del reporte ni de su Excel: no se lista
       const x = fila(c); x.n ||= u.nom || ""; x.l ||= u.lab || ""; x.urg = u; }
     const pre = rpElKey(r, "");
-    for (const [k, el] of S.rpEleg || []) { if (!k.startsWith(pre) || !(el.de === "add" || el.de === "man") || !(el.q > 0)) continue; const c = k.slice(pre.length);
-      if (m.has(c)) continue; const x = fila(c); x.n = el.n || ""; x.l = el.l || ""; x.man = true; }
+    for (const [k, el] of S.rpEleg || []) { if (!k.startsWith(pre) || !rpElMan(el) || !(el.q > 0)) continue; const c = k.slice(pre.length);
+      if (manAtendido(suc, c, el)) continue; const x = fila(c); x.n ||= el.n || ""; x.l ||= el.l || ""; x.man = true; }
+    // ASIGNACIONES DE REPARTO («Seguimiento de urgencias», últimos 60 días) que aún no le llegan: van hasta que el kardex muestre el envío
+    if (suc) { const d60 = fLoc(new Date(Date.now() - 60 * 864e5)).slice(0, 10);
+      for (const a of S.asig || []) { if (a.suc !== suc || !a.cod || !a.fecha || a.fecha < d60) continue;
+        const llego = (S.sg.env?.get(suc + "|" + a.cod) || []).filter(e => e.fecha >= a.fecha).reduce((s2, e) => s2 + e.q, 0), pend = Math.max(0, Math.ceil((+a.q || 1) - llego - 1e-9));
+        if (!(pend > 0)) continue; const x = fila(a.cod); x.n ||= a.nom || ""; x.l ||= a.lab || ""; x.asigQ = Math.max(x.asigQ || 0, pend); } }
     for (const x of m.values()) {
       const pc = prodCat(x.c); x.n ||= pc?.n || x.c; x.l ||= pc?.ln || "";
       const kv = suc ? S.karStock?.[x.c]?.[suc]?.[0] : null, stock = S.karStock && suc ? +(kv || 0) : (x.stockRep ?? 0);
@@ -3537,7 +3559,8 @@ function rfCalcular() {
       // Si droguería no alcanza, entra al reparto parejo con al menos 1
       if (x.urg) { x.urg.just = 0;
         if (x.urg.at === false && x.urg.pend > 0) { x.urg.just = x.urg.pend; need = Math.max(need, x.urg.pend); min = Math.max(min, 1); x.noAcaba = false; } }
-      if (x.man && !(d > 0)) { const el = S.rpEleg.get(rpElKey(r, x.c)); need = Math.max(need, el?.q || 0); }
+      if (x.man) { const el = S.rpEleg.get(rpElKey(r, x.c)); need = Math.max(need, el?.q || 0); min = Math.max(min, el?.q || 0); x.noAcaba = false; }
+      if (x.asigQ) { need = Math.max(need, x.asigQ); min = Math.max(min, 1); x.noAcaba = false; }
       if (fija?.q != null) { const rec = Math.max(0, Math.floor(stock - (+fija.st0 || 0) + 1e-9)); need = Math.max(0, Math.round(+fija.q || 0) - rec); min = need; por = "✋ cantidad fija"; }
       if (bloq) { need = 0; min = 0; por = bloq; }
       min = Math.min(min, need);
@@ -3583,7 +3606,16 @@ function rfCalcular() {
   return filas;
 }
 const rfKey = x => rpElKey(x.r, x.c);
-const rfQf = x => S.rfEd.has(rfKey(x)) ? S.rfEd.get(rfKey(x)) : x.prop;
+// decisión A MANO (una por una) en «Comparar con mi Excel»: no las hechas en bloque ni las automáticas
+const rpElMan = el => !!el && (!el.bloque || el.cmp) && !el.auto && el.de !== "fin";
+// urgencia sin atender (falta o parcial) con stock en droguería: lo «en bloque» no la quita
+const rpUrgViva = (suc, c) => { const ue = urgEst(suc, c); return !!ue && (ue.est === "falta" || ue.est === "parcial") && ue.pend > 0 && (rpDrog(c) || 0) > 0; };
+// un producto AÑADIDO A MANO ya está atendido cuando el kardex muestra envíos a esa sucursal (desde que se añadió) por lo añadido
+function manAtendido(suc, c, el) {
+  if (!suc || !el?.fecha || !(el.q > 0) || !S.sg.env) return false; const f = fLoc(new Date(el.fecha));
+  return (S.sg.env.get(suc + "|" + c) || []).filter(e => e.fecha >= f).reduce((a, e) => a + e.q, 0) >= el.q - 1e-6; }
+const rfQf = x => { const k = rfKey(x); if (S.rfEd.has(k)) return S.rfEd.get(k); const el = S.rpEleg?.get(k);
+  if (rpElMan(el) && !manAtendido(x.suc, x.c, el)) return el.de === "pen" ? 0 : (el.q || 0); return x.prop; };
 function rfPorque(x) {
   const n2 = v => nf(Math.round(v * 100) / 100), t = [];
   if (x.bloq) return x.bloq;
@@ -3593,6 +3625,8 @@ function rfPorque(x) {
   else if (x.noAcaba && !x.need) t.push(x.dura != null ? `le dura ${nf(Math.round(x.dura))} d (más de ${S.rf.T}): no se atiende ahora` : "tiene stock y no vende: no se atiende");
   else if (x.d > 0 && !x.noAcaba) t.push(`se toma ${n2(x.d * 30.4)}/mes (${x.dem.conserv ? "mes normal" : x.dem.wavg != null ? `prom. ${n2(x.dem.wavg)} · último mes ${n2(x.dem.atip ? x.dem.med : x.dem.ult)}${x.dem.proy != null ? ` · este mes va a ${n2(x.dem.proy)}` : ""}: el mayor` : "del reporte"}) · tiene ${n2(x.stock)} · para ${S.rf.N} d necesita ${nf(x.need)}`);
   else if (x.urg) t.push("sin venta registrada");
+  if (x.asigQ) t.push(`asignado para reparto: falta ${nf(x.asigQ)}`);
+  if (x.man) t.push("añadido a mano (va hasta que le llegue)");
   else t.push("sin venta en los últimos meses");
   if (x.pisoSube) t.push(`reporte ${nf(x.qr)} y su Excel ${nf(x.qe)}: se le da al menos ${nf(x.piso)}`);
   if (x.dem.rapido) t.push(`⚡ venta inusual este mes: ya vendió ${n2(x.dem.vaMes)} en ${x.dem.dia} días (más que su mes normal): no se proyecta${x.repVa ? `, se le repone lo vendido: ${nf(x.repVa)}` : ""}`);
@@ -3620,14 +3654,14 @@ const rfLuego = () => { clearTimeout(S.rfT); S.rfT = setTimeout(pintarRf, 300); 
 function pintarRf() {
   const box = $("rfBox"), sucs = rfSucs(); box.hidden = !sucs.length || S.vista !== "vRep"; if (box.hidden) return;
   if (escribiendo("rfTabla", pintarRf)) return; rfBajarEd();
-  escucharRpNotas(); rpPrepararVentas(); if (!S.drogStk && !S.karStock) cargarDrogStk().then(rfLuego); if (!S.sg.env && !S.sg.cargando) sgCargarEnvios();
+  escucharRpNotas(); escucharAsig(); rpPrepararVentas(); if (!S.drogStk && !S.karStock) cargarDrogStk().then(rfLuego); if (!S.sg.env && !S.sg.cargando) sgCargarEnvios();
   if (!S.auxMap) cargarAux(); if (!S.rp.res) rpCalcular(); if (!S.rf.catPed) { S.rf.catPed = true; cargarCatalogo().then(() => { S.rf.firma = ""; rfLuego(); }).catch(() => {}); }
   if (S.rf.suc && !sucs.some(r => rpKey(r) === S.rf.suc)) S.rf.suc = "";
   $("rfSuc").innerHTML = `<option value="">Todas (${sucs.length})</option>` + sucs.map(r => `<option value="${esc(rpKey(r))}">${esc(rpNomSuc(r))}</option>`).join(""); $("rfSuc").value = S.rf.suc;
   $("rfT").value = S.rf.T; $("rfN").value = S.rf.N; $("rfR").value = S.rf.R; $("rfVer").value = S.rf.ver;
   let ff = ""; try { ff = S.rpVtasOk ? $("fichaFrame").contentWindow?.fichaDatosFirma?.() || "" : ""; } catch {}
-  const firma = [ff, S.rf.T, S.rf.N, S.rf.R, sucs.map(rpKey).join(","), [...S.rpCmps.values()].map(e => e.id + e.subido).join(","), S.ped?.datos?.length || 0, S.bloqueos?.size || 0, S.rpN?.bat?.size || 0, S.rpN?.resp?.size || 0, S.rpUrgDias, JSON.stringify(S.rpCfgProd || {}).length, S.rpEleg?.size || 0].join("|");
-  if (firma !== S.rf.firma || S.rf.kRef !== S.karStock || S.rf.dRef !== S.drogStk || S.rf.eRef !== S.sg.env || !S.rf.res) { S.rf.res = rfCalcular(); S.rf.firma = firma; S.rf.kRef = S.karStock; S.rf.dRef = S.drogStk; S.rf.eRef = S.sg.env; setTimeout(pintarRpCmp, 0); }
+  const firma = [ff, S.rf.T, S.rf.N, S.rf.R, sucs.map(rpKey).join(","), [...S.rpCmps.values()].map(e => e.id + e.subido).join(","), S.ped?.datos?.length || 0, S.bloqueos?.size || 0, S.rpN?.bat?.size || 0, S.rpN?.resp?.size || 0, S.rpUrgDias, JSON.stringify(S.rpCfgProd || {}).length, S.rpEleg?.size || 0, S.asig?.length || 0, [...(S.rpEleg || []).values()].reduce((a, e) => a + (+e.q || 0) + (e.fecha || "").length, 0)].join("|");
+  if (firma !== S.rf.firma || S.rf.kRef !== S.karStock || S.rf.dRef !== S.drogStk || S.rf.eRef !== S.sg.env || !S.rf.res) { S.rf.res = rfCalcular(); S.rf.firma = firma; S.rf.kRef = S.karStock; S.rf.dRef = S.drogStk; S.rf.eRef = S.sg.env; setTimeout(pintarRep, 0); }
   const todos = S.rf.res, hoy = rfHoyMap(), n2 = v => v == null ? "–" : nf(Math.round(v * 100) / 100);
   $("rfRes").innerHTML = (!S.rpVtasOk ? `<p class="muted rf-cargando">Leyendo las ventas mensuales de la ficha… (tarda 1 a 2 minutos; mientras tanto la propuesta usa solo el reporte y no se puede pasar a la lista)</p>` : "") +
     sucs.map(r => { const l = todos.filter(x => x.r === r), si = l.filter(x => rfQf(x) > 0), lim = l.filter(x => x.lim).length;
@@ -3651,12 +3685,14 @@ const rfPonR = v => { S.rf.R = Math.max(0, Math.min(60, Math.round(+v || 0))); t
 const rfPonT = v => { S.rf.T = Math.max(0, Math.min(180, Math.round(+v || 0))); try { localStorage.setItem("rfT", S.rf.T); } catch {} pintarRf(); };
 $("rfT").addEventListener("change", e => rfPonT(e.target.value)); $("rfN").addEventListener("change", e => rfPonN(e.target.value)); $("rfR").addEventListener("change", e => rfPonR(e.target.value));
 $("rfBox").addEventListener("click", e => { const n = e.target.closest("[data-rfn]"); if (n) return rfPonN(n.dataset.rfn); const r = e.target.closest("[data-rfr]"); if (r) return rfPonR(r.dataset.rfr); const t = e.target.closest("[data-rft]"); if (t) return rfPonT(t.dataset.rft);
-  const z = e.target.closest("[data-rfreset]"); if (z) { S.rfEd.delete(z.dataset.rfreset); rfGuardarEd(); pintarRf(); } });
+  const z = e.target.closest("[data-rfreset]"); if (z) { S.rfEd.delete(z.dataset.rfreset); rfGuardarEd(); pintarRep(); } });
 // mientras escribe la cantidad ya queda guardada (sin repintar la tabla)
 $("rfTabla").addEventListener("input", e => { const i = e.target.closest("[data-rfed]"); if (!i || i.value === "") return; const x = (S.rf.res || []).find(y => rfKey(y) === i.dataset.rfed);
   const q = Math.max(0, Math.round(+i.value || 0)); if (x && q === x.prop) S.rfEd.delete(i.dataset.rfed); else S.rfEd.set(i.dataset.rfed, q); rfGuardarEd(); });
 $("rfTabla").addEventListener("change", e => { const i = e.target.closest("[data-rfed]"); if (!i) return; const x = (S.rf.res || []).find(y => rfKey(y) === i.dataset.rfed);
-  const q = i.value === "" ? null : Math.max(0, Math.round(+i.value || 0)); if (q == null || (x && q === x.prop)) S.rfEd.delete(i.dataset.rfed); else S.rfEd.set(i.dataset.rfed, q); rfGuardarEd(); pintarRf(); });
+  const q = i.value === "" ? null : Math.max(0, Math.round(+i.value || 0)); if (q == null || (x && q === x.prop)) S.rfEd.delete(i.dataset.rfed); else S.rfEd.set(i.dataset.rfed, q); rfGuardarEd();
+  if (rpElMan(S.rpEleg?.get(i.dataset.rfed)) && q != null) { S.rpEleg.delete(i.dataset.rfed); if (!S.prev) rpGuardarEleg().catch(avisar); }
+  pintarRep(); });
 $("rfAplicar").addEventListener("click", async () => {
   if (!S.rpVtasOk) return toast("Espere: todavía se están leyendo las ventas mensuales (sin ellas la propuesta no está completa).");
   const l = rfVisibles().filter(x => rfQf(x) !== x.hoy);
