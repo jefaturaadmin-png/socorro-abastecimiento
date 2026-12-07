@@ -3606,8 +3606,8 @@ function rfCalcular() {
   return filas;
 }
 const rfKey = x => rpElKey(x.r, x.c);
-// decisión A MANO (una por una) en «Comparar con mi Excel»: no las hechas en bloque ni las automáticas
-const rpElMan = el => !!el && (!el.bloque || el.cmp) && !el.auto && el.de !== "fin";
+// decisión suya en «Comparar con mi Excel» (no las automáticas ni lo que se pasó desde el reporte final)
+const rpElMan = el => !!el && !el.auto && el.de !== "fin" && el.bloque !== "reporte final";   // todo lo que usted decidió en la comparación, uno por uno o en bloque
 // urgencia sin atender (falta o parcial) con stock en droguería: lo «en bloque» no la quita
 const rpUrgViva = (suc, c) => { const ue = urgEst(suc, c); return !!ue && (ue.est === "falta" || ue.est === "parcial") && ue.pend > 0 && (rpDrog(c) || 0) > 0; };
 // un producto AÑADIDO A MANO ya está atendido cuando el kardex muestra envíos a esa sucursal (desde que se añadió) por lo añadido
