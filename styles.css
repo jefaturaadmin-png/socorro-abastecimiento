@@ -938,3 +938,4 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 #rfTabla .rp-notas { min-width: 170px; max-width: 240px }
 .rp-nota.urg.urg-ok { background: #e3f4e6; color: #1f7a2e } .rp-nota.urg.urg-par { background: #fff3c4; color: #8a5a00 }
 .rp-nomat { font-size: 11px; line-height: 1.25; min-width: 110px; max-width: 150px; color: #555; white-space: normal }
+#ltTabla tr.lt-rojo td { background: #fff0f0 } #ltTabla tr.lt-amb td { background: #fffbea } #ltTabla td, #ltTabla th { padding: 6px 8px; font-size: 12.5px }

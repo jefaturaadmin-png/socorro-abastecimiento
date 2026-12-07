@@ -16,7 +16,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 <meta name="application-name" content="Abastecimiento">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:ital,wght@0,400;0,600;0,700;0,800;0,900;1,800;1,900&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612062340">
+<link rel="stylesheet" href="styles.css?v=202612071900">
 </head>
 <body>
   <!-- instalar la página como app en el celular -->
@@ -786,6 +786,22 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
     <iframe id="estFrame" class="proy-frame" title="Estadística Proyx"></iframe>
   </section>
   <!-- SEGUIMIENTO DE URGENCIAS: cada pedido de urgencia contra lo que le llegó a esa sucursal según el kardex -->
+  <!-- LOTES Y VENCIMIENTOS: el reporte «Stock Productos por Laboratorio Lotes» con el auxiliar de cada producto -->
+  <section id="vLot" hidden>
+    <div class="wrap ancho">
+      <div class="lh"><div><h1>Lotes y vencimientos</h1><p class="muted" id="ltSub">Suba el reporte «Stock Productos por Laboratorio Lotes» (.XLS): se guarda y se descarga solo el Excel con una hoja por auxiliar.</p></div></div>
+      <div class="filtros sg-fil">
+        <label class="btn primario" for="ltF">⬆ Subir reporte de lotes</label><input type="file" id="ltF" accept=".xls,.xlsx" hidden>
+        <label class="filtro">Auxiliar <select id="ltAux"><option value="">Todos</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option value="0">Sin auxiliar</option></select></label>
+        <label class="filtro">Laboratorio <select id="ltLab"><option value="">Todos</option></select></label>
+        <label class="filtro">Vence en <select id="ltVen"><option value="">Cualquier fecha</option><option value="30">30 días o menos</option><option value="90">90 días o menos</option><option value="180">6 meses o menos</option><option value="-1">Ya vencidos</option></select></label>
+        <label class="filtro">Buscar <input id="ltQ" type="search" placeholder="Producto, código, lote…"></label>
+        <button class="btn" type="button" id="ltXls"><svg width="18" height="18"><use href="#i-bajar"/></svg>Excel por auxiliar</button>
+      </div>
+      <div class="ent-lista" id="ltRes"></div>
+      <section class="card lista"><div class="tabla-wrap sg-wrap"><table class="tabla" id="ltTabla"></table></div></section>
+    </div>
+  </section>
   <section id="vSeg" hidden>
     <div class="wrap ancho">
       <div class="lh"><div><h1>Seguimiento de urgencias</h1><p class="muted">Cada pedido de urgencia contra lo que le llegó a esa sucursal después (CARGO ENVIO del kardex): atendido, parcial o falta atender.</p></div></div>
@@ -855,6 +871,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612062430"></script>
+<script type="module" src="app.js?v=202612071900"></script>
 </body>
 </html>

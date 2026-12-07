@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612061930";
+const VERSION_PROY = "202612071900";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -80,6 +80,7 @@ const VISTAS = [
   { id: "porsucursal", nombre: "Módulos por sucursal", vista: "vSucx", c: "suc", ic: "i-tienda", desc: "Un módulo por cada sucursal: stock, lo que necesita y lo que hay que pedir", porSuc: true },
   { id: "kardex", nombre: "Kardex", vista: "vKar", c: "kar", ic: "i-bajar", desc: "Subir el kardex del día y publicar las listas", ayuda: "también publica las listas" },
   { id: "kmov", nombre: "Kardex por producto", vista: "vKmov", c: "kar", ic: "i-buscar", desc: "Los movimientos de un producto uno por uno, por almacén y fechas (como en el sistema)" },
+  { id: "lotes", nombre: "Lotes y vencimientos", vista: "vLot", c: "kar", ic: "i-lista", desc: "Subir el reporte de lotes: lote y vencimiento de cada producto con su auxiliar, y el Excel por auxiliar" },
   { id: "segurg", nombre: "Seguimiento de urgencias", vista: "vSeg", c: "suc", ic: "i-lista", desc: "Cada pedido de urgencia contra lo que le llegó a la sucursal (kardex): atendido, parcial o falta atender" },
   { id: "rebates", nombre: "Rebates por factura", vista: "vReb", c: "comp", ic: "i-lista", desc: "Lo comprado por factura y laboratorio (del kardex) y el rebate de cada uno" },
   { id: "indicadores", nombre: "Indicadores", vista: "vInd", c: "est", ic: "i-grafico", desc: "Participación de las sucursales por línea y por familia" },
@@ -396,12 +397,13 @@ function pintarNav() {
 }
 $("nav").addEventListener("click", e => { const b = e.target.closest("[data-ir]"); if (b) ir(b.dataset.ir); });
 
-function mostrar(id) { ["vLogin", "vClave", "vInicio", "vQuimico", "vAdmin", "vUsuarios", "vProy", "vComp", "vMapa", "vEst", "vSuc", "vFalt", "vAten", "vPed", "vEval", "vCompL", "vNue", "vEnt", "vFlujo", "vFlued", "vRutas", "vDrog", "vSucx", "vInd", "vKar", "vFicha", "vRep", "vKmov", "vReb", "vSeg"].forEach(v => $(v).hidden = v !== id); }
+function mostrar(id) { ["vLogin", "vClave", "vInicio", "vQuimico", "vAdmin", "vUsuarios", "vProy", "vComp", "vMapa", "vEst", "vSuc", "vFalt", "vAten", "vPed", "vEval", "vCompL", "vNue", "vEnt", "vFlujo", "vFlued", "vRutas", "vDrog", "vSucx", "vInd", "vKar", "vFicha", "vRep", "vKmov", "vReb", "vSeg", "vLot"].forEach(v => $(v).hidden = v !== id); }
 function ir(vista) {
   // La proyección se carga la primera vez que se abre (es pesada y solo la usa el administrador).
   if (vista === "vProy" && !$("proyFrame").src) $("proyFrame").src = "proyeccion.html?v=" + VERSION_PROY;
   if (vista === "vKar" && !$("karFrame").src) $("karFrame").src = "proyeccion.html?solo=kar&v=" + VERSION_PROY;
   if (vista === "vSeg") setTimeout(pintarSeg, 0);
+  if (vista === "vLot") setTimeout(pintarLot, 0);
   if (vista === "vReb" && !$("rebFrame").src) $("rebFrame").src = "proyeccion.html?solo=reb&v=" + VERSION_PROY;
   if (vista === "vKmov" && !$("kmovFrame").src) $("kmovFrame").src = "proyeccion.html?solo=kmov&v=" + VERSION_PROY;
   if (vista === "vSuc" && !$("sucFrame").src) $("sucFrame").src = "proyeccion.html?solo=suc&v=" + VERSION_PROY;
@@ -2008,6 +2010,64 @@ function cargarProvs() {
 }
 // el guardado en el maestro (desde el próximo kardex) o, si no, el de la última compra guardada de ese producto
 const provUlt = (c, u) => u?.[3] || S.provUlt?.get(c)?.cli || (cargarProvs(), "");
+/* ===================== LOTES Y VENCIMIENTOS =====================
+   El reporte «Stock Productos por Laboratorio Lotes» (Código, Descripción, C-Lab, C-Lote, F-Vencimiento, Stk-E, Stk-F) se guarda en
+   proy_config/lotes = { archivo, subido, porNombre, filas: JSON [[código, nombre, laboratorio, lote, "AAAA-MM-DD", stkE, stkF], …] }. */
+S.lot = null;
+function escucharLot() { if (S.lotSub) return; S.lotSub = true;
+  S.subs.push(onSnapshot(doc(db, "proy_config", "lotes"), d => { const x = d.exists() ? d.data() : null;
+    S.lot = x ? { archivo: x.archivo, subido: x.subido, porNombre: x.porNombre, filas: JSON.parse(x.filas || "[]") } : { filas: [] }; if (S.vista === "vLot") pintarLot(); }, () => { S.lot = { filas: [] }; }));
+  S.subs.push(() => { S.lotSub = false; S.lot = null; }); }
+async function leerLotes(a) {
+  XLSX ??= await import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm");
+  const wb = XLSX.read(await a.arrayBuffer()), f = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: true });
+  const iC = f.findIndex(r => r.some(v => /^C-Lote$/i.test(String(v).trim()))); if (iC < 0) throw new Error("no es el reporte de lotes (falta la columna C-Lote)");
+  const cab = f[iC].map(v => String(v).trim().toLowerCase()), col = n => cab.indexOf(n);
+  const C = { c: col("código") >= 0 ? col("código") : col("codigo"), n: col("descripción") >= 0 ? col("descripción") : col("descripcion"), lote: col("c-lote"), fv: col("f-vencimiento"), e: col("stk-e"), fr: col("stk-f") };
+  const fecha = v => { if (typeof v === "number" && v > 0) { const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5); return d.toISOString().slice(0, 10); }
+    const m = String(v).match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); return m ? `${m[3].length === 2 ? "20" + m[3] : m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : ""; };
+  const out = []; let lab = "";
+  for (const r of f.slice(iC + 1)) { const a0 = String(r[0] ?? "").trim();
+    if (/^Laboratorio\s*:/i.test(a0)) { lab = a0.replace(/^Laboratorio\s*:\s*/i, "").trim(); continue; }
+    const c = a0.replace(/\.0$/, ""); if (!/^\d+$/.test(c)) continue;
+    out.push([c.padStart(5, "0"), String(r[C.n] ?? "").trim(), lab, String(r[C.lote] ?? "").trim(), fecha(r[C.fv]), +r[C.e] || 0, +r[C.fr] || 0]); }
+  if (!out.length) throw new Error("no se encontraron productos");
+  return out;
+}
+const ltDias = fv => fv ? Math.round((new Date(fv + "T12:00:00") - new Date(fLoc(new Date()).slice(0, 10) + "T12:00:00")) / 864e5) : null;
+const ltFilas = () => (S.lot?.filas || []).map(([c, n, lab, lote, fv, e, fr]) => ({ c, n, lab, lote, fv, e, fr, a: auxDe(c, lab) || 0, d: ltDias(fv) }))
+  .sort((x, y) => (x.a || 99) - (y.a || 99) || x.lab.localeCompare(y.lab, "es") || x.n.localeCompare(y.n, "es") || (x.fv || "9").localeCompare(y.fv || "9"));
+function ltFiltradas() { const au = $("ltAux").value, lab = $("ltLab").value, ven = $("ltVen").value, q = norm($("ltQ").value).trim();
+  return ltFilas().filter(x => (au === "" || String(x.a) === au) && (!lab || x.lab === lab) && (!ven || (ven === "-1" ? x.d != null && x.d < 0 : x.d != null && x.d <= +ven)) && (!q || norm(`${x.c} ${x.n} ${x.lote}`).includes(q))); }
+function ltExcel(l) {
+  const fila = x => ({ "Código": x.c, Medicamento: x.n, Laboratorio: x.lab, Lote: x.lote, Vencimiento: x.fv ? x.fv.split("-").reverse().join("/") : "", "Vence en (días)": x.d ?? "", "Stock E": x.e, "Stock F": x.fr, Auxiliar: auxTxt(x.a) });
+  const G = new Map(); for (const x of l) (G.get(x.a) || G.set(x.a, []).get(x.a)).push(x);
+  excelHojas([["Todos", l.map(fila)], ...[...G.keys()].sort((a, b) => (a || 99) - (b || 99)).map(a => [auxTxt(a), G.get(a).map(fila)])], "lotes_por_auxiliar");
+}
+function pintarLot() {
+  if (S.vista !== "vLot") return; escucharLot(); if (!S.auxMap) cargarAux();
+  if (!S.lot) { $("ltTabla").innerHTML = '<tbody><tr class="vacia"><td>Leyendo…</td></tr></tbody>'; return; }
+  const todas = ltFilas(), v = $("ltLab").value;
+  $("ltLab").innerHTML = '<option value="">Todos</option>' + [...new Set(todas.map(x => x.lab))].sort().map(l => `<option ${l === v ? "selected" : ""}>${esc(l)}</option>`).join("");
+  $("ltSub").innerHTML = S.lot.archivo ? `Reporte <b>${esc(S.lot.archivo)}</b> · subido el ${new Date(S.lot.subido).toLocaleString("es-PE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}${S.lot.porNombre ? " por " + esc(S.lot.porNombre) : ""} · ${nf(todas.length)} lotes de ${nf(new Set(todas.map(x => x.c)).size)} productos. Al subir otro, se reemplaza.` : "Suba el reporte «Stock Productos por Laboratorio Lotes» (.XLS): se guarda y se descarga solo el Excel con una hoja por auxiliar.";
+  const n = f => todas.filter(f).length;
+  $("ltRes").innerHTML = [["Vencidos", n(x => x.d != null && x.d < 0), "rojo"], ["Vencen en 30 días o menos", n(x => x.d != null && x.d >= 0 && x.d <= 30), "rojo"], ["Vencen en 90 días o menos", n(x => x.d != null && x.d >= 0 && x.d <= 90), "amb"],
+    ...[1, 2, 3, 4, 5, 6].map(a => [`Auxiliar ${a}`, n(x => x.a === a), ""])].map(([t, c, k]) => `<div class="card ent-card"><b>${nf(c)}</b><small>${k ? `<span class="chip ${k}">${t}</span>` : t}</small></div>`).join("");
+  const l = ltFiltradas();
+  $("ltTabla").innerHTML = `<thead><tr><th>Código</th><th>Medicamento</th><th>Laboratorio</th><th>Lote</th><th>Vencimiento</th><th class="der">Vence en</th><th class="der">Stock E</th><th class="der">Stock F</th><th>Auxiliar</th></tr></thead><tbody>` +
+    (l.length ? l.slice(0, 3000).map(x => `<tr class="${x.d != null && x.d <= 30 ? "lt-rojo" : x.d != null && x.d <= 90 ? "lt-amb" : ""}"><td><code>${esc(x.c)}</code></td><td><a href="#" class="rp-fp" data-fichap="${esc(x.c)}"><b>${esc(x.n)}</b></a></td><td>${esc(x.lab)}</td><td><b>${esc(x.lote)}</b></td><td>${x.fv ? x.fv.split("-").reverse().join("/") : "–"}</td>
+      <td class="der">${x.d == null ? "–" : x.d < 0 ? `<b class="rojo-t">vencido</b>` : `${nf(x.d)} d`}</td><td class="der">${nf(x.e)}</td><td class="der">${nf(x.fr)}</td><td>${x.a ? `<span class="chip azul">Aux. ${x.a}</span>` : '<span class="muted">sin auxiliar</span>'}</td></tr>`).join("")
+      : `<tr class="vacia"><td colspan="9">${todas.length ? "Nada con estos filtros." : "Todavía no se subió el reporte de lotes."}</td></tr>`) + "</tbody>";
+}
+$("ltF").addEventListener("change", async e => { const a = e.target.files[0]; e.target.value = ""; if (!a) return;
+  try { await cargarAux(); const filas = await leerLotes(a);
+    S.lot = { archivo: a.name, subido: new Date().toISOString(), porNombre: S.perfil?.nombre || S.perfil?.usuario || "", filas }; pintarLot();
+    ltExcel(ltFilas());   // se descarga solo, con una hoja por auxiliar
+    if (!S.prev) await setDoc(doc(db, "proy_config", "lotes"), { archivo: a.name, subido: S.lot.subido, porNombre: S.lot.porNombre, filas: JSON.stringify(filas) });
+    toast(`Reporte de lotes guardado: ${nf(filas.length)} lotes`);
+  } catch (x) { x?.code ? avisar(x) : toast(`«${a.name}»: ${x.message || x}`); } });
+["ltAux", "ltLab", "ltVen"].forEach(id => $(id).addEventListener("change", pintarLot)); $("ltQ").addEventListener("input", pintarLot);
+$("ltXls").addEventListener("click", () => { const l = ltFiltradas(); if (!l.length) return toast("No hay nada para descargar."); ltExcel(l); });
 /* ===================== SEGUIMIENTO DE URGENCIAS =====================
    Cada pedido de urgencia (urgencias) contra los «CARGO ENVIO» de esa sucursal en el kardex guardado:
    lo enviado DESPUÉS del pedido (hasta el siguiente pedido del mismo producto en esa sucursal) ≥ lo pedido → Atendido;
