@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612101000";
+const VERSION_PROY = "202612101100";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2123,7 +2123,8 @@ const sgDrog = c => S.drogStk ? +(S.drogStk[c]?.[0] || 0) : 0;
 const sgStkSuc = (c, f) => +(S.karStock?.[c]?.[f]?.[0] || 0);
 // cuánto vendió la sucursal desde el día del pedido (de la ficha); null si todavía no se leyó
 const sgVendio = (c, f, dia) => { let r = null; try { r = $("fichaFrame").contentWindow?.ventaDesde?.(c, f, dia); } catch {} return r; };
-const sgSinSalida = x => { const r = sgVendio(x.d.cod, x.d.suc, x.dia); return !!r && r.cubre && r.q != null && r.q <= 0; };
+// lo que se le ATENDIÓ (le llegó algo: atendido o parcial) y desde el pedido no vendió nada
+const sgSinSalida = x => { if (!(x.enviado > 0)) return false; const r = sgVendio(x.d.cod, x.d.suc, x.dia); return !!r && r.cubre && r.q != null && r.q <= 0; };
 const sgPasaVer = (x, ver) => !ver || ver === "sinsal" ? (!ver || sgSinSalida(x)) : (ver === "falta_con" ? x.est === "falta" && sgDrog(x.d.cod) > 0
   : ver === "falta_con0" ? x.est === "falta" && sgDrog(x.d.cod) > 0 && sgStkSuc(x.d.cod, x.d.suc) < 1
   : ver === "falta_sin" ? x.est === "falta" && !(sgDrog(x.d.cod) > 0) : x.est === ver);
@@ -2162,7 +2163,7 @@ function pintarSeg() {
   if (!S.ped) { $("sgTabla").innerHTML = '<tbody><tr class="vacia"><td>Leyendo los pedidos de urgencia…</td></tr></tbody>'; return; }
   if (!S.sg.env) { $("sgTabla").innerHTML = '<tbody><tr class="vacia"><td>Leyendo los envíos del kardex…</td></tr></tbody>'; return; }
   const todas = sgFilas(), ver = S.sg.ver || "", l = todas.filter(x => sgPasaVer(x, ver)), n = k => todas.filter(x => sgPasaVer(x, k)).length;
-  $("sgRes").innerHTML = [["", "Todos", todas.length], ["falta_con", "🔴 Falta atender · CON stock en droguería", n("falta_con")], ["falta_con0", "🔥 Falta atender · CON stock en droguería y SIN stock en la sucursal", n("falta_con0")], ["falta_sin", "🔴 Falta atender · SIN stock en droguería", n("falta_sin")], ["parcial", SG_EST.parcial[0], n("parcial")], ["ok", SG_EST.ok[0], n("ok")], ["sinsal", "🧊 Sin ninguna venta desde el pedido", n("sinsal")]]
+  $("sgRes").innerHTML = [["", "Todos", todas.length], ["falta_con", "🔴 Falta atender · CON stock en droguería", n("falta_con")], ["falta_con0", "🔥 Falta atender · CON stock en droguería y SIN stock en la sucursal", n("falta_con0")], ["falta_sin", "🔴 Falta atender · SIN stock en droguería", n("falta_sin")], ["parcial", SG_EST.parcial[0], n("parcial")], ["ok", SG_EST.ok[0], n("ok")], ["sinsal", "🧊 Se le atendió y no vendió nada desde el pedido", n("sinsal")]]
     .map(([k, t, c]) => `<button type="button" class="card ent-card${ver === k ? " act" : ""}" data-sgver="${k}"><b>${nf(c)}</b><small>${esc(t)}</small></button>`).join("");
   const nn = v => nf(Math.round(v * 100) / 100), sd = c => S.drogStk ? +(S.drogStk[c]?.[0] || 0) : null;
   $("sgTabla").innerHTML = `<thead><tr><th>Pedido</th><th>Suc.</th><th>Producto</th><th class="der">Pidió</th><th title="Último abastecimiento antes del pedido">Últ. abast.</th><th class="der" title="Stock de droguería (último kardex)">Drog.</th><th title="Última compra: fecha, cantidad y proveedor">Últ. compra</th><th class="der" title="Stock de la sucursal hoy (último kardex)">Stock suc.</th><th title="Lo que vendió la sucursal que pidió: los 3 meses anteriores y el mes en curso (en los que faltan atender)">Venta suc.</th><th title="Lo que le llegó después del pedido">Llegó</th><th class="der" title="Lo que vendió esa sucursal desde el día del pedido hasta el último kardex">Vendió desde el pedido</th><th class="der">Pend.</th><th>Estado</th><th title="Si droguería no tiene: otras sucursales con stock para trasladar, con su venta de los 3 meses anteriores y el mes en curso">Trasladar de otra sucursal</th></tr></thead><tbody>` +
