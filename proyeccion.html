@@ -1620,6 +1620,14 @@ window.verFichaP = (c, f = '') => { S.fpDesde = ''; S.cur = String(c); S.origen 
   if (S.fpFarm && !$('fpFCard').hidden) setTimeout(() => $('fpFCard').scrollIntoView({ block: 'start' }), 60); else scrollTo({ top: 0 }); };
 // VENTAS de un producto en una farmacia, para otros módulos (Reposición por reportes): los 3 meses anteriores y el mes en curso por semanas
 // (1.ª = días 1-7, 2.ª = 8-14, 3.ª = 15-21, 4.ª = 22 al fin). En cajas. null si todavía no hay datos.
+// VENTA de un producto en una farmacia DESDE una fecha («AAAA-MM-DD», ese día incluido) hasta el último kardex, de las ventas por día.
+// { q: cajas vendidas, hasta: último día con datos, cubre: false si la fecha es anterior a los días guardados } · null si todavía no hay datos
+window.ventaDesde = (c, f, desde) => {
+  const o = S.P; if (!o?.p) return null; if (!o.dias) return { q: null, cubre: false };
+  const p = S.idx?.get(String(c)); const primero = fechaDia(0), cubre = desde >= primero;
+  let q = 0; for (const [i, v] of (p?.dv?.[f] || [])) if (fechaDia(i) >= desde) q += v;
+  return { q: Math.round(q * 1000) / 1000, hasta: o.dias.hasta, cubre, primero };
+};
 window.fichaDatosFirma = () => S.P?.p && !S.ejemplo ? `${S.P.p.length}|${S.P.corte}|${S.P.dias?.hasta || ''}` : '';   // cambia cuando llegan datos nuevos
 window.ventasRes = (c, f) => {
   const o = S.P; if (!o?.p || S.ejemplo) return null; const p = S.idx?.get(String(c)); if (!p) return { sin: true };   // con los datos de ejemplo (aún cargando) no hay ventas
