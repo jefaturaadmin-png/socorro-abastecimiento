@@ -1670,7 +1670,7 @@ $('kmVXls').addEventListener('click', async () => {
   for (let k = 0; k < cods.length; k++) { const c = cods[k], p = S.idx?.get(c), fr = +p?.fr || +mae?.prod?.[c]?.[1] || 1, nom = p?.n || mae?.prod?.[c]?.[0] || '', lab = labDe(c) || '';
     est(`Leyendo ${k + 1} de ${cods.length}: ${nom}`);
     // la última venta exacta de cada sucursal (movimientos guardados del kardex)
-    let ult = new Map(); try { const r = await window.kardexMovimientos(c); for (const m of r.movs) if (/VENTA/i.test(m.tipo) && (m.sE || m.sM)) ult.set(m.alm, { f: m.fecha.slice(0, 10), q: m.sE + m.sM / fr }); } catch {}
+    let ult = new Map(); try { const r = await window.kardexMovimientos(c); for (const m of r.movs) if (/VENTA/i.test(m.tipo) && (m.sE || m.sM)) ult.set(m.alm, { f: m.fecha.slice(0, 10), q: m.sE + m.sM / fr, e: m.sE, fu: m.sM }); } catch {}
     const fila = { c, nom, lab, suc: {} };
     for (const f of farms) { const h = p?.hf?.[f], vm = meses.map(m => { const i = hm.indexOf(m); return h && i >= 0 ? +h[i] || 0 : 0; });
       let va = 0; if (o.dias && act) for (const [i, q] of (p?.dv?.[f] || [])) if (fechaDia(i).startsWith(act)) va += q;
@@ -1684,17 +1684,24 @@ $('kmVXls').addEventListener('click', async () => {
   const X = await libEstilo(), wb = X.utils.book_new(), n2 = v => Math.round(v * 100) / 100, fUlt = u => !u ? 'nunca' : u.mes ? etM(u.f) + ' · ' + n2(u.q) : u.f.split('-').reverse().join('/') + ' · ' + n2(u.q);
   const S_H = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '1F4E78' } }, alignment: { wrapText: true, vertical: 'center', horizontal: 'center' }, border: { bottom: { style: 'thin', color: { rgb: '999999' } } } };
   const COL = { 'Rota': 'D8F3DC', 'Rota poco': 'FFF3BF', 'Nunca rotó': 'EEEEEE' }, colEst = e => COL[e] || 'FFD6D6';
-  // hoja 1: RESUMEN (un producto por fila, una columna por sucursal con stock y última venta)
-  const cab = ['Código', 'Producto', 'Laboratorio', 'Stock droguería', ...farms.map(f => f.replace('ALMACEN ', ''))];
-  const aoa = [cab, ...res.map(r => [r.c, r.nom, r.lab, n2(r.drog), ...farms.map(f => { const x = r.suc[f]; return `Stock ${n2(x.st)}\nÚlt. venta: ${fUlt(x.u)}`; })])];
-  const ws1 = X.utils.aoa_to_sheet(aoa);
-  aoa.forEach((row, i) => row.forEach((v, j) => { const ref = X.utils.encode_cell({ r: i, c: j }); if (!ws1[ref]) return;
+  // hoja 1: ROTACIÓN, hacia abajo: el producto y debajo cada sucursal con su última venta (fecha y cuánto) y su stock de hoy.
+  // No salen las sucursales que nunca lo vendieron y no tienen stock.
+  const fDia = u => !u ? '' : u.mes ? etM(u.f) : u.f.split('-').reverse().join('/');
+  const aoa = [['Producto', 'Fecha (última venta)', 'Sucursal', 'Vendió', 'Stock actual']], tipo = [];
+  for (const r of res) {
+    const l = farms.map(f => r.suc[f]).filter(x => x.u || x.st > 0).sort((a, b) => (a.u ? (a.u.mes ? a.u.f + '-15' : a.u.f) : '9999').localeCompare(b.u ? (b.u.mes ? b.u.f + '-15' : b.u.f) : '9999'));
+    if (!l.length) { aoa.push([r.nom || r.c, '', 'Ninguna sucursal lo vendió ni lo tiene', '', '']); tipo.push({ p: true, ult: true, vacio: true }); continue; }
+    l.forEach((x, i) => { aoa.push([i ? '' : `${r.nom}  (${r.c})`, x.u ? fDia(x.u) : 'nunca vendió', x.f.replace('ALMACEN ', '').toLowerCase(), x.u ? (x.u.mes ? n2(x.u.q) : [x.u.e ? n2(x.u.e) : '', x.u.fu ? n2(x.u.fu) + ' und' : ''].filter(Boolean).join(' + ') || 0) : 0, n2(x.st)]); tipo.push({ p: !i, ult: i === l.length - 1, x }); });
+  }
+  const ws1 = X.utils.aoa_to_sheet(aoa), bd = { style: 'thin', color: { rgb: '999999' } }, bdG = { style: 'medium', color: { rgb: '1F4E78' } };
+  aoa.forEach((row, i) => row.forEach((v, j) => { const ref = X.utils.encode_cell({ r: i, c: j }); if (!ws1[ref]) ws1[ref] = { t: 's', v: '' };
     if (i === 0) { ws1[ref].s = S_H; return; }
-    const st = { alignment: { wrapText: true, vertical: 'center' }, border: { bottom: { style: 'thin', color: { rgb: 'DDDDDD' } }, right: { style: 'thin', color: { rgb: 'DDDDDD' } } } };
-    if (j >= 4) { const x = res[i - 1].suc[farms[j - 4]]; st.fill = { fgColor: { rgb: colEst(x.est) } }; st.font = { sz: 9, bold: x.st > 0 }; }
-    if (j === 1) st.font = { bold: true }; ws1[ref].s = st; }));
-  ws1['!cols'] = [{ wch: 8 }, { wch: 34 }, { wch: 20 }, { wch: 10 }, ...farms.map(() => ({ wch: 16 }))]; ws1['!rows'] = [{ hpt: 30 }, ...res.map(() => ({ hpt: 30 }))]; ws1['!freeze'] = { xSplit: 2, ySplit: 1 };
-  X.utils.book_append_sheet(wb, ws1, 'Resumen');
+    const t = tipo[i - 1], st = { alignment: { vertical: 'center', horizontal: j >= 3 ? 'right' : j === 1 ? 'center' : 'left' }, border: { left: bd, right: bd, ...(t.ult ? { bottom: bdG } : { bottom: { style: 'hair', color: { rgb: 'CCCCCC' } } }) } };
+    if (j === 0) st.font = { bold: true }; if (j === 1 && t.x) st.fill = { fgColor: { rgb: colEst(t.x.est) } };
+    if (j === 4 && t.x?.st > 0) st.font = { bold: true, color: { rgb: '7A5A00' } };
+    ws1[ref].s = st; }));
+  ws1['!cols'] = [{ wch: 40 }, { wch: 18 }, { wch: 16 }, { wch: 9 }, { wch: 12 }];
+  X.utils.book_append_sheet(wb, ws1, 'Rotación');
   // hoja 2: DETALLE (producto × sucursal): stock, venta de cada mes, el mes actual, la última venta y el estado
   const cab2 = ['Código', 'Producto', 'Sucursal', 'Stock hoy', ...meses.map(etM), (act ? etM(act) + ' (en curso)' : 'Mes actual'), 'Total', 'Última venta', 'Días sin vender', 'Estado'];
   const aoa2 = [cab2, ...filas.map(x => [x.c, x.nom, x.f.replace('ALMACEN ', ''), n2(x.st), ...x.vm.map(n2), n2(x.va), n2(x.vm.reduce((a, b) => a + b, 0) + x.va), fUlt(x.u), x.dias ?? '', x.est])];
@@ -1707,10 +1714,10 @@ $('kmVXls').addEventListener('click', async () => {
     if (j >= 4 && j < 4 + meses.length + 1 && +v > 0) st.font = { bold: true, color: { rgb: '1F7A3E' } };
     ws2[ref].s = st; }));
   ws2['!cols'] = [{ wch: 8 }, { wch: 32 }, { wch: 13 }, { wch: 9 }, ...meses.map(() => ({ wch: 8 })), { wch: 12 }, { wch: 7 }, { wch: 18 }, { wch: 9 }, { wch: 26 }];
-  X.utils.book_append_sheet(wb, ws2, 'Detalle');
+  X.utils.book_append_sheet(wb, ws2, 'Detalle por mes');
   const ley = X.utils.aoa_to_sheet([['Colores'], ['Verde: rota (vendió en los últimos 30 días)'], ['Amarillo: rota poco (última venta hace 31 a 90 días)'], ['Rojo: sin rotación hace más de 3 meses'], ['Gris: nunca rotó (en los datos guardados)'],
     [], [`Stock: último kardex. Venta por mes: ${meses.map(etM).join(', ')}${act ? ' y ' + etM(act) + ' en curso' : ''}. Última venta: el día exacto del kardex guardado; si no está, el último mes con venta.`]]);
-  ley['!cols'] = [{ wch: 110 }]; X.utils.book_append_sheet(wb, ley, 'Leyenda');
+  ley['!cols'] = [{ wch: 110 }]; X.utils.book_append_sheet(wb, ley, 'Leyenda');   // (en «Rotación» el color va en la fecha)
   X.writeFile(wb, `rotacion_por_sucursal_${new Date().toISOString().slice(0, 10)}.xlsx`); est(`Listo: ${res.length} productos`);
 });
 function abrirFichaP(c, origen) { S.fpDesde = ''; S.cur = c; S.origen = origen; S.fpFarm = origen === 'rep' ? S.farm : ''; S.vista = 'fichaP'; render(); scrollTo({ top: 0 }); }
