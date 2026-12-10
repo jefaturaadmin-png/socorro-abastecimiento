@@ -787,6 +787,22 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
   </section>
   <!-- SEGUIMIENTO DE URGENCIAS: cada pedido de urgencia contra lo que le llegó a esa sucursal según el kardex -->
   <!-- LOTES Y VENCIMIENTOS: el reporte «Stock Productos por Laboratorio Lotes» con el auxiliar de cada producto -->
+  <!-- LOCAL NUEVO: lo que necesitaría un local nuevo con la venta promedio de las sucursales que se elijan -->
+  <section id="vLoc" hidden>
+    <div class="wrap ancho">
+      <div class="lh"><div><h1>Local nuevo</h1><p class="muted">Lo que necesitaría un local nuevo: la venta diaria promedio de las sucursales que elija (de las ventas del kardex) × los días, y lo que droguería puede enviarle.</p></div></div>
+      <div class="filtros sg-fil">
+        <label class="btn" for="lnF">⬆ Listado de productos (opcional)</label><input type="file" id="lnF" accept=".xlsx,.xls" hidden><span class="muted" id="lnFTxt">Sin listado: se usan todos los productos</span>
+        <label class="filtro">Días <input id="lnDias" type="number" min="1" value="30" style="width:80px"></label>
+        <label class="filtro">Meses de venta <select id="lnMeses"><option value="1">el último mes</option><option value="2">los 2 últimos</option><option value="3" selected>los 3 últimos</option><option value="6">los 6 últimos</option></select></label>
+        <label class="filtro">% de esa venta <input id="lnPct" type="number" min="1" max="300" value="100" style="width:80px"></label>
+        <button class="btn primario" type="button" id="lnOk"><svg width="18" height="18"><use href="#i-bajar"/></svg>Calcular y descargar Excel</button>
+        <span class="muted" id="lnEst"></span>
+      </div>
+      <div class="sg-sucs" id="lnSucs"></div>
+      <div class="ent-lista" id="lnRes"></div>
+    </div>
+  </section>
   <section id="vLot" hidden>
     <div class="wrap ancho">
       <div class="lh"><div><h1>Lotes y vencimientos</h1><p class="muted" id="ltSub">Suba el reporte «Stock Productos por Laboratorio Lotes» (.XLS): se guarda y se descarga solo el Excel con una hoja por auxiliar.</p></div></div>
@@ -871,6 +887,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612101100"></script>
+<script type="module" src="app.js?v=202612101200"></script>
 </body>
 </html>

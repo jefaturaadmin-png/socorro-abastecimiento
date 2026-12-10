@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612101100";
+const VERSION_PROY = "202612101200";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -80,6 +80,7 @@ const VISTAS = [
   { id: "porsucursal", nombre: "Módulos por sucursal", vista: "vSucx", c: "suc", ic: "i-tienda", desc: "Un módulo por cada sucursal: stock, lo que necesita y lo que hay que pedir", porSuc: true },
   { id: "kardex", nombre: "Kardex", vista: "vKar", c: "kar", ic: "i-bajar", desc: "Subir el kardex del día y publicar las listas", ayuda: "también publica las listas" },
   { id: "kmov", nombre: "Kardex por producto", vista: "vKmov", c: "kar", ic: "i-buscar", desc: "Los movimientos de un producto uno por uno, por almacén y fechas (como en el sistema)" },
+  { id: "localnuevo", nombre: "Local nuevo", vista: "vLoc", c: "suc", ic: "i-tienda", desc: "Lo que necesitaría un local nuevo con la venta promedio de las sucursales que elija, y lo que droguería puede enviar" },
   { id: "lotes", nombre: "Lotes y vencimientos", vista: "vLot", c: "kar", ic: "i-lista", desc: "Subir el reporte de lotes: lote y vencimiento de cada producto con su auxiliar, y el Excel por auxiliar" },
   { id: "segurg", nombre: "Seguimiento de urgencias", vista: "vSeg", c: "suc", ic: "i-lista", desc: "Cada pedido de urgencia contra lo que le llegó a la sucursal (kardex): atendido, parcial o falta atender" },
   { id: "rebates", nombre: "Rebates por factura", vista: "vReb", c: "comp", ic: "i-lista", desc: "Lo comprado por factura y laboratorio (del kardex) y el rebate de cada uno" },
@@ -175,7 +176,7 @@ function escucharKardex() {
       const b64 = q.docs.sort((x, y) => x.id - y.id).map(d => d.data().d).join(""), bin = atob(b64), u = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
       const m = JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
-      S.ultAbast = m.ua || {}; S.ultCompra = m.uc || {}; S.karStock = m.stock || {}; S.drogStk = drogDeKardex(); if (S.vista === "vPed") pintarPedidos(); else if (S.vista === "vRep") pintarRpCmp(); else if (S.vista === "vSeg") pintarSeg();
+      S.ultAbast = m.ua || {}; S.ultCompra = m.uc || {}; S.karStock = m.stock || {}; S.karProd = m.prod || {}; S.drogStk = drogDeKardex(); if (S.vista === "vPed") pintarPedidos(); else if (S.vista === "vRep") pintarRpCmp(); else if (S.vista === "vSeg") pintarSeg();
       let n = 0;
       for (const [c, pr] of Object.entries(m.prod || {})) {
         const nom = String(pr?.[0] || "").trim(); if (!c || !nom) continue;
@@ -397,13 +398,14 @@ function pintarNav() {
 }
 $("nav").addEventListener("click", e => { const b = e.target.closest("[data-ir]"); if (b) ir(b.dataset.ir); });
 
-function mostrar(id) { ["vLogin", "vClave", "vInicio", "vQuimico", "vAdmin", "vUsuarios", "vProy", "vComp", "vMapa", "vEst", "vSuc", "vFalt", "vAten", "vPed", "vEval", "vCompL", "vNue", "vEnt", "vFlujo", "vFlued", "vRutas", "vDrog", "vSucx", "vInd", "vKar", "vFicha", "vRep", "vKmov", "vReb", "vSeg", "vLot"].forEach(v => $(v).hidden = v !== id); }
+function mostrar(id) { ["vLogin", "vClave", "vInicio", "vQuimico", "vAdmin", "vUsuarios", "vProy", "vComp", "vMapa", "vEst", "vSuc", "vFalt", "vAten", "vPed", "vEval", "vCompL", "vNue", "vEnt", "vFlujo", "vFlued", "vRutas", "vDrog", "vSucx", "vInd", "vKar", "vFicha", "vRep", "vKmov", "vReb", "vSeg", "vLot", "vLoc"].forEach(v => $(v).hidden = v !== id); }
 function ir(vista) {
   // La proyección se carga la primera vez que se abre (es pesada y solo la usa el administrador).
   if (vista === "vProy" && !$("proyFrame").src) $("proyFrame").src = "proyeccion.html?v=" + VERSION_PROY;
   if (vista === "vKar" && !$("karFrame").src) $("karFrame").src = "proyeccion.html?solo=kar&v=" + VERSION_PROY;
   if (vista === "vSeg") setTimeout(pintarSeg, 0);
   if (vista === "vLot") setTimeout(pintarLot, 0);
+  if (vista === "vLoc") setTimeout(pintarLoc, 0);
   if (vista === "vReb" && !$("rebFrame").src) $("rebFrame").src = "proyeccion.html?solo=reb&v=" + VERSION_PROY;
   if (vista === "vKmov" && !$("kmovFrame").src) $("kmovFrame").src = "proyeccion.html?solo=kmov&v=" + VERSION_PROY;
   if (vista === "vSuc" && !$("sucFrame").src) $("sucFrame").src = "proyeccion.html?solo=suc&v=" + VERSION_PROY;
@@ -2010,6 +2012,52 @@ function cargarProvs() {
 }
 // el guardado en el maestro (desde el próximo kardex) o, si no, el de la última compra guardada de ese producto
 const provUlt = (c, u) => u?.[3] || S.provUlt?.get(c)?.cli || (cargarProvs(), "");
+/* ===================== LOCAL NUEVO =====================
+   Venta diaria promedio de las sucursales elegidas (de la ficha: los últimos meses completos de su historial del kardex) × los días
+   × el %; lo que se puede enviar = hasta el stock de droguería (último kardex). Opcional: solo los productos de un listado (Excel con códigos). */
+S.ln = { lista: null };
+function pintarLoc() {
+  if (S.vista !== "vLoc") return; rpPrepararVentas(); cargarCatalogo(); if (!S.auxMap) cargarAux();
+  if (!$("lnSucs").innerHTML) { const def = ["ALMACEN HEROES", "ALMACEN MERCADO", "ALMACEN ANDALUZ", "ALMACEN HUANCAS", "ALMACEN MCDO.TAMBO"];
+    $("lnSucs").innerHTML = '<span class="muted">Sucursales de referencia:</span> ' + FARMACIAS.filter(f => /^ALMACEN /.test(f)).map(f => `<label class="check"><input type="checkbox" value="${esc(f)}" ${def.includes(f) ? "checked" : ""}> ${esc(corto(f))}</label>`).join(" "); }
+}
+$("lnF").addEventListener("change", async e => { const a = e.target.files[0]; e.target.value = ""; if (!a) return;
+  try { XLSX ??= await import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm");
+    const wb = XLSX.read(await a.arrayBuffer()), f = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: false }), cods = [];
+    let lab = ""; S.ln.info = new Map();
+    for (const r of f) { const a0 = String(r[0] ?? "").trim(); if (/^Laboratorio\s*:/i.test(a0)) { lab = a0.replace(/^Laboratorio\s*:\s*/i, "").trim(); continue; }
+      const c = a0.replace(/\.0$/, ""); if (/^\d+$/.test(c)) { const k = c.padStart(5, "0"); cods.push(k); S.ln.info.set(k, { n: String(r[1] ?? "").trim(), lab }); } }
+    if (!cods.length) throw new Error("no tiene códigos en la primera columna");
+    S.ln.lista = [...new Set(cods)]; $("lnFTxt").textContent = `«${a.name}»: ${nf(S.ln.lista.length)} productos`;
+  } catch (x) { toast(`«${a.name}»: ${x.message || x}`); } });
+$("lnOk").addEventListener("click", async () => {
+  const farms = [...$("lnSucs").querySelectorAll("input:checked")].map(i => i.value); if (!farms.length) return toast("Marque al menos una sucursal de referencia.");
+  const dias = Math.max(1, +$("lnDias").value || 30), pct = Math.max(1, +$("lnPct").value || 100) / 100, nM = +$("lnMeses").value || 3;
+  const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
+  $("lnEst").textContent = "Leyendo las ventas…"; let r = null;
+  for (let i = 0; i < 240 && !r; i++) { try { r = fr.contentWindow?.ventasPorFarm?.(farms, nM); } catch {} if (!r) await new Promise(ok => setTimeout(ok, 500)); }
+  if (!r) return $("lnEst").textContent = "No se pudieron leer las ventas. Intente de nuevo en unos segundos.";
+  if (!S.karStock) { $("lnEst").textContent = "Leyendo el stock de droguería…"; for (let i = 0; i < 60 && !S.karStock; i++) await new Promise(ok => setTimeout(ok, 500)); }
+  await cargarAux();
+  const redP = x => { const e = Math.floor(x); return x - e <= 0.45 ? e : Math.ceil(x); }, porC = new Map(r.filas.map(p => [p.c, p]));
+  const cods = S.ln.lista || r.filas.map(p => p.c), out = [];
+  for (const c of cods) { const p = porC.get(c), pc = prodCat(c), vd = p ? farms.reduce((a, f) => a + (p.porFarm[f] || 0), 0) / farms.length * pct : 0;
+    let req = vd > 0 ? redP(vd * dias) : 0; if (vd > 0 && !req) req = 1;   // se vende en la red: al menos 1 para tenerlo en el local
+    const st = +(S.karStock?.[c]?.["DROGUERIA FS"]?.[0] || 0), env = Math.min(req, Math.floor(st + 1e-9)), cos = +(S.karProd?.[c]?.[2] || 0);
+    if (!S.ln.lista && !req) continue;
+    const inf = S.ln.info?.get(c);
+    out.push({ "Código": c, "Descripción": inf?.n || p?.n || pc?.n || "", Laboratorio: inf?.lab || pc?.ln || "", ...Object.fromEntries(farms.map(f => [`Venta diaria ${corto(f)}`, p ? Math.round((p.porFarm[f] || 0) * 1000) / 1000 : 0])),
+      "Venta diaria promedio": Math.round(vd * 1000) / 1000, [`Requerido ${dias} días`]: req, "Stock droguería": Math.round(st * 100) / 100, "Se puede enviar": env, "Falta (comprar)": Math.max(0, req - env),
+      "Costo unit.": Math.round(cos * 100) / 100, "Costo de lo que se envía": Math.round(env * cos * 100) / 100, Auxiliar: auxTxt(auxDe(c, pc?.ln || "")) }); }
+  const rq = out.filter(x => x[`Requerido ${dias} días`] > 0), sum = k => rq.reduce((a, x) => a + (+x[k] || 0), 0);
+  const resumen = [["Sucursales de referencia", farms.map(corto).join(", ")], ["Meses de venta", r.meses.join(", ")], ["Días", dias], ["% de la venta", Math.round(pct * 100) + " %"],
+    ["Productos que se requieren", rq.length], ["Unidades requeridas", sum(`Requerido ${dias} días`)], ["Productos que se pueden enviar", rq.filter(x => x["Se puede enviar"] > 0).length],
+    ["Unidades que se pueden enviar", sum("Se puede enviar")], ["Productos sin stock en droguería", rq.filter(x => !x["Se puede enviar"]).length], ["Unidades que faltan (comprar)", sum("Falta (comprar)")],
+    ["Costo de lo que se puede enviar (S/)", Math.round(sum("Costo de lo que se envía") * 100) / 100]].map(([a, b]) => ({ Concepto: a, Valor: b }));
+  $("lnRes").innerHTML = resumen.slice(4).map(x => `<div class="card ent-card"><b>${typeof x.Valor === "number" ? nf(x.Valor) : esc(x.Valor)}</b><small>${esc(x.Concepto)}</small></div>`).join("");
+  $("lnEst").textContent = `Ventas de ${r.meses.join(", ")} · ${nf(rq.length)} productos se requieren`;
+  excelHojas([["Local nuevo", out], ["Resumen", resumen]], `local_nuevo_${dias}_dias`);
+});
 /* ===================== LOTES Y VENCIMIENTOS =====================
    El reporte «Stock Productos por Laboratorio Lotes» (Código, Descripción, C-Lab, C-Lote, F-Vencimiento, Stk-E, Stk-F) se guarda en
    proy_config/lotes = { archivo, subido, porNombre, filas: JSON [[código, nombre, laboratorio, lote, "AAAA-MM-DD", stkE, stkF], …] }. */
