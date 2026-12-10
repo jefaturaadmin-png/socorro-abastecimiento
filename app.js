@@ -3428,7 +3428,7 @@ function pintarRpCmp() {
   // filtros de línea y familia (opciones: las de los productos de esta comparación)
   const opc = (k, sel, act) => { const v = [...new Set(todos.map(x => rpClasDe(x.n)[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     $(sel).innerHTML = `<option value="">Todas</option>` + v.map(o => `<option ${o === act ? "selected" : ""}>${esc(o)}</option>`).join(""); };
-  opc("t", "rpLin", S.rpLin); opc("f", "rpFam", S.rpFam); opc("f", "rpFamB", S.rpFam);
+  opc("t", "rpLin", S.rpLin); opc("f", "rpFam", S.rpFam); opc("f", "rpFamB", S.rpFam); rpSinPintar(todos);
   const l = todos.filter(rpPasaClas), cuenta = k => l.filter(x => rpEnVer(x, k)).length, n2 = v => v == null ? "–" : nf(Math.round(v * 100) / 100);
   const dias = rpCmpR()?.dias || 0, leDura = x => { const d = rpDiasDura(x, dias); return d == null ? (x.stock > 0 ? '<span class="muted">sin venta</span>' : '<span class="muted">·</span>') : `<span class="${d < 7 ? "rojo-t" : ""}">${nf(d)} d</span>`; };
   $("rpCmpTxt").innerHTML = `Su Excel <b>${esc(E.archivo)}</b> (${nf(E.items.size)} productos) contra lo que sale del reporte de <b>${esc(rpNomSuc(rpCmpR()))}</b>.`;
@@ -3489,8 +3489,24 @@ const labAbr = l => { let t = String(l || "").toUpperCase().replace(/\b(DROGUER[
   if (!t) t = String(l || "").trim(); return t.length > 14 ? t.split(/\s+/)[0] : t; };
 // EXCEL RESUMIDO: lo mismo que se está viendo (la parte y los filtros), solo código, medicamento, laboratorio, auxiliar y cantidad;
 // ordenado por auxiliar (1, 2, 3… y al final los que no tienen), dentro de cada uno por LABORATORIO de la A a la Z (y luego el medicamento)
+// «SIN LÍNEA / FAMILIA»: líneas y familias marcadas que NO salen en el Excel resumido (se recuerdan en este equipo)
+try { const o = JSON.parse(localStorage.getItem("rpSin") || "{}"); S.rpSinLin = new Set(o.t || []); S.rpSinFam = new Set(o.f || []); } catch { S.rpSinLin = new Set(); S.rpSinFam = new Set(); }
+const rpSinGuardar = () => { try { localStorage.setItem("rpSin", JSON.stringify({ t: [...S.rpSinLin], f: [...S.rpSinFam] })); } catch {} };
+const rpSinPasa = x => { if (!S.rpSinLin.size && !S.rpSinFam.size) return true; const k = rpClasDe(x.n); return !S.rpSinLin.has(k.t) && !S.rpSinFam.has(k.f); };
+function rpSinPintar(todos) { if (!S.rpSinLin) return;
+  const vals = k => [...new Set([...todos.map(x => rpClasDe(x.n)[k]).filter(Boolean), ...(k === "t" ? S.rpSinLin : S.rpSinFam)])].sort((a, b) => a.localeCompare(b, "es"));
+  const grupo = (tit, k, set) => { const v = vals(k); return `<b class="rp-sint">${tit}</b>` + (v.length ? v.map(o => `<label class="check"><input type="checkbox" data-rpsin="${k}" value="${esc(o)}" ${set.has(o) ? "checked" : ""}> ${esc(o)}</label>`).join("") : '<small class="muted">Sin datos de clasificación</small>'); };
+  $("rpSinLista").innerHTML = grupo("Líneas", "t", S.rpSinLin) + grupo("Familias", "f", S.rpSinFam);
+  const n = S.rpSinLin.size + S.rpSinFam.size; $("rpSinN").textContent = n ? `(${n})` : "";
+}
+$("rpSinLista").addEventListener("change", e => { const i = e.target.closest("[data-rpsin]"); if (!i) return; const set = i.dataset.rpsin === "t" ? S.rpSinLin : S.rpSinFam;
+  i.checked ? set.add(i.value) : set.delete(i.value); rpSinGuardar(); const n = S.rpSinLin.size + S.rpSinFam.size; $("rpSinN").textContent = n ? `(${n})` : ""; });
+$("rpSinLimpiar").addEventListener("click", () => { S.rpSinLin.clear(); S.rpSinFam.clear(); rpSinGuardar(); $("rpSinLista").querySelectorAll("[data-rpsin]").forEach(i => i.checked = false); $("rpSinN").textContent = ""; });
+document.addEventListener("click", e => { const d = $("rpSinBox"); if (d?.open && !d.contains(e.target)) d.open = false; });   // se cierra al tocar fuera
 $("rpCmpXlsR").addEventListener("click", () => {
-  const l = rpComparar().filter(x => rpEnVer(x) && rpPasaClas(x)); if (!l.length) return toast("No hay nada para descargar con estos filtros.");
+  const l0 = rpComparar().filter(x => rpEnVer(x) && rpPasaClas(x)), l = l0.filter(rpSinPasa);
+  if (!l.length) return toast(l0.length ? "Todo lo que está viendo es de las líneas/familias quitadas en «🚫 Sin línea / familia»." : "No hay nada para descargar con estos filtros.");
+  if (l.length < l0.length) toast(`Excel resumido sin ${nf(l0.length - l.length)} producto(s) de las líneas/familias quitadas`);
   const filas = l.map(x => ({ x, a: auxDe(x.c, x.l) || 0 })).sort((p, q) => (p.a || 99) - (q.a || 99) || p.x.l.localeCompare(q.x.l, "es") || p.x.n.localeCompare(q.x.n, "es"))
     .map(({ x, a }) => ({ "Código": x.c, Medicamento: x.n, Laboratorio: labAbr(x.l), Auxiliar: auxTxt(a), Cantidad: rpAt(x) ?? "" }));
   excelDe(filas, "Resumen", "resumen_" + rpNomSuc(rpCmpR() || {}).toLowerCase().replace(/\W+/g, "_"));

@@ -939,3 +939,8 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .rp-nota.urg.urg-ok { background: #e3f4e6; color: #1f7a2e } .rp-nota.urg.urg-par { background: #fff3c4; color: #8a5a00 }
 .rp-nomat { font-size: 11px; line-height: 1.25; min-width: 110px; max-width: 150px; color: #555; white-space: normal }
 #ltTabla tr.lt-rojo td { background: #fff0f0 } #ltTabla tr.lt-amb td { background: #fffbea } #ltTabla td, #ltTabla th { padding: 6px 8px; font-size: 12.5px }
+/* «🚫 Sin línea / familia» del Excel resumido */
+.rp-sin { position: relative; align-self: flex-end } .rp-sin > summary { list-style: none; cursor: pointer } .rp-sin > summary::-webkit-details-marker { display: none }
+.rp-sinl { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; background: #fff; border: 1px solid #ddd; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 10px 12px; width: 300px; max-height: 360px; overflow: auto; display: flex; flex-direction: column; gap: 4px }
+.rp-sinl p { margin: 0 0 4px; font-size: 12px } .rp-sinl .check { display: flex; align-items: center; gap: 6px; font-size: 13px } .rp-sinl .check input { width: 16px; height: 16px; min-height: 0; margin: 0 }
+.rp-sint { margin-top: 6px; font-size: 12px; text-transform: uppercase; color: #e67e22 } .rp-sinl .btn { margin-top: 8px; align-self: flex-start }
