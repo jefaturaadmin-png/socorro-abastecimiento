@@ -166,7 +166,10 @@ async function guardarMes(mes, m, metaPrev, filas) {
 const KM_G = 16;
 const kmGrupo = cod => { const n = parseInt(String(cod).replace(/\D/g, ""), 10); return isNaN(n) ? [...String(cod)].reduce((a, c) => a + c.charCodeAt(0), 0) % KM_G : n % KM_G; };
 const kmMeta = async () => { const s = await getDoc(doc(db, "proy_config", "kmov")); return s.exists() ? s.data().m || {} : {}; };
-async function kmLeer(asset) { if (!asset) return { a: [], t: [], r: [] }; const r = await assetsShim.fetch(asset); if (!r.ok) throw new Error("No se pudo leer un grupo de movimientos guardado."); return await r.json(); }
+const kmLeidos = new Map();   // los grupos ya leídos (el id cambia cuando el grupo cambia): no se vuelven a bajar
+async function kmLeer(asset) { if (!asset) return { a: [], t: [], r: [] }; if (kmLeidos.has(asset)) return kmLeidos.get(asset);
+  const r = await assetsShim.fetch(asset); if (!r.ok) throw new Error("No se pudo leer un grupo de movimientos guardado."); const o = await r.json();
+  if (kmLeidos.size > 40) kmLeidos.clear(); kmLeidos.set(asset, o); return o; }
 async function kmGuardar(nuevos) {   // nuevos: Map("mes|grupo" → [[numkar, invnum, cod, almacén, fecha, tipo, documento, …]])
   if (!nuevos.size) return 0; paso = "guardar los movimientos (proy_config/kmov)";
   const meta = await kmMeta(); let total = 0, i = 0; const enMem = new Map();   // "mes" → Map(grupo → objeto ya guardado)

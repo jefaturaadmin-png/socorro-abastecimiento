@@ -360,7 +360,7 @@ body.solo-ficha [data-volver] { display: none }
 .km-sug { position: absolute; z-index: 30; left: 0; right: 0; top: 100%; background: #fff; border: 1px solid #cdd5e0; border-radius: 8px; box-shadow: 0 8px 20px #0002; max-height: 340px; overflow: auto }
 .km-sug button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px; font: inherit; font-size: 13px; cursor: pointer } .km-sug button:hover { background: #eef4ff }
 .km-info { display: flex; flex-wrap: wrap; gap: 6px 28px; padding: 12px 16px; margin-bottom: 12px; font-size: 13px } .km-info b { font-weight: 700 } .km-info span { color: #667 }
-.km-scroll { max-height: 70vh }
+.km-scroll { max-height: 70vh } .km-sep { flex-basis: 100%; height: 0 }
 .rb-pct { padding: 10px 16px; margin-bottom: 12px } .rb-pct summary { cursor: pointer } .rb-pct .scroll { max-height: 300px; margin-top: 8px }
 .rb-in { width: 70px; padding: 2px 6px; text-align: right; font: inherit } .rb-in.propio { border-color: #e8590c; background: #fff4e6 }
 .rb-cmp { padding: 12px 16px; margin-top: 16px } .rb-cmph { margin-bottom: 4px }
@@ -746,6 +746,11 @@ body.solo-ficha [data-volver] { display: none }
       <label class="field"><span>Hasta fecha</span><input id="kmHa" type="date"></label>
       <label class="field"><span>Tipo de movimiento</span><select id="kmTipo"><option value="">Todos</option></select></label>
       <button type="button" class="btn" id="kmXls">⬇ Excel</button>
+      <span class="km-sep"></span>
+      <label class="field"><span>Varios productos: códigos (o suba un Excel)</span><input id="kmVCods" placeholder="Ej. 23860, 23849, 23851" style="width:240px"></label>
+      <label class="btn" for="kmVF">⬆ Excel con códigos</label><input type="file" id="kmVF" accept=".xlsx,.xls" hidden>
+      <button type="button" class="btn primary" id="kmVXls" title="Por cada producto y sucursal: stock, venta de cada mes y la última venta">⬇ Excel por sucursal</button>
+      <span class="note" id="kmVEst"></span>
     </div>
     <div class="card km-info" id="kmInfo"><p class="note" style="margin:0">Busque un producto por código o nombre.</p></div>
     <div class="card"><div class="scroll km-scroll"><table class="cells km-tabla" id="kmTabla"></table></div></div>
@@ -1648,6 +1653,66 @@ window.ventasRes = (c, f) => {
   const sem = []; if (o.dias) for (let w = 0; w * 7 + 1 <= dia; w++) { let v = 0; for (let d = w * 7 + 1; d <= (w === 3 ? 31 : w * 7 + 7) && d <= dia; d++) v += porDia.get(`${act}-${String(d).padStart(2, '0')}`) || 0; sem.push(v); if (w === 3) break; }
   return { meses, act, dia, sem, conDias: !!o.dias };
 };
+/* ---------- EXCEL POR SUCURSAL de varios productos: stock de hoy, venta de cada mes (6 meses + el actual) y la ÚLTIMA VENTA de cada sucursal ---------- */
+$('kmVF').addEventListener('change', async e => { const a = e.target.files[0]; e.target.value = ''; if (!a) return;
+  try { const X = await libEstilo(), wb = X.read(await a.arrayBuffer()), f = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+    const cods = [...new Set(f.map(r => String(r[0] ?? '').trim().replace(/\.0$/, '')).filter(c => /^\d+$/.test(c)).map(c => c.padStart(5, '0')))];
+    if (!cods.length) throw new Error('no tiene códigos en la primera columna'); $('kmVCods').value = cods.join(', '); $('kmVEst').textContent = `${cods.length} productos del archivo «${a.name}»`;
+  } catch (x) { alert('No se pudo leer: ' + (x.message || x)); } });
+$('kmVXls').addEventListener('click', async () => {
+  const cods = [...new Set($('kmVCods').value.split(/[^0-9]+/).filter(Boolean).map(c => c.padStart(5, '0')))]; if (!cods.length) return alert('Escriba los códigos o suba un Excel con los códigos.');
+  const est = t => $('kmVEst').textContent = t; est('Leyendo…');
+  for (let i = 0; i < 120 && !S.P?.p; i++) await new Promise(r => setTimeout(r, 500));
+  const o = S.P; if (!o?.p) return est('Todavía no cargan los datos; intente en unos segundos.');
+  const mae = await window.stockKardex(), farms = [...(o.farmacias || [])].filter(f => /^ALMACEN /.test(f)).sort(), hm = o.hfm || [];
+  const act = o.dias?.hasta ? o.dias.hasta.slice(0, 7) : null, meses = hm.filter(m => m !== act).slice(-6), MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'], etM = m => MES[+m.slice(5) - 1] + ' ' + m.slice(2, 4);
+  const filas = [], res = [];
+  for (let k = 0; k < cods.length; k++) { const c = cods[k], p = S.idx?.get(c), fr = +p?.fr || +mae?.prod?.[c]?.[1] || 1, nom = p?.n || mae?.prod?.[c]?.[0] || '', lab = labDe(c) || '';
+    est(`Leyendo ${k + 1} de ${cods.length}: ${nom}`);
+    // la última venta exacta de cada sucursal (movimientos guardados del kardex)
+    let ult = new Map(); try { const r = await window.kardexMovimientos(c); for (const m of r.movs) if (/VENTA/i.test(m.tipo) && (m.sE || m.sM)) ult.set(m.alm, { f: m.fecha.slice(0, 10), q: m.sE + m.sM / fr }); } catch {}
+    const fila = { c, nom, lab, suc: {} };
+    for (const f of farms) { const h = p?.hf?.[f], vm = meses.map(m => { const i = hm.indexOf(m); return h && i >= 0 ? +h[i] || 0 : 0; });
+      let va = 0; if (o.dias && act) for (const [i, q] of (p?.dv?.[f] || [])) if (fechaDia(i).startsWith(act)) va += q;
+      // última venta: la del kardex guardado; si no hay, el último mes del historial con venta
+      let u = ult.get(f) || null; if (!u && h) for (let i = hm.length - 1; i >= 0; i--) if (+h[i] > 0) { u = { f: hm[i], q: +h[i], mes: true }; break; }
+      const st = +(mae?.stock?.[c]?.[f]?.[0] || 0), dias = u ? Math.round((new Date(o.dias?.hasta || Date.now()) - new Date((u.mes ? u.f + '-15' : u.f) + 'T12:00:00')) / 864e5) : null;
+      const est2 = !u ? 'Nunca rotó' : dias <= 30 ? 'Rota' : dias <= 90 ? 'Rota poco' : 'Sin rotación hace ' + Math.round(dias / 30) + ' meses';
+      const x = { f, st, vm, va, u, dias, est: est2 }; fila.suc[f] = x;
+      if (st > 0 || vm.some(v => v > 0) || va > 0 || u) filas.push({ c, nom, lab, ...x }); }
+    fila.drog = +(mae?.stock?.[c]?.['DROGUERIA FS']?.[0] || 0); res.push(fila); }
+  const X = await libEstilo(), wb = X.utils.book_new(), n2 = v => Math.round(v * 100) / 100, fUlt = u => !u ? 'nunca' : u.mes ? etM(u.f) + ' · ' + n2(u.q) : u.f.split('-').reverse().join('/') + ' · ' + n2(u.q);
+  const S_H = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '1F4E78' } }, alignment: { wrapText: true, vertical: 'center', horizontal: 'center' }, border: { bottom: { style: 'thin', color: { rgb: '999999' } } } };
+  const COL = { 'Rota': 'D8F3DC', 'Rota poco': 'FFF3BF', 'Nunca rotó': 'EEEEEE' }, colEst = e => COL[e] || 'FFD6D6';
+  // hoja 1: RESUMEN (un producto por fila, una columna por sucursal con stock y última venta)
+  const cab = ['Código', 'Producto', 'Laboratorio', 'Stock droguería', ...farms.map(f => f.replace('ALMACEN ', ''))];
+  const aoa = [cab, ...res.map(r => [r.c, r.nom, r.lab, n2(r.drog), ...farms.map(f => { const x = r.suc[f]; return `Stock ${n2(x.st)}\nÚlt. venta: ${fUlt(x.u)}`; })])];
+  const ws1 = X.utils.aoa_to_sheet(aoa);
+  aoa.forEach((row, i) => row.forEach((v, j) => { const ref = X.utils.encode_cell({ r: i, c: j }); if (!ws1[ref]) return;
+    if (i === 0) { ws1[ref].s = S_H; return; }
+    const st = { alignment: { wrapText: true, vertical: 'center' }, border: { bottom: { style: 'thin', color: { rgb: 'DDDDDD' } }, right: { style: 'thin', color: { rgb: 'DDDDDD' } } } };
+    if (j >= 4) { const x = res[i - 1].suc[farms[j - 4]]; st.fill = { fgColor: { rgb: colEst(x.est) } }; st.font = { sz: 9, bold: x.st > 0 }; }
+    if (j === 1) st.font = { bold: true }; ws1[ref].s = st; }));
+  ws1['!cols'] = [{ wch: 8 }, { wch: 34 }, { wch: 20 }, { wch: 10 }, ...farms.map(() => ({ wch: 16 }))]; ws1['!rows'] = [{ hpt: 30 }, ...res.map(() => ({ hpt: 30 }))]; ws1['!freeze'] = { xSplit: 2, ySplit: 1 };
+  X.utils.book_append_sheet(wb, ws1, 'Resumen');
+  // hoja 2: DETALLE (producto × sucursal): stock, venta de cada mes, el mes actual, la última venta y el estado
+  const cab2 = ['Código', 'Producto', 'Sucursal', 'Stock hoy', ...meses.map(etM), (act ? etM(act) + ' (en curso)' : 'Mes actual'), 'Total', 'Última venta', 'Días sin vender', 'Estado'];
+  const aoa2 = [cab2, ...filas.map(x => [x.c, x.nom, x.f.replace('ALMACEN ', ''), n2(x.st), ...x.vm.map(n2), n2(x.va), n2(x.vm.reduce((a, b) => a + b, 0) + x.va), fUlt(x.u), x.dias ?? '', x.est])];
+  const ws2 = X.utils.aoa_to_sheet(aoa2);
+  aoa2.forEach((row, i) => row.forEach((v, j) => { const ref = X.utils.encode_cell({ r: i, c: j }); if (!ws2[ref]) return;
+    if (i === 0) { ws2[ref].s = S_H; return; }
+    const x = filas[i - 1], st = { border: { bottom: { style: 'thin', color: { rgb: 'E5E5E5' } } } };
+    if (j === cab2.length - 1) { st.fill = { fgColor: { rgb: colEst(x.est) } }; st.font = { bold: true }; }
+    if (j === 3 && x.st > 0) st.font = { bold: true, color: { rgb: '7A5A00' } };
+    if (j >= 4 && j < 4 + meses.length + 1 && +v > 0) st.font = { bold: true, color: { rgb: '1F7A3E' } };
+    ws2[ref].s = st; }));
+  ws2['!cols'] = [{ wch: 8 }, { wch: 32 }, { wch: 13 }, { wch: 9 }, ...meses.map(() => ({ wch: 8 })), { wch: 12 }, { wch: 7 }, { wch: 18 }, { wch: 9 }, { wch: 26 }];
+  X.utils.book_append_sheet(wb, ws2, 'Detalle');
+  const ley = X.utils.aoa_to_sheet([['Colores'], ['Verde: rota (vendió en los últimos 30 días)'], ['Amarillo: rota poco (última venta hace 31 a 90 días)'], ['Rojo: sin rotación hace más de 3 meses'], ['Gris: nunca rotó (en los datos guardados)'],
+    [], [`Stock: último kardex. Venta por mes: ${meses.map(etM).join(', ')}${act ? ' y ' + etM(act) + ' en curso' : ''}. Última venta: el día exacto del kardex guardado; si no está, el último mes con venta.`]]);
+  ley['!cols'] = [{ wch: 110 }]; X.utils.book_append_sheet(wb, ley, 'Leyenda');
+  X.writeFile(wb, `rotacion_por_sucursal_${new Date().toISOString().slice(0, 10)}.xlsx`); est(`Listo: ${res.length} productos`);
+});
 function abrirFichaP(c, origen) { S.fpDesde = ''; S.cur = c; S.origen = origen; S.fpFarm = origen === 'rep' ? S.farm : ''; S.vista = 'fichaP'; render(); scrollTo({ top: 0 }); }
 
 /* ---------- filtro por laboratorio (del catálogo de productos de la página) ---------- */
@@ -3140,6 +3205,6 @@ window.iniciarKardex = iniciar;
 <script src="sucursales.js?v=202612041700"></script>
 <script src="estadistica.js?v=202611190300"></script>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="proyeccion.js?v=202612051000"></script>
+<script type="module" src="proyeccion.js?v=202612101300"></script>
 
 </body></html>
