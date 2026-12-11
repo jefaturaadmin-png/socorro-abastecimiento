@@ -823,11 +823,11 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
       <div class="lh"><div><h1>Planificador inteligente <span class="chip amb">prueba</span></h1><p class="muted">Cómo trabajan los sistemas como RELEX o Slimstock, con el historial de ventas del kardex. Solo calcula y muestra: no cambia ni guarda nada.</p></div></div>
       <details class="card pl-como"><summary><b>¿Cómo funciona?</b> <span class="muted">(los 7 pasos)</span></summary><ol>
         <li><b>Clasificación ABC/XYZ.</b> A = los productos que hacen el 80% de lo que mueve la red (a costo), B = el siguiente 15%, C = el resto. X = venta pareja, Y = sube y baja, Z = salteada. Cada clase tiene su nivel de servicio: AX 99%, AY 98%, AZ 97%, BX 98%, BY 97%, BZ 95%, CX 95%, CY 93%, CZ 90%.</li>
-        <li><b>Pronóstico: varios métodos, elige el mejor.</b> Promedio de 3 y de 6 meses, suavizado, con tendencia, con temporada y para venta salteada. Cada uno pronostica los 3 últimos meses como si no los conociera; en cada producto y sucursal se usa el que menos se equivocó.</li>
+        <li><b>Pronóstico: varios métodos, elige el mejor.</b> Promedio de 3 y de 6 meses, suavizado, con tendencia, con temporada y para venta salteada. Cada uno pronostica los 3 últimos meses como si no los conociera; en cada producto y sucursal se usa el que menos se equivocó, castigando al que <b>siempre se queda corto</b> (en venta a saltos, el que pronostica bajo parece «acertar» los meses en 0). Además mira <b>el mes en curso</b>: si ya va vendiendo más rápido (como «2 al día 11»), el pronóstico sube.</li>
         <li><b>Venta perdida por quiebre.</b> Si pasó días seguidos sin vender cuando lo normal era vender (o hoy está en 0), se suma lo que habría vendido. Así no aprende a mandar menos justo al que se quiebra.</li>
         <li><b>Mide su error y aprende.</b> Si los 3 meses se quedó corto (o se pasó) más de 15%, corrige su pronóstico para ese lado.</li>
         <li><b>Aprende de ustedes.</b> Urgencias de los últimos 90 días, quiebres y las cantidades que suben a mano en Reposición por reportes le suben el nivel de servicio a ese producto en esa sucursal; si se las bajan, baja.</li>
-        <li><b>Colchón según la variación.</b> Nivel de servicio × el error del pronóstico en los días hasta el próximo envío. Al de venta pareja le basta poco; al que sube y baja, más.</li>
+        <li><b>Colchón según la variación.</b> Nivel de servicio × el error del pronóstico en los días hasta el próximo envío. Al de venta pareja le basta poco; al que sube y baja, más. En los de poca venta (0, 1, 2… por semana) se calcula con unidades enteras: cuántas cubren la venta con esa probabilidad.</li>
         <li><b>Envío y reparto por riesgo.</b> Objetivo = venta de los días que elige en «Atender para» (más los que tarda en llegar) + colchón; <b>pide</b> = objetivo − stock. <b>Se atiende</b> = lo que realmente sale: hasta donde alcanza droguería; si no alcanza para todas, primero a la sucursal que se quedaría sin stock antes.</li></ol>
         <p class="muted">«Solo promedio» es lo que daría sin todo esto (promedio de 3 meses × los días − stock, sin colchón), para comparar.</p></details>
       <div class="filtros sg-fil">
@@ -916,6 +916,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612111400"></script>
+<script type="module" src="app.js?v=202612111600"></script>
 </body>
 </html>

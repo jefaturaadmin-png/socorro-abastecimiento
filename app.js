@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612111400";
+const VERSION_PROY = "202612111600";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2071,6 +2071,8 @@ $("lnOk").addEventListener("click", async () => {
 S.pl = null;
 const PL_NS = [.90, .93, .95, .97, .98, .99, .995], PL_Z = [1.282, 1.476, 1.645, 1.881, 2.054, 2.326, 2.576];
 const PL_BASE = { AX: 5, AY: 4, AZ: 3, BX: 4, BY: 3, BZ: 2, CX: 2, CY: 1, CZ: 0 };   // nivel de servicio de cada clase (índice en PL_NS)
+// unidades enteras que cubren la venta con esa probabilidad (venta de poca rotación: 0, 1, 2… por semana)
+const plPois = (m, p) => { let k = 0, t = Math.exp(-m), c = t; while (c < p && k < 1000) { k++; t *= m / k; c += t; } return k; };
 const plDM = m => new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
 const plMed = a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0;
 const plDes = a => { if (a.length < 2) return 0; const m = plMed(a); return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1)); };
@@ -2081,13 +2083,15 @@ const PL_MET = {
   ses: { n: "Suavizado (más peso a lo reciente)", f: x => { if (x.length < 4) return null; let l = plMed(x.slice(0, 3)); for (const v of x.slice(3)) l = .35 * v + .65 * l; return l; } },
   holt: { n: "Con tendencia (sube o baja)", f: x => { if (x.length < 6) return null; let l = plMed(x.slice(0, 3)), b = (plMed(x.slice(3, 6)) - l) / 3;
     for (const v of x.slice(3)) { const lp = l; l = .3 * v + .7 * (l + b); b = .15 * (l - lp) + .85 * b; } return Math.max(0, l + b); } },
-  est: { n: "Con temporada (mismo mes del año pasado)", f: x => { if (x.length < 15) return null; const a = plMed(x.slice(-15, -12)); if (!(a > 0)) return null;
+  est: { n: "Con temporada (mismo mes del año pasado)", f: x => { if (x.length < 24 || plMed(x.slice(-24)) * 30 < 3) return null;
+    const g = plMed(x.slice(-24)), i1 = x.length - 12, i2 = x.length - 24; if (!(x[i1] > g && x[i2] > g) && !(x[i1] < g && x[i2] < g)) return null;   // el mismo mes, alto (o bajo) los dos años
+    const a = plMed(x.slice(-15, -12)); if (!(a > 0)) return null;
     return x[x.length - 12] * Math.min(2, Math.max(.5, plMed(x.slice(-3)) / a)); } },
   cro: { n: "Venta salteada (cada cuánto y cuánto)", f: x => { if (x.length < 6 || x.filter(v => v > 0).length < 2 || x.filter(v => !(v > 0)).length / x.length < .3) return null;
     let z = null, p = null, k = 1; for (const v of x) { if (v > 0) { if (z == null) { z = v; p = k; } else { z = .15 * v + .85 * z; p = .15 * k + .85 * p; } k = 1; } else k++; } return z / p * .925; } },
 };
 function plCalcular(o, LT, R) {
-  const H = LT + R, hasta = o.dias?.hasta || "", act = hasta.slice(0, 7), hmAll = o.hfm, hm = hmAll.filter(m => m !== act).slice(-24), off = hmAll.length;
+  const H = LT + R, hasta = o.dias?.hasta || "", act = hasta.slice(0, 7), hmAll = o.hfm, hm = hmAll.filter(m => m !== act).slice(-36), off = hmAll.length;
   const farms = o.farmacias.filter(f => /^ALMACEN /.test(f)), n = o.dias?.n || 0, prim = o.dias?.primero ?? 0;
   const fechaDia = i => { const d = new Date(hasta + "T12:00:00"); d.setDate(d.getDate() - (n - 1 - i)); return fLoc(d).slice(0, 10); };
   const mesDia = Array.from({ length: n }, (_, i) => fechaDia(i).slice(0, 7));
@@ -2132,13 +2136,17 @@ function plCalcular(o, LT, R) {
     if (x.length >= 4) for (const [k, M] of Object.entries(PL_MET)) { let err = 0, act2 = 0, sesgo = 0, signos = new Set(), ok = true;
       for (let j = 3; j >= 1; j--) { const t = x.length - j, pr = M.f(x.slice(0, t)); if (pr == null) { ok = false; break; } const dm = plDM(hm[hm.length - x.length + t] || "2026-01");
         const e = (x[t] - pr) * dm; err += Math.abs(e); act2 += x[t] * dm; sesgo += e; signos.add(Math.sign(e)); }
-      if (ok && (!mej || err < mej.err - 1e-9)) mej = { k, err, act: act2, sesgo, unSigno: signos.size === 1 && !signos.has(0), f: M.f(x) }; }
+      const pts = err + Math.abs(sesgo);   // se castiga al que SIEMPRE se queda corto (o se pasa): en venta a saltos, el error solo premia al que pronostica bajo
+      if (ok && (!mej || pts < mej.pts - 1e-9)) mej = { k, err, pts, act: act2, sesgo, unSigno: signos.size === 1 && !signos.has(0), f: M.f(x) }; }
     let fc = mej ? mej.f : x.length ? plMed(x.slice(-3)) : (vendD ? lam : 0), met = mej ? mej.k : "p3";
     if (!x.length && vendD) met = "nuevo";
     const prec = mej && mej.act > 0 ? Math.max(0, 1 - mej.err / mej.act) : null;
     // APRENDE DE SU ERROR: si los 3 meses se equivocó para el mismo lado (más de 15%), corrige
     let bias = 0; if (mej && mej.unSigno && mej.act > 0) { const b = mej.sesgo / mej.act; if (Math.abs(b) > .15) bias = Math.max(-.4, Math.min(.4, b)); }
     fc = Math.max(0, fc * (1 + bias));
+    // EL MES EN CURSO: lo vendido en los días que van del mes (como «al 11»). Si va más rápido que el pronóstico, lo sube (pesa según los días que van)
+    let sens = null; if (act && n) { let cur = 0, dd = 0; for (let i = prim; i < n; i++) if (mesDia[i] === act) { dd++; cur += dia[i]; }
+      if (dd > 0 && cur > 0) { const mez = (fc * 45 + cur) / (45 + dd); if (mez > fc * 1.05) { sens = { cur, dd, antes: fc }; fc = mez; } } }
     // ---- CLASE
     const r12 = x.slice(-12), cv = plMed(r12) > 0 ? plDes(r12) / plMed(r12) : 9, xyz = r12.length < 3 ? "Z" : cv < .5 ? "X" : cv < 1 ? "Y" : "Z", cl = (abc.get(p.c) || "C") + xyz;
     // ---- APRENDE de urgencias, quiebres y correcciones a mano: sube o baja el nivel de servicio
@@ -2150,9 +2158,10 @@ function plCalcular(o, LT, R) {
     const i0n = PL_BASE[cl], iN = Math.max(0, Math.min(PL_NS.length - 1, i0n + paso));
     // ---- COLCHÓN: según el error del pronóstico (o la variación) en los días hasta el próximo envío; mínimo, lo que da el azar (Poisson)
     const sM = mej ? 1.25 * mej.err / 3 : plDes(r12) * 30, sH = Math.max(sM * Math.sqrt(H / 30), Math.sqrt(fc * H)), col = PL_Z[iN] * sH;
-    const obj = fc * H + col; let nec = redPed(obj - stk); if (stk < 1 && fc * 90 >= .5) nec = Math.max(nec, 1);
+    const mH = fc * H, qP = mH > 0 && mH < 60 ? plPois(mH, PL_NS[iN]) : 0;
+    const obj = Math.max(mH + col, qP); let nec = redPed(obj - stk); if (stk < 1 && fc * 90 >= .5) nec = Math.max(nec, 1);
     const simple = redPed((x.length ? plMed(x.slice(-3)) : lam) * H - stk);
-    filas.push({ c: p.c, n: p.n, f, cl, met, prec, bias, fc, nsB: PL_NS[i0n], ns: PL_NS[iN], col, obj, stk, nec, simple, env: 0, lim: false, dQ, perdT, qNow, nu, co, ap,
+    filas.push({ c: p.c, n: p.n, f, cl, met, prec, bias, sens, fc, nsB: PL_NS[i0n], ns: PL_NS[iN], col: obj - mH, obj, stk, nec, simple, env: 0, lim: false, dQ, perdT, qNow, nu, co, ap,
       lost: perdT, cob: fc > 0 ? stk / fc : null, k: +(S.karProd?.[p.c]?.[2]) || +p.k || 0 });
   }
   // ---- REPARTO del stock de droguería: si no alcanza, primero a la que se quedaría sin stock antes
@@ -2165,7 +2174,8 @@ function plCalcular(o, LT, R) {
 }
 const plPorque = x => { const t = [];
   if (x.met === "nuevo") t.push("🆕 producto nuevo en la sucursal: con la venta por día");
-  else t.push(`📈 ${PL_MET[x.met]?.n || "Promedio"}${x.prec != null && x.met !== "cro" ? ` (acertó ${Math.round(x.prec * 100)}% en los 3 últimos meses)` : ""}`);
+  else t.push(`📈 ${PL_MET[x.met]?.n || "Promedio"}${x.prec != null && x.met !== "cro" && x.prec >= .4 ? ` (acertó ${Math.round(x.prec * 100)}% en los 3 últimos meses)` : ""}`);
+  if (x.sens) t.push(`📅 este mes ya vendió ${nf(Math.round(x.sens.cur * 10) / 10)} en ${x.sens.dd} días: el pronóstico sube de ${nf(Math.round(x.sens.antes * 300) / 10)} a ${nf(Math.round(x.fc * 300) / 10)} al mes`);
   if (x.bias) t.push(`🧠 venía pronosticando de ${x.bias > 0 ? "menos" : "más"} (${Math.round(Math.abs(x.bias) * 100)}%): se corrige`);
   if (x.dQ) t.push(`📉 sin stock ${x.dQ} día${x.dQ > 1 ? "s" : ""}: habría vendido ~${nf(Math.round(x.perdT))} más (ya sumado)`);
   t.push(...x.ap.filter(a => !a.startsWith("📉")));
@@ -2235,7 +2245,7 @@ $("plXls").addEventListener("click", () => { const l = plVis(); if (!l.length) r
     [`Pide (${S.pl.D} días)`]: x.nec, "Se atiende": x.env, "No alcanza (comprar)": Math.max(0, x.nec - x.env), "Stock droguería": x.drog ?? "", "Solo promedio (sin colchón)": x.simple,
     "Notas y comentarios": rpNotas(x.f, x.c).map(n => n.t + (n.q ? ` (${n.q})` : "")).join(" · "), "Por qué": plPorque(x).join(" · ") });
   const como = [["1. Clasificación", "ABC: A = el 80% de lo que deja la red (a costo), B = el siguiente 15%, C = el resto. XYZ: X = venta pareja, Y = sube y baja, Z = salteada."],
-    ["2. Pronóstico", "Prueba 6 métodos pronosticando los 3 últimos meses como si no los conociera, y usa el que menos se equivocó en cada producto y sucursal."],
+    ["2. Pronóstico", "Prueba 6 métodos pronosticando los 3 últimos meses como si no los conociera, y usa el que menos se equivocó en cada producto y sucursal (castigando al que siempre se queda corto). Si en el mes en curso ya va vendiendo más rápido, el pronóstico sube."],
     ["3. Venta perdida", "Si pasó días seguidos sin vender cuando lo normal era vender (o hoy tiene 0), suma lo que habría vendido. Así no aprende a mandar menos al que se quiebra."],
     ["4. Aprende de su error", "Si los 3 meses se quedó corto (o se pasó) más de 15%, corrige el pronóstico para ese lado."],
     ["5. Aprende de ustedes", "Urgencias en 90 días, quiebres y cantidades que suben a mano en Reposición por reportes: suben su nivel de servicio. Si se las bajan, baja."],
