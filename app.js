@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612112200";
+const VERSION_PROY = "202612112300";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2321,7 +2321,7 @@ $("plXls").addEventListener("click", () => { const l = plVis(); if (!l.length) r
    · Planificador = pronóstico + colchón + lo que dicen las notas (bloqueos, «no enviar», mínimos…)
    El sistema recomienda (y dice de dónde sale); usted decide: ✔ conforme, otro número o ✕.
    Decisiones: proy_config/dab_<SUCURSAL> = { tipo: "dab", suc, datos: JSON [[código, { q, de, rec, por, fecha }]], actualizado } */
-S.dab = { res: null, dec: new Map(), suc: "", un: null, kp: new Map() };
+S.dab = { res: null, dec: new Map(), suc: "", un: null, kp: new Map(), modo: "rev" };
 const dabId = f => "dab_" + norm(f).replace(/[^A-Z0-9]+/g, "_");
 function dabEscuchar(f) {
   if (S.dab.suc === f && S.dab.un) return; S.dab.un?.(); S.dab.suc = f; S.dab.dec = new Map();
@@ -2408,6 +2408,8 @@ function pintarDab() {
     [nf(uT), `unidades a enviar · S/ ${nf(Math.round(cos))}`, "verde"], [nf(all.filter(y => y.u).length), "con urgencia (van sí o sí)", "rojo"],
     [nf(all.filter(y => rpNotas(R.f, y.c).length).length), "con notas o comentarios", "azul"], [nf(all.filter(y => y.puede < y.rec).length), "droguería no alcanza", "rojo"]]
     .map(([b, t, k]) => `<div class="card ent-card"><b>${b}</b><small>${k ? `<span class="chip ${k}">${esc(t)}</span>` : esc(t)}</small></div>`).join("");
+  $("dabModo").querySelectorAll("[data-dabm]").forEach(b => b.classList.toggle("act", b.dataset.dabm === S.dab.modo));
+  if (S.dab.modo === "env") return dabPintarEnv();
   const l = dabVis(), n1 = v => nf(Math.round(v * 10) / 10);
   $("dabMarca").textContent ||= S.dab.decT ? "decisiones del " + new Date(S.dab.decT).toLocaleString("es-PE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
   $("dabTabla").innerHTML = `<thead><tr><thead><tr><th>Producto</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th class="der">Stock suc.</th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Drog.</th><th>Notas y comentarios</th><th class="der">Reporte<br><small>${R.N} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${R.D} d</small></th><th class="der">Recomienda</th><th>Por qué</th></tr></thead><tbody>` +
@@ -2427,6 +2429,18 @@ function pintarDab() {
       <td class="pl-pq">${pq.map(t => `<div>${esc(t)}</div>`).join("")}</td></tr>`; }).join("")
       : `<tr class="vacia"><td colspan="11">Nada con estos filtros.</td></tr>`) + "</tbody>";
 }
+/* Lista final «A enviar»: lo que de verdad sale (recomendado + sus cambios), al día. */
+const dabEnvio = () => { const R = S.dab.res; if (!R) return []; const q = norm($("dabQ").value).trim();
+  return R.filas.filter(y => dabFin(y) > 0 && (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q))).map(y => ({ y, a: auxDe(y.c, y.l) || 0 }))
+    .sort((p, r) => (p.a || 99) - (r.a || 99) || p.y.l.localeCompare(r.y.l, "es") || p.y.n.localeCompare(r.y.n, "es")); };
+function dabPintarEnv() { const R = S.dab.res, l = dabEnvio(), tot = l.reduce((a, { y }) => a + dabFin(y), 0);
+  $("dabTabla").innerHTML = `<thead><tr><th>Código</th><th>Producto</th><th>Laboratorio</th><th>Auxiliar</th><th class="der">Cantidad</th><th>Cambiar</th></tr></thead><tbody>` +
+    (l.length ? l.map(({ y, a }) => { const d = dabCam(y); return `<tr class="${d ? "dab-cam" : ""}"><td>${esc(y.c)}</td><td><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a>${y.u ? ' <span class="chip rojo">urgencia</span>' : ""}</td><td>${esc(labAbr(y.l))}</td><td>${esc(auxTxt(a))}</td>
+      <td class="der"><b class="dab-q">${nf(dabFin(y))}</b>${d ? `<br><small class="muted">recomendaba ${nf(y.sug)}</small>` : ""}</td>
+      <td>${d ? `<button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Volver a lo recomendado">↺</button>` : ""}<details class="dab-cb"><summary>cambiar</summary><div class="rp-eleg"><button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>${dabTeclado(y.c)}</div></details></td></tr>`; }).join("")
+      + `<tr class="dab-tot"><td colspan="4"><b>Total: ${nf(l.length)} productos</b></td><td class="der"><b>${nf(tot)}</b></td><td></td></tr>`
+      : `<tr class="vacia"><td colspan="6">Todavía no hay nada para enviar.</td></tr>`) + "</tbody>"; }
+$("dabModo").addEventListener("click", e => { const b = e.target.closest("[data-dabm]"); if (!b) return; S.dab.modo = b.dataset.dabm; pintarDab(); });
 const dabTeclado = c => `<span class="rp-kp" data-dkpc="${esc(c)}"><span class="rp-kpv" title="Clic para borrar">${esc(S.dab.kp.get(c) || "")}</span>${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(d => `<button type="button" data-dkp="${d}">${d}</button>`).join("")}<button type="button" class="rp-kpok" data-dkpok title="Guardar esta cantidad">↵</button></span>`;
 const dabPoner = (c, q, de) => { S.dab.dec.set(c, { q: Math.max(0, Math.round(q)), de, por: S.perfil?.nombre || S.perfil?.usuario || "", fecha: new Date().toISOString() }); S.dab.kp.delete(c); dabGuardar(); pintarDab(); };
 $("dabTabla").addEventListener("click", e => {
