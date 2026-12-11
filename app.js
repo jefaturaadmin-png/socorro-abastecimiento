@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612112100";
+const VERSION_PROY = "202612112200";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2410,16 +2410,20 @@ function pintarDab() {
     .map(([b, t, k]) => `<div class="card ent-card"><b>${b}</b><small>${k ? `<span class="chip ${k}">${esc(t)}</span>` : esc(t)}</small></div>`).join("");
   const l = dabVis(), n1 = v => nf(Math.round(v * 10) / 10);
   $("dabMarca").textContent ||= S.dab.decT ? "decisiones del " + new Date(S.dab.decT).toLocaleString("es-PE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
-  $("dabTabla").innerHTML = `<thead><tr><th>Producto</th><th class="der">Stock suc.</th><th class="der">Drog.</th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Reporte<br><small>${R.N} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${R.D} d</small></th><th class="der">Recomienda</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th>Notas y comentarios</th><th>Por qué</th></tr></thead><tbody>` +
+  $("dabTabla").innerHTML = `<thead><tr><thead><tr><th>Producto</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th class="der">Stock suc.</th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Drog.</th><th>Notas y comentarios</th><th class="der">Reporte<br><small>${R.N} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${R.D} d</small></th><th class="der">Recomienda</th><th>Por qué</th></tr></thead><tbody>` +
     (l.length ? l.slice(0, 1500).map(y => { const d = dabCam(y), x = y.x;
       const pq = [...(x ? plPorque(x) : []), ...y.por, ...(y.nota ? [`🏪 módulo: ${y.nota}`] : [])];
       return `<tr class="${d ? "dab-cam" : y.u ? "dab-u" : y.forz ? "rf-forz" : rpNotas(R.f, y.c).length ? "dab-n" : ""}"><td class="p"><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a><br><small class="muted">${esc(y.c)} · ${esc(y.l)}</small>${auxDe(y.c, y.l) ? ` <span class="chip azul">Aux. ${auxDe(y.c, y.l)}</span>` : ""}</td>
-      <td class="der rp-stk ${y.st < 1 ? "rojo-t" : ""}"><b>${n1(y.st)}</b></td><td class="der">${y.drog >= 1 ? `<b>${n1(y.drog)}</b>` : `<span class="rojo-t">${n1(y.drog)}</span>`}</td>
-      <td class="sg-vta">${rpVentasTxt(y.c, R.f)}</td><td class="der">${y.qR ? nf(y.qR) : '<span class="muted">0</span>'}${y.ven ? `<br><small class="muted">vendió ${n1(y.ven)}</small>` : ""}</td><td class="der">${y.qM ? nf(y.qM) : '<span class="muted">0</span>'}</td><td class="der">${y.qP ? nf(y.qP) : '<span class="muted">0</span>'}</td>
-      <td class="der dab-rec"><b>${nf(y.rec)}</b><br><small class="muted">${esc(y.de)}</small>${y.puede < y.rec ? `<br><small class="rojo-t">alcanza ${nf(y.puede)}</small>` : ""}${!y.alc && y.rep?.length ? `<div class="dab-otras">${y.rep.map(z => `<span class="pl-r ${z.env >= z.nec ? "ok" : z.env > 0 ? "par" : "no"}">${esc(corto(z.f))} ${nf(z.env)}/${nf(z.nec)} <small>(${n1(z.stk)})</small></span>`).join("")}</div>` : ""}</td>
       <td class="dab-dec">${d ? `<b class="dab-q">${nf(d.q)}</b> <small class="muted">${d.de === "no" ? "no se envía" : "cambiado"} (recomendaba ${nf(y.sug)})${d.por ? " · " + esc(d.por) : ""}</small> <button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Volver a lo recomendado">↺</button>`
         : `<b class="dab-q ${y.sug > 0 ? "" : "muted"}">${nf(y.sug)}</b> <small class="muted">${y.sug > 0 ? "va así" : "no va"}</small><details class="dab-cb"><summary>cambiar</summary><div class="rp-eleg">${y.sug > 0 ? `<button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>` : ""}${dabTeclado(y.c)}</div></details>`}</td>
+      <td class="der rp-stk ${y.st < 1 ? "rojo-t" : ""}"><b>${n1(y.st)}</b></td>
+      <td class="sg-vta">${rpVentasTxt(y.c, R.f)}</td>
+      <td class="der">${y.drog >= 1 ? `<b>${n1(y.drog)}</b>` : `<span class="rojo-t">${n1(y.drog)}</span>`}</td>
       <td class="rp-notas">${rpNotas(R.f, y.c).map(n => `<div class="rp-nota ${n.k}">${esc(n.t)}${n.q ? ` <small>${esc(n.q)}</small>` : ""}</div>`).join("")}</td>
+      <td class="der">${y.qR ? nf(y.qR) : '<span class="muted">0</span>'}${y.ven ? `<br><small class="muted">vendió ${n1(y.ven)}</small>` : ""}</td>
+      <td class="der">${y.qM ? nf(y.qM) : '<span class="muted">0</span>'}</td>
+      <td class="der">${y.qP ? nf(y.qP) : '<span class="muted">0</span>'}</td>
+      <td class="der dab-rec"><b>${nf(y.rec)}</b><br><small class="muted">${esc(y.de)}</small>${y.puede < y.rec ? `<br><small class="rojo-t">alcanza ${nf(y.puede)}</small>` : ""}${!y.alc && y.rep?.length ? `<div class="dab-otras">${y.rep.map(z => `<span class="pl-r ${z.env >= z.nec ? "ok" : z.env > 0 ? "par" : "no"}">${esc(corto(z.f))} ${nf(z.env)}/${nf(z.nec)} <small>(${n1(z.stk)})</small></span>`).join("")}</div>` : ""}</td>
       <td class="pl-pq">${pq.map(t => `<div>${esc(t)}</div>`).join("")}</td></tr>`; }).join("")
       : `<tr class="vacia"><td colspan="11">Nada con estos filtros.</td></tr>`) + "</tbody>";
 }
