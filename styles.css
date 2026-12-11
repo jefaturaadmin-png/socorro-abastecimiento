@@ -960,3 +960,4 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 #dabTabla tr.dab-cam td { background: #eef9f0 } #dabTabla tr.dab-cam td.dab-dec { background: #d9f2df }
 .dab-cb { display: inline-block; margin-left: 6px } .dab-cb summary { cursor: pointer; color: #2a5bd7; font-size: 12px; list-style: none } .dab-cb summary::-webkit-details-marker { display: none } .dab-cb[open] .rp-eleg { margin-top: 4px }
 #dabTabla tr.dab-tot td { background: #eef2f8; font-size: 14px }
+#dabTabla td.dab-dura { white-space: nowrap } .amb-t { color: #b26a00 }

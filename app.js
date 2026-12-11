@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612120400";
+const VERSION_PROY = "202612120500";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2394,7 +2394,7 @@ async function dabCalcular() {
     // se CONGELA todo lo que se evaluó (ventas, notas, por qué): lo guardado no cambia después
     try { y.vt = w.ventasRes(y.c, f) || null; } catch { y.vt = null; }
     y.nt = rpNotas(f, y.c).map(n => ({ k: n.k, t: n.t, q: n.q || "" })); y.pq = [...(y.x ? plPorque(y.x) : []), ...y.por, ...(y.nota ? [`🏪 módulo: ${y.nota}`] : [])];
-    y.st = r1(y.st); y.drog = r1(y.drog); y.ven = r1(y.ven); delete y.x; delete y.otras; delete y.por; }
+    y.fc = y.x?.fc ?? null; y.st = r1(y.st); y.drog = r1(y.drog); y.ven = r1(y.ven); delete y.x; delete y.otras; delete y.por; }
   est("Guardando la atención…");
   try { await dabGuardarSnap({ f, D, N, filas, hasta, desde, cubre }); } catch (e) { avisar(e); est("No se pudo guardar la atención: " + (e.message || e)); return; }
   dabEscuchar(f); dabEstTxt(); pintarDab();
@@ -2444,6 +2444,12 @@ async function dabCerrar() { const R = S.dab.res; if (!R || R.cerrada) return; c
     S.dab.un?.(); S.dab.un = null; S.dab.suc = ""; await setDoc(doc(db, "proy_config", dabId(R.f)), { tipo: "dab", suc: R.f, snap: "", datos: "[]", actualizado: ahora });
     S.dab.lista = l; Object.assign(R, { cerrada: true, cerradaFecha: ahora, cerradaPor: e.cerradaPor, prods: van.length, uds }); dabEstTxt(); dabHistPintar(); pintarDab(); toast("🔒 Atención cerrada y guardada.");
   } catch (x) { avisar(x); } }
+/* días que le dura: su stock (y su stock + lo que se va a atender) entre lo que vende por día (el pronóstico; si no hay, lo vendido en los días del reporte) */
+const dabRitmo = y => { const R = S.dab.res; return y.fc > 0 ? y.fc : y.ven > 0 && R?.N ? y.ven / R.N : 0; };
+const dabDura = (y, mas) => { const r = dabRitmo(y); return r > 0 ? Math.round(((+y.st || 0) + mas) / r) : null; };
+const dabDuraTxt = y => { const a = dabDura(y, 0), q = dabFin(y), b = q > 0 ? dabDura(y, q) : null, c = v => v == null ? "" : v < 7 ? "rojo-t" : v > 120 ? "amb-t" : "";
+  if (a == null) return `<span class="muted" title="Sin venta para calcular">sin venta</span>`;
+  return `<b class="${c(a)}">${nf(a)} d</b>${b != null ? ` <span class="${c(b)}" title="Con lo que se va a atender (${nf(q)}) más su stock">(${nf(b)} d)</span>` : ""}`; };
 const dabVtTxt = r => { if (!r) return '<span class="muted">…</span>'; if (r.sin) return '<span class="muted">–</span>'; const n = v => v == null ? "–" : nf(Math.round(v * 10) / 10);
   return `<span class="rp-vm">${(r.meses || []).map(([m, v]) => `${MES_C[+m.slice(5) - 1]} <b>${n(v)}</b>`).join(" · ")}</span>` + (r.conDias ? `<span class="rp-vs">${MES_C[+r.act.slice(5) - 1]}: ${(r.sem || []).map((v, i) => `S${i + 1} <b>${n(v)}</b>`).join(" · ") || "–"}</span>` : ""); };
 const dabDec = c => S.dab.dec.get(c) || null;
@@ -2477,12 +2483,12 @@ function pintarDab() {
   if (S.dab.modo === "env") return dabPintarEnv();
   const l = dabVis(), n1 = v => nf(Math.round(v * 10) / 10);
   $("dabMarca").textContent ||= S.dab.decT ? "decisiones del " + new Date(S.dab.decT).toLocaleString("es-PE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
-  $("dabTabla").innerHTML = `<thead><tr><thead><tr><th>Producto</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th class="der">Stock suc.</th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Drog.</th><th>Notas y comentarios</th><th class="der">Reporte<br><small>${R.N} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${R.D} d</small></th><th class="der">Recomienda</th><th>Por qué</th></tr></thead><tbody>` +
+  $("dabTabla").innerHTML = `<thead><tr><th>Producto</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th class="der">Stock suc.</th><th class="der">Le alcanza<br><small>(con lo que va)</small></th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Drog.</th><th>Notas y comentarios</th><th class="der">Reporte<br><small>${R.N} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${R.D} d</small></th><th class="der">Recomienda</th><th>Por qué</th></tr></thead><tbody>` +
     (l.length ? l.slice(0, 1500).map(y => { const d = dabCam(y), pq = y.pq || [], lk = R.cerrada;
       return `<tr class="${d ? "dab-cam" : y.u ? "dab-u" : y.forz ? "rf-forz" : y.nt?.length ? "dab-n" : ""}"><td class="p"><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a><br><small class="muted">${esc(y.c)} · ${esc(y.l)}</small>${auxDe(y.c, y.l) ? ` <span class="chip azul">Aux. ${auxDe(y.c, y.l)}</span>` : ""}</td>
       <td class="dab-dec">${d ? `<b class="dab-q">${nf(d.q)}</b> <small class="muted">${d.de === "no" ? "no se envía" : "cambiado"} (recomendaba ${nf(y.sug)})${d.por ? " · " + esc(d.por) : ""}</small>${lk ? "" : ` <button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Volver a lo recomendado">↺</button>`}`
         : `<b class="dab-q ${y.sug > 0 ? "" : "muted"}">${nf(y.sug)}</b> <small class="muted">${y.sug > 0 ? "va así" : "no va"}</small>${lk ? "" : `<details class="dab-cb"><summary>cambiar</summary><div class="rp-eleg">${y.sug > 0 ? `<button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>` : ""}${dabTeclado(y.c)}</div></details>`}`}</td>
-      <td class="der rp-stk ${y.st < 1 ? "rojo-t" : ""}"><b>${n1(y.st)}</b></td>
+      <td class="der rp-stk ${y.st < 1 ? "rojo-t" : ""}"><b>${n1(y.st)}</b></td><td class="der dab-dura">${dabDuraTxt(y)}</td>
       <td class="sg-vta">${dabVtTxt(y.vt)}</td>
       <td class="der">${y.drog >= 1 ? `<b>${n1(y.drog)}</b>` : `<span class="rojo-t">${n1(y.drog)}</span>`}</td>
       <td class="rp-notas">${(y.nt || []).map(n => `<div class="rp-nota ${n.k}">${esc(n.t)}${n.q ? ` <small>${esc(n.q)}</small>` : ""}</div>`).join("")}</td>
@@ -2491,7 +2497,7 @@ function pintarDab() {
       <td class="der">${y.qP ? nf(y.qP) : '<span class="muted">0</span>'}</td>
       <td class="der dab-rec"><b>${nf(y.rec)}</b><br><small class="muted">${esc(y.de)}</small>${y.puede < y.rec ? `<br><small class="rojo-t">alcanza ${nf(y.puede)}</small>` : ""}${!y.alc && y.rep?.length ? `<div class="dab-otras">${y.rep.map(z => `<span class="pl-r ${z.env >= z.nec ? "ok" : z.env > 0 ? "par" : "no"}">${esc(corto(z.f))} ${nf(z.env)}/${nf(z.nec)} <small>(${n1(z.stk)})</small></span>`).join("")}</div>` : ""}</td>
       <td class="pl-pq">${pq.map(t => `<div>${esc(t)}</div>`).join("")}</td></tr>`; }).join("")
-      : `<tr class="vacia"><td colspan="11">Nada con estos filtros.</td></tr>`) + "</tbody>";
+      : `<tr class="vacia"><td colspan="12">Nada con estos filtros.</td></tr>`) + "</tbody>";
 }
 /* Lista final «A enviar»: lo que de verdad sale (recomendado + sus cambios), al día. */
 const dabEnvio = () => { const R = S.dab.res; if (!R) return []; const q = norm($("dabQ").value).trim();
@@ -2531,7 +2537,7 @@ $("dabXlsR").addEventListener("click", () => { const R = S.dab.res; if (!R) retu
   excelDe(filas, "Resumen", "resumen_" + corto(R.f).toLowerCase().replace(/\W+/g, "_")); });
 $("dabXls").addEventListener("click", () => { const R = S.dab.res; if (!R) return; const l = dabVis(); if (!l.length) return toast("No hay nada para descargar.");
   const r1 = v => Math.round(v * 10) / 10;
-  excelDe(l.map(y => { const d = dabCam(y); return { "Código": y.c, Medicamento: y.n, Laboratorio: y.l, Auxiliar: auxTxt(auxDe(y.c, y.l)), "Stock sucursal": r1(y.st), "Stock droguería": r1(y.drog),
+  excelDe(l.map(y => { const d = dabCam(y); return { "Código": y.c, Medicamento: y.n, Laboratorio: y.l, Auxiliar: auxTxt(auxDe(y.c, y.l)), "Stock sucursal": r1(y.st), "Le alcanza (días)": dabDura(y, 0) ?? "", "Con lo que va (días)": dabDura(y, dabFin(y)) ?? "", "Stock droguería": r1(y.drog),
     [`Vendió ${R.N} días`]: r1(y.ven), [`Reporte (${R.N} d − stock)`]: y.qR, "Módulo sucursal": y.qM, [`Planificador (${R.D} d)`]: y.qP, Recomienda: y.rec, "Sale de": y.de, "Alcanza (droguería)": y.puede,
     "Se atiende": dabFin(y), "Cómo": d ? (d.de === "no" ? "no se envía" : "cambiado por usted") : "lo recomendado",
     "Notas y comentarios": (y.nt || []).map(n => n.t).join(" · "), "Por qué": (y.pq || []).join(" · ") }; }), "Daniel", "daniel_" + corto(R.f).toLowerCase().replace(/\W+/g, "_")); });
