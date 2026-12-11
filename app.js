@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612120700";
+const VERSION_PROY = "202612120800";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2206,14 +2206,14 @@ function plReglas(x, N) {
   for (const z of N.nota?.get(x.f + "__" + x.c)?.notas || []) l.push({ t: z.txt || "", f: fe(z.fh) });
   const g = N.gest?.get(x.c); if (g?.nota) l.push({ t: g.nota, f: fe(g.fecha), gest: true });
   for (const z of N.rec?.get(x.f + "|" + x.c) || []) if (z.nota) l.push({ t: z.nota, f: fe(z.dia ? z.dia + "T12:00:00" : z.fecha) });
-  const NEG = /\bNO (ENVIAR|ENVIE|MANDAR|REQUIER|SE REQUIERE|SE NECESITA)|POR AHORA NO|PRIMERO QUE TERMINE|SE ROTA POR/, POS = /\bSI (SE )?REQUIERE|SEGUIR ENTREGANDO|SI ENVIAR|POR LO MENOS|REQUI\w* TENER|NECESITO|DEBE TENER|DEBERIA ENVIAR|CONTAR CON/;
+  const NEG = /\bNO (ATENDER|ATIENDAN|DESPACHAR|ENVIAR|ENVIE|MANDAR|REQUIER|SE REQUIERE|SE NECESITA)|POR AHORA NO|PRIMERO QUE TERMINE|SE ROTA POR/, POS = /\b(ATENDER|ATIENDAN|ENVIAR|MANDAR|DESPACHAR)\b|\bSI (SE )?REQUIERE|SEGUIR ENTREGANDO|SI ENVIAR|POR LO MENOS|REQUI\w* TENER|NECESITO|DEBE TENER|DEBERIA ENVIAR|CONTAR CON/;
   let ult = null; for (const z of l.filter(z => z.f >= desde).sort((a, b) => a.f - b.f)) { const T = norm(z.t);
     const pol = z.e === "otro_medicamento" || z.e === "no_requiere" || NEG.test(T) ? -1 : z.e === "si_requiere" || POS.test(T) ? 1 : z.e === "no_se_mueve" ? -.5 : 0; if (pol) ult = { ...z, pol, T }; }
   if (!ult) return;
   const cita = `«${String(ult.t).slice(0, 90)}»${ult.gest ? " (droguería)" : ""}`;
   if (ult.pol === -1) return cero(`🗒️ dijeron que no: ${cita} → no se pide`);
   if (ult.pol === -.5) { if (x.stk >= 1) cero(`🗒️ ${cita} → no se pide (tiene stock)`); return; }
-  const m = ult.T.match(/(?:POR LO MENOS|TENER|MAS DE|CONTAR CON|ENVIAR)\s+(\d+|UNO|UNA|DOS|TRES|CUATRO|CINCO|SEIS|SIETE|OCHO|NUEVE|DIEZ)\b/), q = m ? +m[1] || PL_NUM[m[1]] : 0;
+  const m = ult.T.match(/(?:POR LO MENOS|TENER|MAS DE|CONTAR CON|ENVIAR|ATENDER|MANDAR|DESPACHAR)\s+(\d+|UNO|UNA|DOS|TRES|CUATRO|CINCO|SEIS|SIETE|OCHO|NUEVE|DIEZ)\b/), q = m ? +m[1] || PL_NUM[m[1]] : 0;
   if (q > 0 && q <= Math.max(10, x.fc * 90)) { const n2 = Math.max(x.nec, Math.ceil(q - x.stk)); x.regla.push(`🗒️ ${cita} → que tenga al menos ${q}${n2 > x.nec ? `: pide ${n2}` : " (ya lo cubre)"}`); x.nec = n2; }
   else x.regla.push(`🗒️ ${cita} → se atiende lo calculado`);
 }
@@ -2375,7 +2375,9 @@ async function dabCalcular() {
     const qP = x ? x.nec : 0, qR = r ? r.q : 0, qM = m ? m.pide : 0, por = [];
     let rec = qP, de = "Planificador";
     const noNota = x?.regla?.some(t => /no se pide/.test(t));
-    if (noNota) { rec = 0; de = "Notas / bloqueo"; por.push(x.regla.find(t => /no se pide/.test(t))); }
+    const bloq = x?.regla?.some(t => /^(⛔|🚫|🔁)/.test(t));
+    if (noNota && u && u.est !== "ok" && u.pend > 0 && !bloq) { rec = u.pend; de = "Urgencia"; por.push(`⚡ urgencia pendiente (falta ${u.pend}): va aunque una nota anterior decía que no`); }
+    else if (noNota) { rec = 0; de = "Notas / bloqueo"; por.push(x.regla.find(t => /no se pide/.test(t))); }
     else {
       if (!(rec > 0) && (qR > 0 || qM > 0)) { rec = qR > 0 && qM > 0 ? Math.max(1, Math.round((qR + qM) / 2)) : qR || qM; de = qR > 0 && qM > 0 ? "Reporte y módulo" : qR > 0 ? "Reporte" : "Módulo";
         por.push(`🟧 el planificador daba 0, pero ${qR > 0 && qM > 0 ? `el reporte dice ${qR} y el módulo ${qM}: el punto medio` : qR > 0 ? `el reporte dice ${qR}` : `el módulo dice ${qM}`}`); }
