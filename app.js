@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612120000";
+const VERSION_PROY = "202612120100";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2446,7 +2446,7 @@ const dabDec = c => S.dab.dec.get(c) || null;
 const dabCam = y => { const d = dabDec(y.c); return d && (d.de !== "ok" || +d.q !== y.sug) ? d : null; };
 const dabFin = y => { const d = dabCam(y); return d ? +d.q || 0 : y.sug || 0; };
 function dabVis() { const R = S.dab.res; if (!R) return []; const v = $("dabVer").value, q = norm($("dabQ").value).trim();
-  return R.filas.filter(y => (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q)) && (v === "" ? true : v === "pend" ? !dabCam(y) && dabFin(y) > 0 : v === "dec" ? !!dabCam(y) : v === "urg" ? !!y.u : v === "nota" ? y.nt?.length :
+  return R.filas.filter(y => (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q)) && (v === "" ? true : v === "pend" ? !dabCam(y) && dabFin(y) > 0 : v === "van" ? dabFin(y) > 0 : v === "dec" ? !!dabCam(y) : v === "urg" ? !!y.u : v === "nota" ? y.nt?.length :
     v === "rec" ? y.rec > 0 : v === "cero" ? !(y.rec > 0) : v === "dif" ? new Set([y.qP, y.qR, y.qM].filter(n => n > 0)).size > 1 || (y.qP > 0) !== (y.qR > 0 || y.qM > 0) : v === "falta" ? y.puede < y.rec : true))
     .sort((a, b) => (!!b.u - !!a.u) || (b.rec > 0) - (a.rec > 0) || a.l.localeCompare(b.l, "es") || a.n.localeCompare(b.n, "es")); }
 function pintarDab() {
@@ -2457,10 +2457,11 @@ function pintarDab() {
   const R = S.dab.res; if (!R) { $("dabRes").innerHTML = ""; $("dabTabla").innerHTML = '<tbody><tr class="vacia"><td>Elija la sucursal y presione «Calcular». Todo sale solo: ventas del kardex, lo que pide el módulo de la sucursal, el planificador, urgencias y notas.</td></tr></tbody>'; return; }
   if (escribiendo("dabTabla", pintarDab)) return;
   const all = R.filas, cam = all.filter(y => dabCam(y)), van = all.filter(y => dabFin(y) > 0), uT = van.reduce((a, y) => a + dabFin(y), 0), cos = van.reduce((a, y) => a + dabFin(y) * (+(S.karProd?.[y.c]?.[2]) || 0), 0);
-  $("dabRes").innerHTML = [[nf(all.length), "productos en la lista"], [nf(van.length), "productos que se atienden", "verde"], [nf(cam.length), "cambiados por usted", cam.length ? "amb" : ""],
-    [nf(uT), `unidades a enviar · S/ ${nf(Math.round(cos))}`, "verde"], [nf(all.filter(y => y.u).length), "con urgencia (van sí o sí)", "rojo"],
-    [nf(all.filter(y => y.nt?.length).length), "con notas o comentarios", "azul"], [nf(all.filter(y => y.puede < y.rec).length), "droguería no alcanza", "rojo"]]
-    .map(([b, t, k]) => `<div class="card ent-card"><b>${b}</b><small>${k ? `<span class="chip ${k}">${esc(t)}</span>` : esc(t)}</small></div>`).join("");
+  const vv = $("dabVer").value;
+  $("dabRes").innerHTML = [[nf(all.length), "productos en la lista", "", ""], [nf(van.length), "productos que se atienden", "verde", "van"], [nf(cam.length), "cambiados por usted", cam.length ? "amb" : "", "dec"],
+    [nf(uT), `unidades a enviar · S/ ${nf(Math.round(cos))}`, "verde", "van"], [nf(all.filter(y => y.u).length), "con urgencia (van sí o sí)", "rojo", "urg"],
+    [nf(all.filter(y => y.nt?.length).length), "con notas o comentarios", "azul", "nota"], [nf(all.filter(y => y.puede < y.rec).length), "droguería no alcanza", "rojo", "falta"]]
+    .map(([b, t, k, v], i) => `<button type="button" class="card ent-card${vv === v && (i !== 3) ? " act" : ""}" data-dabv="${v}" title="Ver solo estos en la lista"><b>${b}</b><small>${k ? `<span class="chip ${k}">${esc(t)}</span>` : esc(t)}</small></button>`).join("");
   $("dabModo").querySelectorAll("[data-dabm]").forEach(b => b.classList.toggle("act", b.dataset.dabm === S.dab.modo));
   if (S.dab.modo === "env") return dabPintarEnv();
   const l = dabVis(), n1 = v => nf(Math.round(v * 10) / 10);
@@ -2507,6 +2508,8 @@ $("dabOk").addEventListener("click", dabCalcular);
 $("dabSuc").addEventListener("change", () => dabAbrirSuc($("dabSuc").value));
 $("dabHist").addEventListener("change", () => { const f = $("dabSuc").value, e = (S.dab.lista || []).find(x => x.id === $("dabHist").value); if (f && e) { $("dabEst").textContent = "Abriendo la atención guardada…"; dabCargar(f, e).catch(avisar); } });
 $("dabCerrar").addEventListener("click", dabCerrar);
+$("dabRes").addEventListener("click", e => { const b = e.target.closest("[data-dabv]"); if (!b) return; const v = b.dataset.dabv; $("dabVer").value = $("dabVer").value === v ? "" : v;
+  if (S.dab.modo === "env") S.dab.modo = "rev"; pintarDab(); $("dabTabla").scrollIntoView({ behavior: "smooth", block: "start" }); });
 $("dabDiasB").addEventListener("click", e => { const b = e.target.closest("[data-dabd]"); if (!b) return; $("dabDias").value = b.dataset.dabd; if (S.dab.res) dabCalcular(); else pintarDab(); });
 $("dabNB").addEventListener("click", e => { const b = e.target.closest("[data-dabn]"); if (!b) return; $("dabN").value = b.dataset.dabn; if (S.dab.res) dabCalcular(); else pintarDab(); });
 ["dabDias", "dabN"].forEach(id => $(id).addEventListener("change", () => { if (S.dab.res) dabCalcular(); }));
