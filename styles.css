@@ -957,3 +957,5 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 #dabTabla td.dab-dec { min-width: 200px } #dabTabla .dab-dec .rp-eleg { flex-wrap: wrap } .dab-q { font-size: 16px; color: #1f7a2e }
 #dabTabla tr.dab-ok td { background: #f1faf3 } #dabTabla tr.dab-u td { background: #f8f0ff } #dabTabla tr.dab-ok td.dab-rec, #dabTabla tr.dab-u td.dab-rec { background: #e8f0fb }
 #dabTabla tr.rf-forz td { background: #ffe8cc } #dabTabla tr.dab-n td { background: #fff8db }
+#dabTabla tr.dab-cam td { background: #eef9f0 } #dabTabla tr.dab-cam td.dab-dec { background: #d9f2df }
+.dab-cb { display: inline-block; margin-left: 6px } .dab-cb summary { cursor: pointer; color: #2a5bd7; font-size: 12px; list-style: none } .dab-cb summary::-webkit-details-marker { display: none } .dab-cb[open] .rp-eleg { margin-top: 4px }
