@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612120100";
+const VERSION_PROY = "202612120200";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2168,14 +2168,15 @@ function plCalcular(o, LT, R) {
     // ---- COLCHÓN: según el error del pronóstico (o la variación) en los días hasta el próximo envío; mínimo, lo que da el azar (Poisson)
     const sM = mej ? 1.25 * mej.err / 3 : plDes(r12) * 30;
     const simple = redPed((x.length ? plMed(x.slice(-3)) : lam) * H - stk);
-    const row = { c: p.c, n: p.n, f, cl, met, prec, bias, sens, fc, sM, iN, nsB: PL_NS[i0n], ns: PL_NS[iN], stk, simple, env: 0, lim: false, dQ, perdT, qNow, nu, co, ap, regla: [],
+    const mx = x.length ? Math.max(0, ...x.slice(-7).map(v => v * 30)) : 0;   // su mejor mes de los últimos 6 (y el actual), en unidades
+    const row = { mx, c: p.c, n: p.n, f, cl, met, prec, bias, sens, fc, sM, iN, nsB: PL_NS[i0n], ns: PL_NS[iN], stk, simple, env: 0, lim: false, dQ, perdT, qNow, nu, co, ap, regla: [],
       lost: perdT, k: +(S.karProd?.[p.c]?.[2]) || +p.k || 0 };
     plObjNec(row, H); filas.push(row);
   }
   // ---- REEMPLAZOS: lo que vendía el producto viejo se suma al nuevo (en la misma sucursal) y el viejo no se pide
   const N = S.rpN || {}, porFC = new Map(filas.map(x => [x.f + "|" + x.c, x]));
   for (const x of filas) { const rv = N.reemp?.get(x.c); if (!rv?.nuevo) continue; const y = porFC.get(x.f + "|" + String(rv.nuevo));
-    if (y) { y.fc += x.fc; y.regla.push(`🔁 se suma la venta de ${x.c} – ${x.n} (reemplazado): +${nf(Math.round(x.fc * 300) / 10)} al mes`); plObjNec(y, H); } }
+    if (y) { y.fc += x.fc; y.mx = 0; y.regla.push(`🔁 se suma la venta de ${x.c} – ${x.n} (reemplazado): +${nf(Math.round(x.fc * 300) / 10)} al mes`); plObjNec(y, H); } }
   // ---- LO QUE DICEN LA SUCURSAL Y DROGUERÍA: bloqueos, reemplazos, respuestas y notas (la más reciente manda)
   for (const x of filas) plReglas(x, N);
   // ---- REPARTO del stock de droguería: si no alcanza, primero a la que se quedaría sin stock antes
@@ -2189,7 +2190,10 @@ function plCalcular(o, LT, R) {
 // objetivo y lo que se pide: venta de H días + colchón (con tope: entre 7 días y medio período de venta), o unidades enteras en los de poca venta
 function plObjNec(x, H) { const z = PL_Z[x.iN], mH = x.fc * H, sH = Math.max(x.sM * Math.sqrt(H / 30), Math.sqrt(x.fc * H));
   const col = Math.min(z * sH, x.fc * Math.max(7, H / 2)), qP = mH > 0 && mH < 60 ? plPois(mH, PL_NS[x.iN]) : 0;
-  x.obj = Math.max(mH + col, qP); x.col = x.obj - mH; x.nec = redPed(x.obj - x.stk); if (x.stk < 1 && x.fc * 90 >= .5) x.nec = Math.max(x.nec, 1); x.cob = x.fc > 0 ? x.stk / x.fc : null; }
+  x.obj = Math.max(mH + col, qP); x.tope = null;
+  // TOPE DE SENTIDO COMÚN en los de poca venta: no dejar en la sucursal más que su MEJOR MES reciente (+25%), escalado a los días que se atienden
+  if (mH < 30 && x.mx > 0 && x.met !== "est" && !x.qNow) { const tp = Math.max(x.mx * H / 30 * 1.25, mH + 1, 1); if (x.obj > tp + 1e-9) { x.tope = { antes: x.obj, a: tp }; x.obj = tp; } }
+  x.col = x.obj - mH; x.nec = redPed(x.obj - x.stk); if (x.stk < 1 && x.fc * 90 >= .5) x.nec = Math.max(x.nec, 1); x.cob = x.fc > 0 ? x.stk / x.fc : null; }
 const PL_NUM = { UNO: 1, UNA: 1, DOS: 2, TRES: 3, CUATRO: 4, CINCO: 5, SEIS: 6, SIETE: 7, OCHO: 8, NUEVE: 9, DIEZ: 10 };
 function plReglas(x, N) {
   const cero = t => { x.nec = 0; x.regla.push(t); };
@@ -2221,6 +2225,7 @@ const plPorque = x => { const t = [];
   if (x.dQ) t.push(`📉 sin stock ${x.dQ} día${x.dQ > 1 ? "s" : ""}: habría vendido ~${nf(Math.round(x.perdT))} más (ya sumado)`);
   t.push(...x.ap.filter(a => !a.startsWith("📉")));
   if (x.ns !== x.nsB) t.push(`🎯 nivel de servicio ${Math.round(x.nsB * 1000) / 10}% → ${Math.round(x.ns * 1000) / 10}%`);
+  if (x.tope) t.push(`✂️ tope: su mejor mes reciente fue ${nf(Math.round(x.mx * 10) / 10)}; no se deja más de ${nf(Math.round(x.tope.a * 10) / 10)} en la sucursal (sin tope daba ${nf(Math.round(x.tope.antes * 10) / 10)})`);
   t.push(...(x.regla || []));
   if (x.lim) t.push(`⚖️ droguería no alcanza para todas (${nf(x.drog)}): reparto por riesgo`);
   return t; };
