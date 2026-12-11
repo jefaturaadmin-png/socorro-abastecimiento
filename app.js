@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612120800";
+const VERSION_PROY = "202612120900";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2175,7 +2175,7 @@ function plCalcular(o, LT, R) {
   }
   // ---- REEMPLAZOS: lo que vendía el producto viejo se suma al nuevo (en la misma sucursal) y el viejo no se pide
   const N = S.rpN || {}, porFC = new Map(filas.map(x => [x.f + "|" + x.c, x]));
-  for (const x of filas) { const rv = N.reemp?.get(x.c); if (!rv?.nuevo) continue; const y = porFC.get(x.f + "|" + String(rv.nuevo));
+  for (const x of filas) { const rv = N.reemp?.get(x.c); if (!rv?.nuevo || plDrogDe(x.c) > 0) continue;   // si droguería tiene del viejo, se sigue atendiendo normal const y = porFC.get(x.f + "|" + String(rv.nuevo));
     if (y && x.fc * 30 >= .05) { y.fc += x.fc; y.mx = 0; y.regla.push(`🔁 se suma la venta de ${x.c} – ${x.n} (reemplazado): +${nf(Math.round(x.fc * 300) / 10)} al mes`); plObjNec(y, H); } }
   // ---- LO QUE DICEN LA SUCURSAL Y DROGUERÍA: bloqueos, reemplazos, respuestas y notas (la más reciente manda)
   for (const x of filas) plReglas(x, N);
@@ -2195,18 +2195,26 @@ function plObjNec(x, H) { const z = PL_Z[x.iN], mH = x.fc * H, sH = Math.max(x.s
   if (mH < 30 && x.mx > 0 && x.met !== "est" && !x.qNow) { const tp = Math.max(x.mx * H / 30 * 1.25, mH + 1, 1); if (x.obj > tp + 1e-9) { x.tope = { antes: x.obj, a: tp }; x.obj = tp; } }
   x.col = x.obj - mH; x.nec = redPed(x.obj - x.stk); if (x.stk < 1 && x.fc * 90 >= .5) x.nec = Math.max(x.nec, 1); x.cob = x.fc > 0 ? x.stk / x.fc : null; }
 const PL_NUM = { UNO: 1, UNA: 1, DOS: 2, TRES: 3, CUATRO: 4, CINCO: 5, SEIS: 6, SIETE: 7, OCHO: 8, NUEVE: 9, DIEZ: 10 };
+const PL_NEG = /\bNO (ATENDER|ATIENDAN|DESPACHAR|ENVIAR|ENVIE|MANDAR|REQUIER|SE REQUIERE|SE NECESITA)|POR AHORA NO|PRIMERO QUE TERMINE|SE ROTA POR/, PL_POS = /\b(ATENDER|ATIENDAN|ATENDERLE|ENVIAR|MANDAR|DESPACHAR|DALE|URGENTE|URGENCIA)\b|\bSI (SE )?REQUIERE|SEGUIR ENTREGANDO|SI ENVIAR|POR LO MENOS|REQUI\w* TENER|NECESITO|DEBE TENER|DEBERIA ENVIAR|CONTAR CON/;
+const plDrogDe = c => +(S.karStock?.[c]?.["DROGUERIA FS"]?.[0] || 0);
+// ¿alguien pidió atenderlo en los últimos 60 días? (nota «atender / dale / urgente…»): un reemplazo no lo frena
+const plNotaSi = (x, N) => { const d = Date.now() - 60 * 864e5, fe = v => { const t = v?.toDate ? v.toDate() : v ? new Date(v) : null; return t && !isNaN(t) ? +t : 0; };
+  const r = N.resp?.get(x.f + "__" + x.c), l = [...(r ? [{ t: (r.estado === "si_requiere" ? "SI REQUIERE " : "") + (r.comentario || ""), f: fe(r.fecha) }] : []), ...(N.nota?.get(x.f + "__" + x.c)?.notas || []).map(z => ({ t: z.txt || "", f: fe(z.fh) }))];
+  return l.some(z => z.f >= d && !PL_NEG.test(norm(z.t)) && PL_POS.test(norm(z.t))); };
 function plReglas(x, N) {
   const cero = t => { x.nec = 0; x.regla.push(t); };
   for (const id of [x.f + "__" + x.c, "TODAS__" + x.c, "DROGUERIA FS__" + x.c]) { const b = S.bloqueos?.get(id); if (b?.estado === "bloqueado") return cero("⛔ bloqueado" + (b.motivo ? ": " + b.motivo : "") + " → no se pide"); }
   const bt = N.bat?.get(x.c); if (bt) return cero("🚫 atención bloqueada" + (bt.motivo ? ": " + bt.motivo : "") + " → no se pide");
-  const rv = N.reemp?.get(x.c); if (rv?.nuevo) return cero(`🔁 reemplazado por ${rv.nuevo}${rv.nNuevo ? " – " + rv.nNuevo : ""} → no se pide (su venta pasa al nuevo)`);
+  const rv = N.reemp?.get(x.c), dv = rv?.nuevo ? plDrogDe(x.c) : 0;
+  if (rv?.nuevo && dv > 0) x.regla.push(`🔁 tiene reemplazo (${rv.nuevo}), pero droguería tiene ${nf(dv)} de este: se atiende normal`);
+  else if (rv?.nuevo && !plNotaSi(x, N)) return cero(`🔁 reemplazado por ${rv.nuevo}${rv.nNuevo ? " – " + rv.nNuevo : ""} → no se pide (su venta pasa al nuevo)`);
   // lo que se dijo de este producto en los últimos 60 días: respuesta de la sucursal, sus notas y el comunicado de droguería. La más reciente manda
   const fe = v => { const d = v?.toDate ? v.toDate() : v ? new Date(v) : null; return d && !isNaN(d) ? +d : 0; }, desde = Date.now() - 60 * 864e5, l = [];
   const r = N.resp?.get(x.f + "__" + x.c); if (r) l.push({ t: [RESP_TXT_RP[r.estado] || "", r.comentario || ""].filter(Boolean).join(": "), e: r.estado, f: fe(r.fecha) });
   for (const z of N.nota?.get(x.f + "__" + x.c)?.notas || []) l.push({ t: z.txt || "", f: fe(z.fh) });
   const g = N.gest?.get(x.c); if (g?.nota) l.push({ t: g.nota, f: fe(g.fecha), gest: true });
   for (const z of N.rec?.get(x.f + "|" + x.c) || []) if (z.nota) l.push({ t: z.nota, f: fe(z.dia ? z.dia + "T12:00:00" : z.fecha) });
-  const NEG = /\bNO (ATENDER|ATIENDAN|DESPACHAR|ENVIAR|ENVIE|MANDAR|REQUIER|SE REQUIERE|SE NECESITA)|POR AHORA NO|PRIMERO QUE TERMINE|SE ROTA POR/, POS = /\b(ATENDER|ATIENDAN|ENVIAR|MANDAR|DESPACHAR)\b|\bSI (SE )?REQUIERE|SEGUIR ENTREGANDO|SI ENVIAR|POR LO MENOS|REQUI\w* TENER|NECESITO|DEBE TENER|DEBERIA ENVIAR|CONTAR CON/;
+  const NEG = PL_NEG, POS = PL_POS;
   let ult = null; for (const z of l.filter(z => z.f >= desde).sort((a, b) => a.f - b.f)) { const T = norm(z.t);
     const pol = z.e === "otro_medicamento" || z.e === "no_requiere" || NEG.test(T) ? -1 : z.e === "si_requiere" || POS.test(T) ? 1 : z.e === "no_se_mueve" ? -.5 : 0; if (pol) ult = { ...z, pol, T }; }
   if (!ult) return;
@@ -2375,7 +2383,7 @@ async function dabCalcular() {
     const qP = x ? x.nec : 0, qR = r ? r.q : 0, qM = m ? m.pide : 0, por = [];
     let rec = qP, de = "Planificador";
     const noNota = x?.regla?.some(t => /no se pide/.test(t));
-    const bloq = x?.regla?.some(t => /^(⛔|🚫|🔁)/.test(t));
+    const bloq = x?.regla?.some(t => /^(⛔|🚫)/.test(t));   // solo un bloqueo frena la urgencia (un reemplazo no: puede que ya haya)
     if (noNota && u && u.est !== "ok" && u.pend > 0 && !bloq) { rec = u.pend; de = "Urgencia"; por.push(`⚡ urgencia pendiente (falta ${u.pend}): va aunque una nota anterior decía que no`); }
     else if (noNota) { rec = 0; de = "Notas / bloqueo"; por.push(x.regla.find(t => /no se pide/.test(t))); }
     else {
