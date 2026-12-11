@@ -829,6 +829,8 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
         <label class="filtro">Atender para (días) <input id="dabDias" type="number" min="1" value="30" style="width:64px"></label>
         <div class="seg pd-seg" id="dabDiasB"><button type="button" data-dabd="7">7 d</button><button type="button" data-dabd="10">10 d</button><button type="button" data-dabd="15">15 d</button><button type="button" data-dabd="30">30 d</button><button type="button" data-dabd="45">45 d</button><button type="button" data-dabd="60">60 d</button></div>
         <button class="btn primario" type="button" id="dabOk">Calcular</button>
+        <label class="filtro" title="Si con su stock ya le alcanza más de estos días, no se atiende (las urgencias pendientes van igual)">No atender si ya le alcanza más de (días) <input id="dabTope" type="number" min="0" placeholder="sin" style="width:64px"></label>
+        <div class="seg pd-seg" id="dabTopeB"><button type="button" data-dabt="30">30 d</button><button type="button" data-dabt="40">40 d</button><button type="button" data-dabt="60">60 d</button><button type="button" data-dabt="90">90 d</button><button type="button" data-dabt="0">sin</button></div>
       </div>
       <div class="filtros sg-fil">
         <div class="seg pd-seg" id="dabModo"><button type="button" data-dabm="rev" class="act">🔎 Revisar todo</button><button type="button" data-dabm="env">📦 A enviar (lista final)</button></div>
@@ -946,6 +948,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612120600"></script>
+<script type="module" src="app.js?v=202612120700"></script>
 </body>
 </html>
