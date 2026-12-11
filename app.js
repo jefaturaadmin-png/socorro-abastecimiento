@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612111000";
+const VERSION_PROY = "202612111200";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -81,6 +81,7 @@ const VISTAS = [
   { id: "kardex", nombre: "Kardex", vista: "vKar", c: "kar", ic: "i-bajar", desc: "Subir el kardex del día y publicar las listas", ayuda: "también publica las listas" },
   { id: "kmov", nombre: "Kardex por producto", vista: "vKmov", c: "kar", ic: "i-buscar", desc: "Los movimientos de un producto uno por uno, por almacén y fechas (como en el sistema)" },
   { id: "localnuevo", nombre: "Local nuevo", vista: "vLoc", c: "suc", ic: "i-tienda", desc: "Lo que necesitaría un local nuevo con la venta promedio de las sucursales que elija, y lo que droguería puede enviar" },
+  { id: "planificador", nombre: "Planificador inteligente (prueba)", vista: "vPlan", c: "est", ic: "i-grafico", desc: "Cómo trabajan RELEX o Slimstock con sus datos: clasificación ABC/XYZ, el mejor pronóstico, venta perdida por quiebre, colchón según la variación, aprende de urgencias y correcciones, y reparto por riesgo. No cambia nada" },
   { id: "lotes", nombre: "Lotes y vencimientos", vista: "vLot", c: "kar", ic: "i-lista", desc: "Subir el reporte de lotes: lote y vencimiento de cada producto con su auxiliar, y el Excel por auxiliar" },
   { id: "segurg", nombre: "Seguimiento de urgencias", vista: "vSeg", c: "suc", ic: "i-lista", desc: "Cada pedido de urgencia contra lo que le llegó a la sucursal (kardex): atendido, parcial o falta atender" },
   { id: "rebates", nombre: "Rebates por factura", vista: "vReb", c: "comp", ic: "i-lista", desc: "Lo comprado por factura y laboratorio (del kardex) y el rebate de cada uno" },
@@ -398,7 +399,7 @@ function pintarNav() {
 }
 $("nav").addEventListener("click", e => { const b = e.target.closest("[data-ir]"); if (b) ir(b.dataset.ir); });
 
-function mostrar(id) { ["vLogin", "vClave", "vInicio", "vQuimico", "vAdmin", "vUsuarios", "vProy", "vComp", "vMapa", "vEst", "vSuc", "vFalt", "vAten", "vPed", "vEval", "vCompL", "vNue", "vEnt", "vFlujo", "vFlued", "vRutas", "vDrog", "vSucx", "vInd", "vKar", "vFicha", "vRep", "vKmov", "vReb", "vSeg", "vLot", "vLoc"].forEach(v => $(v).hidden = v !== id); }
+function mostrar(id) { ["vLogin", "vClave", "vInicio", "vQuimico", "vAdmin", "vUsuarios", "vProy", "vComp", "vMapa", "vEst", "vSuc", "vFalt", "vAten", "vPed", "vEval", "vCompL", "vNue", "vEnt", "vFlujo", "vFlued", "vRutas", "vDrog", "vSucx", "vInd", "vKar", "vFicha", "vRep", "vKmov", "vReb", "vSeg", "vLot", "vLoc", "vPlan"].forEach(v => $(v).hidden = v !== id); }
 function ir(vista) {
   // La proyección se carga la primera vez que se abre (es pesada y solo la usa el administrador).
   if (vista === "vProy" && !$("proyFrame").src) $("proyFrame").src = "proyeccion.html?v=" + VERSION_PROY;
@@ -406,6 +407,7 @@ function ir(vista) {
   if (vista === "vSeg") setTimeout(pintarSeg, 0);
   if (vista === "vLot") setTimeout(pintarLot, 0);
   if (vista === "vLoc") setTimeout(pintarLoc, 0);
+  if (vista === "vPlan") setTimeout(pintarPlan, 0);
   if (vista === "vReb" && !$("rebFrame").src) $("rebFrame").src = "proyeccion.html?solo=reb&v=" + VERSION_PROY;
   if (vista === "vKmov" && !$("kmovFrame").src) $("kmovFrame").src = "proyeccion.html?solo=kmov&v=" + VERSION_PROY;
   if (vista === "vSuc" && !$("sucFrame").src) $("sucFrame").src = "proyeccion.html?solo=suc&v=" + VERSION_PROY;
@@ -2058,6 +2060,181 @@ $("lnOk").addEventListener("click", async () => {
   $("lnEst").textContent = `Ventas de ${r.meses.join(", ")} · ${nf(rq.length)} productos se requieren`;
   excelHojas([["Local nuevo", out], ["Resumen", resumen]], `local_nuevo_${dias}_dias`);
 });
+/* ===================== PLANIFICADOR INTELIGENTE (prueba) =====================
+   Cómo trabajan los sistemas de reposición (RELEX, Slimstock…), con los datos del kardex. NO guarda ni cambia nada: solo calcula y muestra.
+   1) Clasificación ABC (cuánto deja el producto en toda la red, a costo) y XYZ (qué tan pareja es su venta en cada sucursal).
+   2) Pronóstico: prueba 6 métodos con los 3 últimos meses (como si no los conociera) y se queda con el que más acertó.
+   3) Venta perdida por quiebre: días seguidos sin vender cuando lo normal era vender → se suma lo que habría vendido.
+   4) Aprende: de su error (si siempre se queda corto o se pasa, se corrige), de las urgencias, de los quiebres y de lo que ustedes cambian a mano.
+   5) Colchón según la variación (error del pronóstico) y el nivel de servicio de su clase.
+   6) Envío = objetivo − stock; si droguería no alcanza, se reparte primero a la sucursal que se quedaría sin stock antes. */
+S.pl = null;
+const PL_NS = [.90, .93, .95, .97, .98, .99, .995], PL_Z = [1.282, 1.476, 1.645, 1.881, 2.054, 2.326, 2.576];
+const PL_BASE = { AX: 5, AY: 4, AZ: 3, BX: 4, BY: 3, BZ: 2, CX: 2, CY: 1, CZ: 0 };   // nivel de servicio de cada clase (índice en PL_NS)
+const plDM = m => new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
+const plMed = a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0;
+const plDes = a => { if (a.length < 2) return 0; const m = plMed(a); return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1)); };
+// MÉTODOS: con la venta DIARIA de cada mes (x, del más antiguo al último) dan la venta diaria esperada del mes siguiente
+const PL_MET = {
+  p3: { n: "Promedio de 3 meses", f: x => x.length >= 3 ? plMed(x.slice(-3)) : null },
+  p6: { n: "Promedio de 6 meses", f: x => x.length >= 6 ? plMed(x.slice(-6)) : null },
+  ses: { n: "Suavizado (más peso a lo reciente)", f: x => { if (x.length < 4) return null; let l = plMed(x.slice(0, 3)); for (const v of x.slice(3)) l = .35 * v + .65 * l; return l; } },
+  holt: { n: "Con tendencia (sube o baja)", f: x => { if (x.length < 6) return null; let l = plMed(x.slice(0, 3)), b = (plMed(x.slice(3, 6)) - l) / 3;
+    for (const v of x.slice(3)) { const lp = l; l = .3 * v + .7 * (l + b); b = .15 * (l - lp) + .85 * b; } return Math.max(0, l + b); } },
+  est: { n: "Con temporada (mismo mes del año pasado)", f: x => { if (x.length < 15) return null; const a = plMed(x.slice(-15, -12)); if (!(a > 0)) return null;
+    return x[x.length - 12] * Math.min(2, Math.max(.5, plMed(x.slice(-3)) / a)); } },
+  cro: { n: "Venta salteada (cada cuánto y cuánto)", f: x => { if (x.length < 6 || x.filter(v => v > 0).length < 2 || x.filter(v => !(v > 0)).length / x.length < .3) return null;
+    let z = null, p = null, k = 1; for (const v of x) { if (v > 0) { if (z == null) { z = v; p = k; } else { z = .15 * v + .85 * z; p = .15 * k + .85 * p; } k = 1; } else k++; } return z / p * .925; } },
+};
+function plCalcular(o, LT, R) {
+  const H = LT + R, hasta = o.dias?.hasta || "", act = hasta.slice(0, 7), hmAll = o.hfm, hm = hmAll.filter(m => m !== act).slice(-24), off = hmAll.length;
+  const farms = o.farmacias.filter(f => /^ALMACEN /.test(f)), n = o.dias?.n || 0, prim = o.dias?.primero ?? 0;
+  const fechaDia = i => { const d = new Date(hasta + "T12:00:00"); d.setDate(d.getDate() - (n - 1 - i)); return fLoc(d).slice(0, 10); };
+  const mesDia = Array.from({ length: n }, (_, i) => fechaDia(i).slice(0, 7));
+  const desde90 = fLoc(new Date(Date.now() - 90 * 864e5)).slice(0, 10);
+  // URGENCIAS de los últimos 90 días por sucursal y producto
+  const urg = new Map(); for (const d of S.ped?.datos || []) { if (!d.suc || !d.cod || !d.f || fLoc(d.f).slice(0, 10) < desde90) continue; const k = d.suc + "|" + d.cod; urg.set(k, (urg.get(k) || 0) + 1); }
+  // CORRECCIONES A MANO (Reposición por reportes): lo que decidieron contra lo que daba el reporte (vendió − stock)
+  const cor = new Map();
+  for (const r of [...(S.rp?.sucs || []), ...(S.rp?.arch || [])]) { if (!r.suc) continue; const pre = rpElKey(r, "");
+    const qr = new Map(r.items.map(it => { const fr = +it.fr || +(S.karProd?.[it.c]?.[1]) || 0; return [it.c, redPed(it.ce + (fr ? it.cf / fr : 0) - it.se - (fr ? it.sf / fr : 0))]; }));
+    for (const [k, el] of S.rpEleg || []) { if (!k.startsWith(pre) || !rpElMan(el) || el.q == null) continue; const c = k.slice(pre.length), base = qr.get(c) ?? 0, q = +el.q || 0;
+      if (q === base) continue; const x = cor.get(r.suc + "|" + c) || cor.set(r.suc + "|" + c, { up: 0, down: 0 }).get(r.suc + "|" + c); if (q > base) x.up++; else x.down++; } }
+  // ABC: lo que deja cada producto en la red (12 meses, a costo; si no hay costo, por unidades)
+  const val = new Map();
+  for (const p of o.p) { let u = 0; for (const f of farms) { const h = p.hf?.[f]; if (!h) continue; const o2 = off - h.length; for (const m of hm.slice(-12)) { const v = h[hmAll.indexOf(m) - o2]; if (v > 0) u += v; } }
+    if (u > 0) val.set(p.c, u * (+(S.karProd?.[p.c]?.[2]) || +p.k || 1)); }
+  const abc = new Map(), tot = [...val.values()].reduce((a, v) => a + v, 0); let ac = 0;
+  for (const [c, v] of [...val].sort((a, b) => b[1] - a[1])) { ac += v; abc.set(c, ac - v < tot * .8 ? "A" : ac - v < tot * .95 ? "B" : "C"); }
+  const filas = [];
+  for (const p of o.p) for (const f of farms) {
+    const h = p.hf?.[f] || [], o2 = off - h.length, dv = p.dv?.[f] || [];
+    const vendD = dv.some(([i, q]) => i >= prim && q > 0), stk = S.karStock ? +(S.karStock[p.c]?.[f]?.[0] || 0) : +(p.st?.[f] || 0);
+    let ult12 = 0; for (const m of hm.slice(-12)) ult12 += +h[hmAll.indexOf(m) - o2] || 0;
+    if (!(ult12 > 0) && !vendD) continue;
+    // ---- QUIEBRES (de las ventas por día): días seguidos sin vender cuando lo normal era vender
+    const dia = new Array(n).fill(0); for (const [i, q] of dv) if (i >= 0 && i < n) dia[i] += q;
+    const val0 = n - prim, tot0 = dia.slice(prim).reduce((a, v) => a + v, 0); let lam = val0 > 0 ? tot0 / val0 : 0, corr = [], perd = new Map(), qNow = 0;
+    if (lam >= .15) for (let pasada = 0; pasada < 2; pasada++) {
+      // racha tan larga que, vendiendo lo normal, pasaría menos de 1 vez en 20 en 90 días (mínimo 4 días)
+      const L = Math.max(4, Math.ceil(7.5 / lam)); corr = []; let i0 = null;
+      for (let i = prim; i <= n; i++) { const cero = i < n && !(dia[i] > 0);
+        if (cero && i0 == null) i0 = i; if (!cero && i0 != null) { const L2 = i - i0, fin = i === n; if (L2 >= L || (fin && stk < 1 && lam * L2 >= .5)) corr.push([i0, i - 1]); i0 = null; } }
+      const enCorr = corr.reduce((a, [x, y]) => a + y - x + 1, 0); if (val0 - enCorr > 0) lam = tot0 / (val0 - enCorr); }
+    for (const [x, y] of corr) for (let i = x; i <= y; i++) perd.set(mesDia[i], (perd.get(mesDia[i]) || 0) + lam);
+    const dQ = corr.reduce((a, [x, y]) => a + y - x + 1, 0), perdT = [...perd.values()].reduce((a, v) => a + v, 0);
+    if (corr.length && corr[corr.length - 1][1] === n - 1 && stk < 1) qNow = n - corr[corr.length - 1][0];
+    // ---- serie: venta diaria de cada mes, con lo perdido por quiebre ya sumado
+    let x = hm.map(m => { const v = h[hmAll.indexOf(m) - o2]; return v == null ? null : ((+v || 0) + (perd.get(m) || 0)) / plDM(m); });
+    const i1 = x.findIndex(v => v != null && v > 0); x = i1 < 0 ? [] : x.slice(i1).map(v => v || 0);
+    // ---- PRONÓSTICO: cada método pronostica los 3 últimos meses sin conocerlos; gana el que menos se equivoca
+    let mej = null;
+    if (x.length >= 4) for (const [k, M] of Object.entries(PL_MET)) { let err = 0, act2 = 0, sesgo = 0, signos = new Set(), ok = true;
+      for (let j = 3; j >= 1; j--) { const t = x.length - j, pr = M.f(x.slice(0, t)); if (pr == null) { ok = false; break; } const dm = plDM(hm[hm.length - x.length + t] || "2026-01");
+        const e = (x[t] - pr) * dm; err += Math.abs(e); act2 += x[t] * dm; sesgo += e; signos.add(Math.sign(e)); }
+      if (ok && (!mej || err < mej.err - 1e-9)) mej = { k, err, act: act2, sesgo, unSigno: signos.size === 1 && !signos.has(0), f: M.f(x) }; }
+    let fc = mej ? mej.f : x.length ? plMed(x.slice(-3)) : (vendD ? lam : 0), met = mej ? mej.k : "p3";
+    if (!x.length && vendD) met = "nuevo";
+    const prec = mej && mej.act > 0 ? Math.max(0, 1 - mej.err / mej.act) : null;
+    // APRENDE DE SU ERROR: si los 3 meses se equivocó para el mismo lado (más de 15%), corrige
+    let bias = 0; if (mej && mej.unSigno && mej.act > 0) { const b = mej.sesgo / mej.act; if (Math.abs(b) > .15) bias = Math.max(-.4, Math.min(.4, b)); }
+    fc = Math.max(0, fc * (1 + bias));
+    // ---- CLASE
+    const r12 = x.slice(-12), cv = plMed(r12) > 0 ? plDes(r12) / plMed(r12) : 9, xyz = r12.length < 3 ? "Z" : cv < .5 ? "X" : cv < 1 ? "Y" : "Z", cl = (abc.get(p.c) || "C") + xyz;
+    // ---- APRENDE de urgencias, quiebres y correcciones a mano: sube o baja el nivel de servicio
+    const k = f + "|" + p.c, nu = urg.get(k) || 0, co = cor.get(k), ap = [];
+    let paso = 0; if (nu) { paso += nu >= 3 ? 2 : 1; ap.push(`🚨 ${nu} urgencia${nu > 1 ? "s" : ""} en 90 días`); }
+    if (dQ) { paso++; ap.push(`📉 se quedó sin stock ${dQ} día${dQ > 1 ? "s" : ""}`); }
+    if (co && co.up >= 2 && co.up > co.down) { paso++; ap.push(`✋ le subieron la cantidad a mano ${co.up} veces`); }
+    if (co && co.down >= 2 && co.down > co.up) { paso--; ap.push(`✋ le bajaron la cantidad a mano ${co.down} veces`); }
+    const i0n = PL_BASE[cl], iN = Math.max(0, Math.min(PL_NS.length - 1, i0n + paso));
+    // ---- COLCHÓN: según el error del pronóstico (o la variación) en los días hasta el próximo envío; mínimo, lo que da el azar (Poisson)
+    const sM = mej ? 1.25 * mej.err / 3 : plDes(r12) * 30, sH = Math.max(sM * Math.sqrt(H / 30), Math.sqrt(fc * H)), col = PL_Z[iN] * sH;
+    const obj = fc * H + col; let nec = redPed(obj - stk); if (stk < 1 && fc * 90 >= .5) nec = Math.max(nec, 1);
+    const simple = redPed((x.length ? plMed(x.slice(-3)) : lam) * H - stk);
+    filas.push({ c: p.c, n: p.n, f, cl, met, prec, bias, fc, nsB: PL_NS[i0n], ns: PL_NS[iN], col, obj, stk, nec, simple, env: 0, lim: false, dQ, perdT, qNow, nu, co, ap,
+      lost: perdT, cob: fc > 0 ? stk / fc : null, k: +(S.karProd?.[p.c]?.[2]) || +p.k || 0 });
+  }
+  // ---- REPARTO del stock de droguería: si no alcanza, primero a la que se quedaría sin stock antes
+  const porC = new Map(); for (const x of filas) if (x.nec > 0) (porC.get(x.c) || porC.set(x.c, []).get(x.c)).push(x);
+  for (const [c, l] of porC) { const d = Math.max(0, Math.floor(+(S.karStock?.[c]?.["DROGUERIA FS"]?.[0] || 0) + 1e-9)); for (const x of l) x.drog = d;
+    if (l.reduce((a, x) => a + x.nec, 0) <= d) { for (const x of l) x.env = x.nec; continue; }
+    for (const x of l) x.lim = true; let q = d;
+    while (q > 0) { let b = null, bc = Infinity; for (const x of l) { if (x.env >= x.nec) continue; const cv = (x.stk + x.env) / Math.max(x.fc, 1e-6); if (cv < bc) { bc = cv; b = x; } } if (!b) break; b.env++; q--; } }
+  return { filas, farms, hm, hasta, H };
+}
+const plPorque = x => { const t = [];
+  if (x.met === "nuevo") t.push("🆕 producto nuevo en la sucursal: con la venta por día");
+  else t.push(`📈 ${PL_MET[x.met]?.n || "Promedio"}${x.prec != null && x.met !== "cro" ? ` (acertó ${Math.round(x.prec * 100)}% en los 3 últimos meses)` : ""}`);
+  if (x.bias) t.push(`🧠 venía pronosticando de ${x.bias > 0 ? "menos" : "más"} (${Math.round(Math.abs(x.bias) * 100)}%): se corrige`);
+  if (x.dQ) t.push(`📉 sin stock ${x.dQ} día${x.dQ > 1 ? "s" : ""}: habría vendido ~${nf(Math.round(x.perdT))} más (ya sumado)`);
+  t.push(...x.ap.filter(a => !a.startsWith("📉")));
+  if (x.ns !== x.nsB) t.push(`🎯 nivel de servicio ${Math.round(x.nsB * 1000) / 10}% → ${Math.round(x.ns * 1000) / 10}%`);
+  if (x.lim) t.push(`⚖️ droguería no alcanza para todas (${nf(x.drog)}): reparto por riesgo`);
+  return t; };
+function plVis() { if (!S.pl) return []; const suc = $("plSuc").value, v = $("plVer").value, c1 = $("plCla").value, q = norm($("plQ").value).trim();
+  return S.pl.filas.filter(x => (!suc || x.f === suc) && (!c1 || x.cl.includes(c1)) && (!q || norm(`${x.c} ${x.n}`).includes(q)) &&
+    (v === "nec" ? x.nec > 0 : v === "now" ? x.qNow > 0 : v === "q90" ? x.dQ > 0 : v === "apr" ? x.ns !== x.nsB || x.bias : v === "falta" ? x.nec > x.env : true)); }
+function pintarPlan() {
+  if (S.vista !== "vPlan") return; rpPrepararVentas(); cargarCatalogo(); cargarPedidos(); escucharRp();
+  if (!$("plSuc").options.length) $("plSuc").innerHTML = '<option value="">Todas</option>' + FARMACIAS.filter(f => /^ALMACEN /.test(f)).map(f => `<option value="${esc(f)}">${esc(corto(f))}</option>`).join("");
+  const R = S.pl; if (!R) { $("plRes").innerHTML = ""; $("plTabla").innerHTML = '<tbody><tr class="vacia"><td>Presione «Calcular» (lee el historial de ventas del kardex; tarda unos segundos).</td></tr></tbody>'; return; }
+  const suc = $("plSuc").value, base = R.filas.filter(x => !suc || x.f === suc);
+  // DISPONIBILIDAD: de lo que se vende (pronóstico > 0), cuánto tiene al menos 1 en stock; y ponderado por la venta
+  const act = base.filter(x => x.fc * 30 >= .5), disp = act.filter(x => x.stk >= 1), vT = act.reduce((a, x) => a + x.fc, 0), vD = disp.reduce((a, x) => a + x.fc, 0);
+  const conP = base.filter(x => x.prec != null), eT = conP.reduce((a, x) => a + (1 - x.prec) * x.fc, 0), wT = conP.reduce((a, x) => a + x.fc, 0);
+  const pct = v => (Math.round(v * 1000) / 10).toLocaleString("es-PE") + " %";
+  const perdS = base.reduce((a, x) => a + x.perdT * x.k, 0), env = base.reduce((a, x) => a + x.env, 0), falta = base.reduce((a, x) => a + Math.max(0, x.nec - x.env), 0);
+  $("plRes").innerHTML = [[act.length ? pct(disp.length / act.length) : "–", `Disponibilidad hoy (${nf(disp.length)} de ${nf(act.length)} productos que se venden tienen stock)`, disp.length / act.length >= .95 ? "verde" : "rojo"],
+    [vT ? pct(vD / vT) : "–", "Disponibilidad ponderada por venta (como la mide RELEX)", vD / vT >= .97 ? "verde" : "amb"],
+    [wT ? pct(1 - eT / wT) : "–", "Precisión del pronóstico (3 últimos meses)", ""],
+    [nf(base.filter(x => x.qNow > 0).length), "Quebrados ahora (vendía y hoy tiene 0)", "rojo"],
+    [nf(base.filter(x => x.dQ > 0).length), `Con quiebre en 90 días · venta perdida ~S/ ${nf(Math.round(perdS))}`, "amb"],
+    [nf(base.filter(x => x.ns !== x.nsB || x.bias).length), "Aprendieron (urgencias, quiebres, correcciones, su error)", "azul"],
+    [nf(env), `Unidades a enviar (${nf(base.filter(x => x.env > 0).length)} productos)`, ""], [nf(falta), "Unidades que faltan en droguería (comprar)", falta ? "rojo" : ""]]
+    .map(([b, t, k]) => `<div class="card ent-card"><b>${b}</b><small>${k ? `<span class="chip ${k}">${esc(t)}</span>` : esc(t)}</small></div>`).join("");
+  // disponibilidad por sucursal
+  if (!suc) { const P = new Map(); for (const x of R.filas) { if (!(x.fc * 30 >= .5)) continue; const s = P.get(x.f) || P.set(x.f, [0, 0]).get(x.f); s[0]++; if (x.stk >= 1) s[1]++; }
+    $("plSucs").innerHTML = '<b>Disponibilidad por sucursal:</b> ' + [...P].sort((a, b) => a[1][1] / a[1][0] - b[1][1] / b[1][0]).map(([f, [a, d]]) => `<span class="chip ${d / a >= .95 ? "verde" : d / a >= .9 ? "amb" : "rojo"}">${esc(corto(f))} ${pct(d / a)}</span>`).join(" "); }
+  else $("plSucs").innerHTML = "";
+  const l = plVis().sort((a, b) => (b.qNow > 0) - (a.qNow > 0) || (b.nec > 0) - (a.nec > 0) || (a.cob ?? 1e9) - (b.cob ?? 1e9) || b.fc - a.fc);
+  const n1 = v => nf(Math.round(v * 10) / 10), uno = !!suc;
+  $("plEst").textContent = `Ventas de ${R.hm[0] || ""} a ${R.hm[R.hm.length - 1] || ""} · kardex hasta ${R.hasta} · ${nf(l.length)} filas${l.length > 1500 ? " (se ven 1 500; el Excel trae todas)" : ""}`;
+  $("plTabla").innerHTML = `<thead><tr>${uno ? "" : "<th>Sucursal</th>"}<th>Producto</th><th>Clase</th><th class="der">Venta/mes (pronóstico)</th><th class="der">Nivel de servicio</th><th class="der">Colchón</th><th class="der">Objetivo</th><th class="der">Stock</th><th class="der">Necesita</th><th class="der">Se envía</th><th class="der">Solo promedio</th><th>Por qué</th></tr></thead><tbody>` +
+    (l.length ? l.slice(0, 1500).map(x => `<tr class="${x.qNow ? "pl-q" : x.ns !== x.nsB || x.bias ? "pl-a" : ""}">${uno ? "" : `<td><b>${esc(corto(x.f))}</b></td>`}<td class="p"><a href="#" data-fichap="${esc(x.c)}" data-fichaf="${esc(x.f)}"><b>${esc(x.n)}</b></a><br><small class="muted">${esc(x.c)}</small></td>
+      <td><span class="chip ${x.cl[0] === "A" ? "verde" : x.cl[0] === "B" ? "azul" : ""}">${x.cl}</span></td><td class="der">${n1(x.fc * 30)}</td><td class="der">${Math.round(x.ns * 1000) / 10}%</td><td class="der">${n1(x.col)}</td><td class="der">${n1(x.obj)}</td>
+      <td class="der ${x.stk < 1 ? "rojo-t" : ""}"><b>${n1(x.stk)}</b>${x.qNow ? `<small class="rojo-t"><br>sin stock hace ${x.qNow} d</small>` : ""}</td><td class="der"><b>${nf(x.nec)}</b></td>
+      <td class="der ${x.env < x.nec ? "rojo-t" : ""}"><b>${nf(x.env)}</b>${x.nec > 0 ? `<small class="muted"><br>drog. ${nf(x.drog ?? 0)}</small>` : ""}</td><td class="der muted">${nf(x.simple)}</td>
+      <td class="pl-pq">${plPorque(x).map(t => `<div>${esc(t)}</div>`).join("")}</td></tr>`).join("")
+      : `<tr class="vacia"><td colspan="12">Nada con estos filtros.</td></tr>`) + "</tbody>";
+}
+$("plOk").addEventListener("click", async () => {
+  const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
+  const est = t => $("plEst").textContent = t; est("Leyendo el historial de ventas…"); let o = null;
+  for (let i = 0; i < 240 && !o; i++) { try { o = fr.contentWindow?.planDatos?.(); } catch {} if (!o) await new Promise(ok => setTimeout(ok, 500)); }
+  if (!o) return est("No se pudo leer el historial. Intente de nuevo en unos segundos.");
+  if (!S.karStock) est("Leyendo el stock del kardex…"); for (let i = 0; i < 60 && !S.karStock; i++) await new Promise(ok => setTimeout(ok, 500));
+  est("Leyendo urgencias y correcciones…"); try { await Promise.race([S.pedListo, new Promise(ok => setTimeout(ok, 8000))]); } catch {}
+  est("Calculando…"); await new Promise(ok => setTimeout(ok, 30));
+  const LT = Math.max(0, +$("plLT").value || 0), R = Math.max(1, +$("plR").value || 7);
+  try { S.pl = plCalcular(o, LT, R); } catch (e) { console.error(e); return est("Error al calcular: " + (e.message || e)); }
+  pintarPlan();
+});
+["plSuc", "plVer", "plCla"].forEach(id => $(id).addEventListener("change", pintarPlan)); $("plQ").addEventListener("input", pintarPlan);
+["plLT", "plR"].forEach(id => $(id).addEventListener("change", () => { if (S.pl) $("plOk").click(); }));
+$("plXls").addEventListener("click", () => { const l = plVis(); if (!l.length) return toast("Primero presione «Calcular».");
+  const r1 = v => Math.round(v * 10) / 10;
+  const fila = x => ({ Sucursal: corto(x.f), "Código": x.c, Producto: x.n, Clase: x.cl, "Método elegido": x.met === "nuevo" ? "Producto nuevo" : PL_MET[x.met]?.n || "", "Acierto del pronóstico": x.prec == null ? "" : Math.round(x.prec * 100) + "%",
+    "Venta/mes (pronóstico)": r1(x.fc * 30), "Nivel de servicio": Math.round(x.ns * 1000) / 10 + "%", "Colchón": r1(x.col), Objetivo: r1(x.obj), Stock: r1(x.stk), "Días sin stock (90 d)": x.dQ, "Venta perdida estimada": r1(x.perdT),
+    Necesita: x.nec, "Se envía": x.env, "Stock droguería": x.drog ?? "", "Solo promedio (sin colchón)": x.simple, "Por qué": plPorque(x).join(" · ") });
+  const como = [["1. Clasificación", "ABC: A = el 80% de lo que deja la red (a costo), B = el siguiente 15%, C = el resto. XYZ: X = venta pareja, Y = sube y baja, Z = salteada."],
+    ["2. Pronóstico", "Prueba 6 métodos pronosticando los 3 últimos meses como si no los conociera, y usa el que menos se equivocó en cada producto y sucursal."],
+    ["3. Venta perdida", "Si pasó días seguidos sin vender cuando lo normal era vender (o hoy tiene 0), suma lo que habría vendido. Así no aprende a mandar menos al que se quiebra."],
+    ["4. Aprende de su error", "Si los 3 meses se quedó corto (o se pasó) más de 15%, corrige el pronóstico para ese lado."],
+    ["5. Aprende de ustedes", "Urgencias en 90 días, quiebres y cantidades que suben a mano en Reposición por reportes: suben su nivel de servicio. Si se las bajan, baja."],
+    ["6. Colchón", "Nivel de servicio de su clase (AX 99%, AY 98%, AZ 97%, BX 98%, BY 97%, BZ 95%, CX 95%, CY 93%, CZ 90%) × el error del pronóstico en los días hasta el próximo envío."],
+    ["7. Envío", `Objetivo = venta de ${S.pl.H} días (tarda en llegar + cada cuántos días se envía) + colchón. Necesita = objetivo − stock. Si droguería no alcanza, primero a la que se quedaría sin stock antes.`]].map(([a, b]) => ({ Paso: a, "Cómo funciona": b }));
+  excelHojas([["Plan", l.map(fila)], ["Cómo funciona", como]], "planificador_inteligente"); });
 /* ===================== LOTES Y VENCIMIENTOS =====================
    El reporte «Stock Productos por Laboratorio Lotes» (Código, Descripción, C-Lab, C-Lote, F-Vencimiento, Stk-E, Stk-F) se guarda en
    proy_config/lotes = { archivo, subido, porNombre, filas: JSON [[código, nombre, laboratorio, lote, "AAAA-MM-DD", stkE, stkF], …] }. */

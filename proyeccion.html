@@ -1642,6 +1642,8 @@ window.ventasPorFarm = (farms, n = 3) => {
   return { meses, filas: o.p.map(p => { const porFarm = {}; for (const f of farms) { const h = p.hf?.[f]; porFarm[f] = h ? idx.reduce((a, i) => a + (+h[i] || 0), 0) / dias : 0; }
     return { c: p.c, n: p.n, fr: +p.fr || 1, porFarm }; }) };
 };
+// TODO el historial (para el «Planificador inteligente»): meses (hfm) con la venta de cada mes por farmacia (p.hf), ventas por día (p.dv) y stock
+window.planDatos = () => S.P?.p && !S.ejemplo ? { hfm: S.P.hfm || [], dias: S.P.dias || null, farmacias: S.P.farmacias || [], p: S.P.p } : null;
 window.fichaDatosFirma = () => S.P?.p && !S.ejemplo ? `${S.P.p.length}|${S.P.corte}|${S.P.dias?.hasta || ''}` : '';   // cambia cuando llegan datos nuevos
 window.ventasRes = (c, f) => {
   const o = S.P; if (!o?.p || S.ejemplo) return null; const p = S.idx?.get(String(c)); if (!p) return { sin: true };   // con los datos de ejemplo (aún cargando) no hay ventas
