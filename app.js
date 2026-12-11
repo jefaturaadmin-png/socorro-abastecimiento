@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612120500";
+const VERSION_PROY = "202612120600";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2339,7 +2339,7 @@ const dabGuardar = () => { clearTimeout(S.dab.tm); $("dabMarca").textContent = "
     $("dabMarca").textContent = "✓ guardado"; } catch (e) { $("dabMarca").textContent = ""; avisar(e); } finally { setTimeout(() => { S.dab.guardando = false; }, 1500); } }, 700); };
 async function dabCalcular() {
   const f = $("dabSuc").value; if (!f) return toast("Elija la sucursal.");
-  const ab = (S.dab.lista || []).find(e => !e.cerrada); if (ab && !confirm(`Ya hay una atención ABIERTA calculada el ${dabFh(ab.fecha)}. ¿Calcular de nuevo con los datos de hoy? Se reemplaza lo guardado de esa atención (los números que usted cambió se mantienen).`)) return;
+  const ab = (S.dab.lista || []).find(e => !e.cerrada); if (ab && !confirm(`Ya hay una atención ABIERTA calculada el ${dabFh(ab.fecha)}. ¿Calcular de nuevo con los datos de hoy? Se reemplaza lo guardado de esa atención y empieza de cero: los números que usted cambió en ese cálculo NO pasan al nuevo.`)) return;
   const D = Math.max(1, Math.round(+$("dabDias").value || 30)), N = Math.max(1, Math.round(+$("dabN").value || 30)), est = t => $("dabEst").textContent = t;
   const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
   est("Leyendo el historial de ventas…"); let o = null, w = null;
@@ -2452,9 +2452,10 @@ const dabDuraTxt = y => { const a = dabDura(y, 0), q = dabFin(y), b = q > 0 ? da
   return `<b class="${c(a)}">${nf(a)} d</b>${b != null ? ` <span class="${c(b)}" title="Con lo que se va a atender (${nf(q)}) más su stock">(${nf(b)} d)</span>` : ""}`; };
 const dabVtTxt = r => { if (!r) return '<span class="muted">…</span>'; if (r.sin) return '<span class="muted">–</span>'; const n = v => v == null ? "–" : nf(Math.round(v * 10) / 10);
   return `<span class="rp-vm">${(r.meses || []).map(([m, v]) => `${MES_C[+m.slice(5) - 1]} <b>${n(v)}</b>`).join(" · ")}</span>` + (r.conDias ? `<span class="rp-vs">${MES_C[+r.act.slice(5) - 1]}: ${(r.sem || []).map((v, i) => `S${i + 1} <b>${n(v)}</b>`).join(" · ") || "–"}</span>` : ""); };
-const dabDec = c => S.dab.dec.get(c) || null;
+// cada cálculo es un pedido distinto: solo valen los cambios hechos DESPUÉS de ese cálculo (los de cálculos anteriores no se arrastran)
+const dabDec = c => { const d = S.dab.dec.get(c); return d && (!S.dab.res?.fecha || (d.fecha || "") >= S.dab.res.fecha) ? d : null; };
 /* Lo que se atiende: lo recomendado, salvo que usted lo haya cambiado (o puesto ✕). */
-const dabCam = y => { const d = dabDec(y.c); return d && (d.de !== "ok" || +d.q !== y.sug) ? d : null; };
+const dabCam = y => { const d = dabDec(y.c); return d && d.de !== "ok" && (d.de === "no" || +d.q !== y.sug) ? d : null; };
 const dabFin = y => { const d = dabCam(y); return d ? +d.q || 0 : y.sug || 0; };
 /* filtro por LÍNEA y FAMILIA (la misma clasificación del Kardex / Reposición por reportes) */
 const dabPasaClas = y => { const li = $("dabLin").value, fa = $("dabFam").value; if (!li && !fa) return true; const k = rpClasDe(y.n); return (!li || k.t === li) && (!fa || k.f === fa); };
