@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612111600";
+const VERSION_PROY = "202612111700";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2211,6 +2211,7 @@ function pintarPlan() {
   if (!suc) { const P = new Map(); for (const x of R.filas) { if (!(x.fc * 30 >= .5)) continue; const s = P.get(x.f) || P.set(x.f, [0, 0]).get(x.f); s[0]++; if (x.stk >= 1) s[1]++; }
     $("plSucs").innerHTML = '<b>Disponibilidad por sucursal:</b> ' + [...P].sort((a, b) => a[1][1] / a[1][0] - b[1][1] / b[1][0]).map(([f, [a, d]]) => `<span class="chip ${d / a >= .95 ? "verde" : d / a >= .9 ? "amb" : "rojo"}">${esc(corto(f))} ${pct(d / a)}</span>`).join(" "); }
   else $("plSucs").innerHTML = "";
+  if ($("plModo").value === "rep") return plPintarReparto(R);
   const l = plVis().sort((a, b) => (b.qNow > 0) - (a.qNow > 0) || (b.nec > 0) - (a.nec > 0) || (a.cob ?? 1e9) - (b.cob ?? 1e9) || b.fc - a.fc);
   const n1 = v => nf(Math.round(v * 10) / 10), uno = !!suc;
   $("plEst").textContent = `Ventas de ${R.hm[0] || ""} a ${R.hm[R.hm.length - 1] || ""} · kardex hasta ${R.hasta} · ${nf(l.length)} filas${l.length > 1500 ? " (se ven 1 500; el Excel trae todas)" : ""}`;
@@ -2223,6 +2224,22 @@ function pintarPlan() {
       <td class="pl-pq">${plPorque(x).map(t => `<div>${esc(t)}</div>`).join("")}</td></tr>`).join("")
       : `<tr class="vacia"><td colspan="13">Nada con estos filtros.</td></tr>`) + "</tbody>";
 }
+// REPARTO DE DROGUERÍA POR PRODUCTO: cuánto hay, cuánto piden todas, cuánto se atiende a cada una y cuánto queda o falta
+function plReparto() { const l = plVis(), cods = new Set(l.map(x => x.c)), G = new Map();
+  for (const x of S.pl.filas) { if (!cods.has(x.c) || !(x.nec > 0)) continue; (G.get(x.c) || G.set(x.c, []).get(x.c)).push(x); }
+  return [...G].map(([c, rs]) => { const pide = rs.reduce((a, x) => a + x.nec, 0), at = rs.reduce((a, x) => a + x.env, 0), d = rs[0].drog ?? 0;
+    return { c, n: rs[0].n, d, pide, at, queda: Math.max(0, Math.floor(d) - at), falta: Math.max(0, pide - at), rs: rs.sort((a, b) => b.env - a.env || b.nec - a.nec), sinNada: rs.filter(x => !(x.env > 0)).length }; })
+    .sort((a, b) => (b.falta > 0) - (a.falta > 0) || b.sinNada - a.sinNada || b.pide - a.pide); }
+function plPintarReparto(R) {
+  const l = plReparto(), alc = l.filter(g => !g.falta).length;
+  $("plEst").textContent = `${nf(l.length)} productos que piden · ${nf(alc)} alcanzan para todas · ${nf(l.length - alc)} no alcanzan (${nf(l.filter(g => g.sinNada).length)} con alguna sucursal que se queda sin nada)`;
+  $("plTabla").innerHTML = `<thead><tr><th>Producto</th><th class="der">Stock droguería</th><th class="der">Piden todas (${R.D} días)</th><th class="der">Se atiende</th><th class="der">Queda en droguería</th><th class="der">Falta (comprar)</th><th>Reparto a cada sucursal: se atiende / pidió (stock que tiene)</th></tr></thead><tbody>` +
+    (l.length ? l.slice(0, 1500).map(g => `<tr class="${g.falta ? (g.sinNada ? "pl-q" : "pl-f") : ""}"><td class="p"><a href="#" data-fichap="${esc(g.c)}"><b>${esc(g.n)}</b></a><br><small class="muted">${esc(g.c)}</small></td>
+      <td class="der"><b>${nf(g.d)}</b></td><td class="der">${nf(g.pide)}</td><td class="der"><b>${nf(g.at)}</b></td><td class="der">${nf(g.queda)}</td><td class="der ${g.falta ? "rojo-t" : ""}"><b>${g.falta ? nf(g.falta) : "✓ alcanza"}</b></td>
+      <td class="pl-rep">${g.rs.map(x => `<span class="pl-r ${x.env >= x.nec ? "ok" : x.env > 0 ? "par" : "no"}" title="${esc(plPorque(x).join(" · "))}"><b>${esc(corto(x.f))}</b> ${nf(x.env)}/${nf(x.nec)} <small>(${nf(Math.round(x.stk * 10) / 10)})</small></span>`).join("")}</td></tr>`).join("")
+      : `<tr class="vacia"><td colspan="7">Nada con estos filtros.</td></tr>`) + "</tbody>";
+}
+$("plModo").addEventListener("change", pintarPlan);
 $("plOk").addEventListener("click", async () => {
   const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
   const est = t => $("plEst").textContent = t; est("Leyendo el historial de ventas…"); let o = null;
@@ -2251,7 +2268,10 @@ $("plXls").addEventListener("click", () => { const l = plVis(); if (!l.length) r
     ["5. Aprende de ustedes", "Urgencias en 90 días, quiebres y cantidades que suben a mano en Reposición por reportes: suben su nivel de servicio. Si se las bajan, baja."],
     ["6. Colchón", "Nivel de servicio de su clase (AX 99%, AY 98%, AZ 97%, BX 98%, BY 97%, BZ 95%, CX 95%, CY 93%, CZ 90%) × el error del pronóstico en los días hasta el próximo envío."],
     ["7. Envío", `Objetivo = venta de ${S.pl.H} días (${S.pl.D} días que se atienden${S.pl.LT ? ` + ${S.pl.LT} que tarda en llegar` : ""}) + colchón. Pide = objetivo − stock. Se atiende = lo que alcanza en droguería. Si droguería no alcanza, primero a la que se quedaría sin stock antes.`]].map(([a, b]) => ({ Paso: a, "Cómo funciona": b }));
-  excelHojas([["Plan", l.map(fila)], ["Cómo funciona", como]], "planificador_inteligente"); });
+  const sucs = [...new Set(S.pl.filas.filter(x => x.nec > 0).map(x => x.f))].sort();
+  const rep = plReparto().map(g => ({ "Código": g.c, Producto: g.n, "Stock droguería": g.d, [`Piden todas (${S.pl.D} días)`]: g.pide, "Se atiende": g.at, "Queda en droguería": g.queda, "Falta (comprar)": g.falta,
+    ...Object.fromEntries(sucs.map(f => { const x = g.rs.find(y => y.f === f); return [corto(f), x ? `${x.env} de ${x.nec}` : ""]; })) }));
+  excelHojas([["Plan", l.map(fila)], ["Reparto de droguería", rep], ["Cómo funciona", como]], "planificador_inteligente"); });
 /* ===================== LOTES Y VENCIMIENTOS =====================
    El reporte «Stock Productos por Laboratorio Lotes» (Código, Descripción, C-Lab, C-Lote, F-Vencimiento, Stk-E, Stk-F) se guarda en
    proy_config/lotes = { archivo, subido, porNombre, filas: JSON [[código, nombre, laboratorio, lote, "AAAA-MM-DD", stkE, stkF], …] }. */

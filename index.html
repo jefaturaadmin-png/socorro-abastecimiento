@@ -16,7 +16,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 <meta name="application-name" content="Abastecimiento">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:ital,wght@0,400;0,600;0,700;0,800;0,900;1,800;1,900&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612111400">
+<link rel="stylesheet" href="styles.css?v=202612111700">
 </head>
 <body>
   <!-- instalar la página como app en el celular -->
@@ -835,6 +835,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
         <div class="seg pd-seg" id="plDiasB" title="Para cuántos días de venta se atiende"><button type="button" data-pld="1">1 d</button><button type="button" data-pld="7">7 d</button><button type="button" data-pld="8">8 d</button><button type="button" data-pld="10">10 d</button><button type="button" data-pld="15">15 d</button><button type="button" data-pld="30">30 d</button><button type="button" data-pld="60">60 d</button></div>
         <label class="filtro" title="Se suman a los días que se atienden: lo que se vende mientras llega el envío">+ días que tarda en llegar <input id="plLT" type="number" min="0" value="0" style="width:60px"></label>
         <button class="btn primario" type="button" id="plOk">Calcular</button>
+        <label class="filtro">Mostrar <select id="plModo"><option value="suc">Por sucursal (cada producto)</option><option value="rep">Reparto de droguería por producto</option></select></label>
         <label class="filtro">Sucursal <select id="plSuc"></select></label>
         <label class="filtro">Ver <select id="plVer"><option value="at">Los que se atienden</option><option value="nec">Los que piden</option><option value="now">Quebrados ahora</option><option value="q90">Con quiebre en 90 días</option><option value="apr">Los que aprendieron</option><option value="falta">Droguería no alcanza</option><option value="">Todos</option></select></label>
         <label class="filtro">Clase <select id="plCla"><option value="">Todas</option><option>A</option><option>B</option><option>C</option><option>X</option><option>Y</option><option>Z</option></select></label>
@@ -916,6 +917,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612111600"></script>
+<script type="module" src="app.js?v=202612111700"></script>
 </body>
 </html>
