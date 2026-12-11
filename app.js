@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612111900";
+const VERSION_PROY = "202612112000";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -81,6 +81,7 @@ const VISTAS = [
   { id: "kardex", nombre: "Kardex", vista: "vKar", c: "kar", ic: "i-bajar", desc: "Subir el kardex del día y publicar las listas", ayuda: "también publica las listas" },
   { id: "kmov", nombre: "Kardex por producto", vista: "vKmov", c: "kar", ic: "i-buscar", desc: "Los movimientos de un producto uno por uno, por almacén y fechas (como en el sistema)" },
   { id: "localnuevo", nombre: "Local nuevo", vista: "vLoc", c: "suc", ic: "i-tienda", desc: "Lo que necesitaría un local nuevo con la venta promedio de las sucursales que elija, y lo que droguería puede enviar" },
+  { id: "dabastecimiento", nombre: "Daniel Abastecimiento", vista: "vDab", c: "suc", ic: "i-lista", desc: "Reposición por reportes + Planificador, en automático: reporte, módulo de la sucursal, planificador, urgencias y notas juntos; el sistema recomienda y usted decide" },
   { id: "planificador", nombre: "Planificador inteligente (prueba)", vista: "vPlan", c: "est", ic: "i-grafico", desc: "Cómo trabajan RELEX o Slimstock con sus datos: clasificación ABC/XYZ, el mejor pronóstico, venta perdida por quiebre, colchón según la variación, aprende de urgencias y correcciones, y reparto por riesgo. No cambia nada" },
   { id: "lotes", nombre: "Lotes y vencimientos", vista: "vLot", c: "kar", ic: "i-lista", desc: "Subir el reporte de lotes: lote y vencimiento de cada producto con su auxiliar, y el Excel por auxiliar" },
   { id: "segurg", nombre: "Seguimiento de urgencias", vista: "vSeg", c: "suc", ic: "i-lista", desc: "Cada pedido de urgencia contra lo que le llegó a la sucursal (kardex): atendido, parcial o falta atender" },
@@ -399,7 +400,7 @@ function pintarNav() {
 }
 $("nav").addEventListener("click", e => { const b = e.target.closest("[data-ir]"); if (b) ir(b.dataset.ir); });
 
-function mostrar(id) { ["vLogin", "vClave", "vInicio", "vQuimico", "vAdmin", "vUsuarios", "vProy", "vComp", "vMapa", "vEst", "vSuc", "vFalt", "vAten", "vPed", "vEval", "vCompL", "vNue", "vEnt", "vFlujo", "vFlued", "vRutas", "vDrog", "vSucx", "vInd", "vKar", "vFicha", "vRep", "vKmov", "vReb", "vSeg", "vLot", "vLoc", "vPlan"].forEach(v => $(v).hidden = v !== id); }
+function mostrar(id) { ["vLogin", "vClave", "vInicio", "vQuimico", "vAdmin", "vUsuarios", "vProy", "vComp", "vMapa", "vEst", "vSuc", "vFalt", "vAten", "vPed", "vEval", "vCompL", "vNue", "vEnt", "vFlujo", "vFlued", "vRutas", "vDrog", "vSucx", "vInd", "vKar", "vFicha", "vRep", "vKmov", "vReb", "vSeg", "vLot", "vLoc", "vPlan", "vDab"].forEach(v => $(v).hidden = v !== id); }
 function ir(vista) {
   // La proyección se carga la primera vez que se abre (es pesada y solo la usa el administrador).
   if (vista === "vProy" && !$("proyFrame").src) $("proyFrame").src = "proyeccion.html?v=" + VERSION_PROY;
@@ -408,6 +409,7 @@ function ir(vista) {
   if (vista === "vLot") setTimeout(pintarLot, 0);
   if (vista === "vLoc") setTimeout(pintarLoc, 0);
   if (vista === "vPlan") setTimeout(pintarPlan, 0);
+  if (vista === "vDab") setTimeout(pintarDab, 0);
   if (vista === "vReb" && !$("rebFrame").src) $("rebFrame").src = "proyeccion.html?solo=reb&v=" + VERSION_PROY;
   if (vista === "vKmov" && !$("kmovFrame").src) $("kmovFrame").src = "proyeccion.html?solo=kmov&v=" + VERSION_PROY;
   if (vista === "vSuc" && !$("sucFrame").src) $("sucFrame").src = "proyeccion.html?solo=suc&v=" + VERSION_PROY;
@@ -2312,6 +2314,143 @@ $("plXls").addEventListener("click", () => { const l = plVis(); if (!l.length) r
   const rep = plReparto().map(g => ({ "Código": g.c, Producto: g.n, "Stock droguería": g.d, [`Piden todas (${S.pl.D} días)`]: g.pide, "Se atiende": g.at, "Queda en droguería": g.queda, "Falta (comprar)": g.falta,
     ...Object.fromEntries(sucs.map(f => { const x = g.rs.find(y => y.f === f); return [corto(f), x ? `${x.env} de ${x.nec}` : ""]; })) }));
   excelHojas([["Plan", l.map(fila)], ["Reparto de droguería", rep], ["Cómo funciona", como]], "planificador_inteligente"); });
+/* ===================== DANIEL ABASTECIMIENTO =====================
+   Reposición por reportes + Planificador inteligente, en automático y por sucursal. No hay que subir nada:
+   · Reporte = lo vendido en los últimos N días (kardex) − su stock (como el TXT que se subía)
+   · Módulo = lo que pide el módulo de la sucursal (lo mismo que su Excel de comparación)
+   · Planificador = pronóstico + colchón + lo que dicen las notas (bloqueos, «no enviar», mínimos…)
+   El sistema recomienda (y dice de dónde sale); usted decide: ✔ conforme, otro número o ✕.
+   Decisiones: proy_config/dab_<SUCURSAL> = { tipo: "dab", suc, datos: JSON [[código, { q, de, rec, por, fecha }]], actualizado } */
+S.dab = { res: null, dec: new Map(), suc: "", un: null, kp: new Map() };
+const dabId = f => "dab_" + norm(f).replace(/[^A-Z0-9]+/g, "_");
+function dabEscuchar(f) {
+  if (S.dab.suc === f && S.dab.un) return; S.dab.un?.(); S.dab.suc = f; S.dab.dec = new Map();
+  S.dab.un = onSnapshot(doc(db, "proy_config", dabId(f)), d => { if (S.dab.guardando) return; let l = []; try { l = JSON.parse(d.data()?.datos || "[]"); } catch {}
+    S.dab.dec = new Map(l); S.dab.decT = d.data()?.actualizado || ""; pintarDab(); }, () => {});
+  S.subs.push(() => { S.dab.un?.(); S.dab.un = null; S.dab.suc = ""; });
+}
+const dabGuardar = () => { clearTimeout(S.dab.tm); $("dabMarca").textContent = "guardando…"; S.dab.guardando = true;
+  S.dab.tm = setTimeout(async () => { try { await setDoc(doc(db, "proy_config", dabId(S.dab.suc)), { tipo: "dab", suc: S.dab.suc, datos: JSON.stringify([...S.dab.dec]), actualizado: new Date().toISOString() });
+    $("dabMarca").textContent = "✓ guardado"; } catch (e) { $("dabMarca").textContent = ""; avisar(e); } finally { setTimeout(() => { S.dab.guardando = false; }, 1500); } }, 700); };
+async function dabCalcular() {
+  const f = $("dabSuc").value; if (!f) return toast("Elija la sucursal.");
+  const D = Math.max(1, Math.round(+$("dabDias").value || 30)), N = Math.max(1, Math.round(+$("dabN").value || 30)), est = t => $("dabEst").textContent = t;
+  const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
+  est("Leyendo el historial de ventas…"); let o = null, w = null;
+  for (let i = 0; i < 240 && !o; i++) { try { w = fr.contentWindow; o = w?.planDatos?.(); } catch {} if (!o) await new Promise(ok => setTimeout(ok, 500)); }
+  if (!o) return est("No se pudo leer el historial. Intente de nuevo en unos segundos.");
+  S.rpVtasOk = true;
+  if (!S.karStock) est("Leyendo el stock del kardex…"); for (let i = 0; i < 60 && !S.karStock; i++) await new Promise(ok => setTimeout(ok, 500));
+  est("Leyendo urgencias, notas y el criterio del módulo de la sucursal…");
+  try { await Promise.race([S.pedListo, new Promise(ok => setTimeout(ok, 8000))]); } catch {}
+  try { await Promise.race([w.prepAtencion?.(), new Promise(ok => setTimeout(ok, 15000))]); } catch {}
+  if (!S.sg.env && !S.sg.cargando) await Promise.race([sgCargarEnvios(), new Promise(ok => setTimeout(ok, 20000))]).catch(() => {});
+  est("Calculando…"); await new Promise(ok => setTimeout(ok, 30));
+  let P; try { P = plCalcular(o, 0, D); } catch (e) { console.error(e); return est("Error al calcular: " + (e.message || e)); }
+  const pl = new Map(P.filas.filter(x => x.f === f).map(x => [x.c, x])), otros = new Map();
+  for (const x of P.filas) if (x.f !== f && x.nec > 0) (otros.get(x.c) || otros.set(x.c, []).get(x.c)).push(x);
+  let mod = new Map(); try { mod = new Map((w.atencionSuc?.(f) || []).map(r => [r.c, r])); } catch {}
+  // REPORTE automático: lo vendido en los últimos N días menos el stock de hoy
+  const hasta = o.dias?.hasta || fLoc(new Date()).slice(0, 10), dd = new Date(hasta + "T12:00:00"); dd.setDate(dd.getDate() - (N - 1)); const desde = fLoc(dd).slice(0, 10);
+  const prod = new Map(o.p.map(p => [p.c, p])), stk = c => +(S.karStock?.[c]?.[f]?.[0] || 0), rep = new Map(); let cubre = true;
+  for (const p of o.p) { let v = null; try { v = w.ventaDesde(p.c, f, desde); } catch {} if (!v) continue; if (v.cubre === false) cubre = false; if (v.q > 0) rep.set(p.c, { v: v.q, q: redPed(v.q - stk(p.c)) }); }
+  // URGENCIAS de la sucursal (los días de Atención) y ASIGNACIONES de reparto pendientes: van sí o sí
+  const desdeU = Date.now() - (S.rpUrgDias || 14) * 864e5, urg = new Set();
+  for (const d of S.ped?.datos || []) if (d.suc === f && d.cod && d.f && +d.f >= desdeU) urg.add(d.cod);
+  const asig = new Map(), d60 = fLoc(new Date(Date.now() - 60 * 864e5)).slice(0, 10);
+  for (const a of S.asig || []) { if (a.suc !== f || !a.cod || !a.fecha || a.fecha < d60) continue;
+    const llego = (S.sg.env?.get(f + "|" + a.cod) || []).filter(e => e.fecha >= a.fecha).reduce((s2, e) => s2 + e.q, 0), pend = Math.max(0, Math.ceil((+a.q || 1) - llego - 1e-9)); if (pend > 0) asig.set(a.cod, Math.max(asig.get(a.cod) || 0, pend)); }
+  const cods = new Set([...[...pl.values()].filter(x => x.nec > 0 || x.regla?.length).map(x => x.c), ...[...rep].filter(([, r]) => r.q > 0).map(([c]) => c),
+    ...[...mod.values()].filter(r => r.pide > 0).map(r => r.c), ...urg, ...asig.keys()]);
+  for (const p of o.p) if (rpNotas(f, p.c).length) cods.add(p.c);   // con comentario: también (aunque sea 0), para revisarlo
+  const filas = [];
+  for (const c of cods) {
+    const x = pl.get(c), p = prod.get(c), pc = prodCat(c), r = rep.get(c), m = mod.get(c), u = urg.has(c) ? urgEst(f, c) : null;
+    const qP = x ? x.nec : 0, qR = r ? r.q : 0, qM = m ? m.pide : 0, por = [];
+    let rec = qP, de = "Planificador";
+    const noNota = x?.regla?.some(t => /no se pide/.test(t));
+    if (noNota) { rec = 0; de = "Notas / bloqueo"; por.push(x.regla.find(t => /no se pide/.test(t))); }
+    else {
+      if (!(rec > 0) && (qR > 0 || qM > 0)) { rec = qR > 0 && qM > 0 ? Math.max(1, Math.round((qR + qM) / 2)) : qR || qM; de = qR > 0 && qM > 0 ? "Reporte y módulo" : qR > 0 ? "Reporte" : "Módulo";
+        por.push(`🟧 el planificador daba 0, pero ${qR > 0 && qM > 0 ? `el reporte dice ${qR} y el módulo ${qM}: el punto medio` : qR > 0 ? `el reporte dice ${qR}` : `el módulo dice ${qM}`}`); }
+      if (u && u.est !== "ok" && u.pend > rec) { rec = u.pend; de += " + urgencia"; por.push(`⚡ urgencia pendiente: falta ${u.pend}`); }
+      if (asig.get(c) > rec) { rec = asig.get(c); de += " + asignación"; por.push(`🚚 asignado para reparto: falta ${asig.get(c)}`); }
+    }
+    filas.push({ c, n: x?.n || p?.n || pc?.n || c, l: pc?.ln || "", x, st: stk(c), drog: rpDrog(c) ?? 0, qP, qR, qM, ven: r?.v || 0, rec, de, por, u, nota: m?.nota || "", forz: de.startsWith("Rep") || de.startsWith("Mód") });
+  }
+  // lo que alcanza de droguería para esta sucursal: reparto con las demás (lo del planificador para ellas), primero la que se quedaría sin stock antes
+  for (const y of filas) { y.puede = 0; y.otras = otros.get(y.c) || []; if (!(y.rec > 0)) continue; const d = Math.max(0, Math.floor(y.drog + 1e-9)), l = [{ me: true, stk: y.st, fc: y.x?.fc || y.rec / D, nec: y.rec, env: 0 }, ...y.otras.map(z => ({ z, stk: z.stk, fc: z.fc, nec: z.nec, env: 0 }))];
+    if (l.reduce((a, z) => a + z.nec, 0) <= d) { y.puede = y.rec; y.alc = true; continue; }
+    let q = d; while (q > 0) { let b = null, bc = Infinity; for (const z of l) { if (z.env >= z.nec) continue; const cv = (z.stk + z.env) / Math.max(z.fc, 1e-6); if (cv < bc) { bc = cv; b = z; } } if (!b) break; b.env++; q--; }
+    y.puede = l[0].env; y.alc = false; y.rep = l.slice(1).filter(z => z.nec > 0).map(z => ({ f: z.z.f, env: z.env, nec: z.nec, stk: z.stk })); }
+  for (const y of filas) y.sug = Math.min(y.rec, y.puede);
+  S.dab.res = { f, D, N, filas, hasta, desde, cubre }; dabEscuchar(f);
+  est(`Ventas hasta ${hasta} · reporte con la venta del ${desde.split("-").reverse().join("/")} al ${hasta.split("-").reverse().join("/")} (${N} días)${cubre ? "" : " ⚠️ el kardex guardado no tiene tantos días: se usa lo que hay"} · atender para ${D} días`);
+  pintarDab();
+}
+const dabDec = c => S.dab.dec.get(c) || null;
+function dabVis() { const R = S.dab.res; if (!R) return []; const v = $("dabVer").value, q = norm($("dabQ").value).trim();
+  return R.filas.filter(y => (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q)) && (v === "" ? true : v === "pend" ? !dabDec(y.c) : v === "dec" ? !!dabDec(y.c) : v === "urg" ? !!y.u : v === "nota" ? rpNotas(R.f, y.c).length :
+    v === "rec" ? y.rec > 0 : v === "cero" ? !(y.rec > 0) : v === "dif" ? new Set([y.qP, y.qR, y.qM].filter(n => n > 0)).size > 1 || (y.qP > 0) !== (y.qR > 0 || y.qM > 0) : v === "falta" ? y.puede < y.rec : true))
+    .sort((a, b) => (!!b.u - !!a.u) || (b.rec > 0) - (a.rec > 0) || a.l.localeCompare(b.l, "es") || a.n.localeCompare(b.n, "es")); }
+function pintarDab() {
+  if (S.vista !== "vDab") return; rpPrepararVentas(); cargarCatalogo(); cargarPedidos(); escucharRpNotas(); escucharAsig(); if (!S.auxMap) cargarAux();
+  if (!$("dabSuc").options.length) $("dabSuc").innerHTML = '<option value="">Elija la sucursal…</option>' + FARMACIAS.filter(f => /^ALMACEN /.test(f)).map(f => `<option value="${esc(f)}">${esc(corto(f))}</option>`).join("");
+  $("dabDiasB").querySelectorAll("[data-dabd]").forEach(b => b.classList.toggle("act", b.dataset.dabd === $("dabDias").value));
+  $("dabNB").querySelectorAll("[data-dabn]").forEach(b => b.classList.toggle("act", b.dataset.dabn === $("dabN").value));
+  const R = S.dab.res; if (!R) { $("dabRes").innerHTML = ""; $("dabTabla").innerHTML = '<tbody><tr class="vacia"><td>Elija la sucursal y presione «Calcular». Todo sale solo: ventas del kardex, lo que pide el módulo de la sucursal, el planificador, urgencias y notas.</td></tr></tbody>'; return; }
+  if (escribiendo("dabTabla", pintarDab)) return;
+  const all = R.filas, dec = all.filter(y => dabDec(y.c)), uT = dec.reduce((a, y) => a + (+dabDec(y.c).q || 0), 0), cos = dec.reduce((a, y) => a + (+dabDec(y.c).q || 0) * (+(S.karProd?.[y.c]?.[2]) || 0), 0);
+  $("dabRes").innerHTML = [[nf(all.length), "productos para revisar"], [nf(all.length - dec.length), "sin decidir", all.length - dec.length ? "amb" : "verde"], [nf(dec.length), "decididos"],
+    [nf(uT), `unidades a enviar (lo decidido) · S/ ${nf(Math.round(cos))}`, "verde"], [nf(all.filter(y => y.u).length), "con urgencia (van sí o sí)", "rojo"],
+    [nf(all.filter(y => rpNotas(R.f, y.c).length).length), "con notas o comentarios", "azul"], [nf(all.filter(y => y.puede < y.rec).length), "droguería no alcanza", "rojo"]]
+    .map(([b, t, k]) => `<div class="card ent-card"><b>${b}</b><small>${k ? `<span class="chip ${k}">${esc(t)}</span>` : esc(t)}</small></div>`).join("");
+  const l = dabVis(), n1 = v => nf(Math.round(v * 10) / 10);
+  $("dabMarca").textContent ||= S.dab.decT ? "decisiones del " + new Date(S.dab.decT).toLocaleString("es-PE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+  $("dabTabla").innerHTML = `<thead><tr><th>Producto</th><th class="der">Stock suc.</th><th class="der">Drog.</th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Reporte<br><small>${R.N} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${R.D} d</small></th><th class="der">Recomienda</th><th>Decisión final</th><th>Notas y comentarios</th><th>Por qué</th></tr></thead><tbody>` +
+    (l.length ? l.slice(0, 1500).map(y => { const d = dabDec(y.c), x = y.x;
+      const pq = [...(x ? plPorque(x) : []), ...y.por, ...(y.nota ? [`🏪 módulo: ${y.nota}`] : [])];
+      return `<tr class="${d ? "dab-ok" : y.u ? "dab-u" : y.forz ? "rf-forz" : rpNotas(R.f, y.c).length ? "dab-n" : ""}"><td class="p"><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a><br><small class="muted">${esc(y.c)} · ${esc(y.l)}</small>${auxDe(y.c, y.l) ? ` <span class="chip azul">Aux. ${auxDe(y.c, y.l)}</span>` : ""}</td>
+      <td class="der rp-stk ${y.st < 1 ? "rojo-t" : ""}"><b>${n1(y.st)}</b></td><td class="der">${y.drog >= 1 ? `<b>${n1(y.drog)}</b>` : `<span class="rojo-t">${n1(y.drog)}</span>`}</td>
+      <td class="sg-vta">${rpVentasTxt(y.c, R.f)}</td><td class="der">${y.qR ? nf(y.qR) : '<span class="muted">0</span>'}${y.ven ? `<br><small class="muted">vendió ${n1(y.ven)}</small>` : ""}</td><td class="der">${y.qM ? nf(y.qM) : '<span class="muted">0</span>'}</td><td class="der">${y.qP ? nf(y.qP) : '<span class="muted">0</span>'}</td>
+      <td class="der dab-rec"><b>${nf(y.rec)}</b><br><small class="muted">${esc(y.de)}</small>${y.puede < y.rec ? `<br><small class="rojo-t">alcanza ${nf(y.puede)}</small>` : ""}${!y.alc && y.rep?.length ? `<div class="dab-otras">${y.rep.map(z => `<span class="pl-r ${z.env >= z.nec ? "ok" : z.env > 0 ? "par" : "no"}">${esc(corto(z.f))} ${nf(z.env)}/${nf(z.nec)} <small>(${n1(z.stk)})</small></span>`).join("")}</div>` : ""}</td>
+      <td class="dab-dec">${d ? `<b class="dab-q">${nf(d.q)}</b> <small class="muted">${d.de === "ok" ? "conforme" : d.de === "no" ? "no se envía" : "cambiado"}${d.por ? " · " + esc(d.por) : ""}</small> <button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Deshacer">↺</button>`
+        : `<div class="rp-eleg"><button type="button" class="rp-b ok-b" data-dab="${esc(y.c)}" data-q="${y.sug}" data-de="ok" title="Conforme: ${y.sug}">✔ ${nf(y.sug)}</button><button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕</button>${dabTeclado(y.c)}</div>`}</td>
+      <td class="rp-notas">${rpNotas(R.f, y.c).map(n => `<div class="rp-nota ${n.k}">${esc(n.t)}${n.q ? ` <small>${esc(n.q)}</small>` : ""}</div>`).join("")}</td>
+      <td class="pl-pq">${pq.map(t => `<div>${esc(t)}</div>`).join("")}</td></tr>`; }).join("")
+      : `<tr class="vacia"><td colspan="11">Nada con estos filtros.</td></tr>`) + "</tbody>";
+}
+const dabTeclado = c => `<span class="rp-kp" data-dkpc="${esc(c)}"><span class="rp-kpv" title="Clic para borrar">${esc(S.dab.kp.get(c) || "")}</span>${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(d => `<button type="button" data-dkp="${d}">${d}</button>`).join("")}<button type="button" class="rp-kpok" data-dkpok title="Guardar esta cantidad">↵</button></span>`;
+const dabPoner = (c, q, de) => { S.dab.dec.set(c, { q: Math.max(0, Math.round(q)), de, por: S.perfil?.nombre || S.perfil?.usuario || "", fecha: new Date().toISOString() }); S.dab.kp.delete(c); dabGuardar(); pintarDab(); };
+$("dabTabla").addEventListener("click", e => {
+  const b = e.target.closest("[data-dab]"); if (b) return dabPoner(b.dataset.dab, +b.dataset.q, b.dataset.de);
+  const x = e.target.closest("[data-dabx]"); if (x) { S.dab.dec.delete(x.dataset.dabx); dabGuardar(); return pintarDab(); }
+  const k = e.target.closest("[data-dkp]"), kc = e.target.closest("[data-dkpc]")?.dataset.dkpc;
+  if (k && kc) { const v = ((S.dab.kp.get(kc) || "") + k.dataset.dkp).replace(/^0+(?=\d)/, "").slice(0, 5); S.dab.kp.set(kc, v); e.target.closest("[data-dkpc]").querySelector(".rp-kpv").textContent = v; return; }
+  if (e.target.closest(".rp-kpv") && kc) { S.dab.kp.delete(kc); e.target.textContent = ""; return; }
+  if (e.target.closest("[data-dkpok]") && kc) { const v = S.dab.kp.get(kc); if (v == null || v === "") return toast("Marque la cantidad con los números."); const y = S.dab.res?.filas.find(z => z.c === kc); dabPoner(kc, +v, +v === y?.sug ? "ok" : "cam"); }
+});
+$("dabOk").addEventListener("click", dabCalcular);
+$("dabSuc").addEventListener("change", () => { S.dab.res = null; $("dabMarca").textContent = ""; if ($("dabSuc").value) dabCalcular(); else pintarDab(); });
+$("dabDiasB").addEventListener("click", e => { const b = e.target.closest("[data-dabd]"); if (!b) return; $("dabDias").value = b.dataset.dabd; if (S.dab.res) dabCalcular(); else pintarDab(); });
+$("dabNB").addEventListener("click", e => { const b = e.target.closest("[data-dabn]"); if (!b) return; $("dabN").value = b.dataset.dabn; if (S.dab.res) dabCalcular(); else pintarDab(); });
+["dabDias", "dabN"].forEach(id => $(id).addEventListener("change", () => { if (S.dab.res) dabCalcular(); }));
+$("dabVer").addEventListener("change", pintarDab); $("dabQ").addEventListener("input", pintarDab);
+$("dabTodos").addEventListener("click", () => { const l = dabVis().filter(y => !dabDec(y.c)); if (!l.length) return toast("No hay productos sin decidir con estos filtros.");
+  if (!confirm(`¿Poner CONFORME lo recomendado en ${l.length} productos (los que se ven y aún no tienen decisión)?`)) return;
+  for (const y of l) S.dab.dec.set(y.c, { q: y.sug, de: "ok", por: S.perfil?.nombre || S.perfil?.usuario || "", fecha: new Date().toISOString() }); dabGuardar(); pintarDab(); });
+$("dabNueva").addEventListener("click", () => { if (!S.dab.suc) return; if (!confirm(`¿Empezar una atención nueva para ${corto(S.dab.suc)}? Se borran las decisiones guardadas de esta sucursal.`)) return;
+  S.dab.dec = new Map(); dabGuardar(); pintarDab(); });
+$("dabXlsR").addEventListener("click", () => { const R = S.dab.res; if (!R) return; const l = R.filas.filter(y => (+dabDec(y.c)?.q || 0) > 0); if (!l.length) return toast("Todavía no hay cantidades decididas.");
+  const filas = l.map(y => ({ y, a: auxDe(y.c, y.l) || 0 })).sort((p, q) => (p.a || 99) - (q.a || 99) || p.y.l.localeCompare(q.y.l, "es") || p.y.n.localeCompare(q.y.n, "es"))
+    .map(({ y, a }) => ({ "Código": y.c, Medicamento: y.n, Laboratorio: labAbr(y.l), Auxiliar: auxTxt(a), Cantidad: dabDec(y.c).q }));
+  excelDe(filas, "Resumen", "resumen_" + corto(R.f).toLowerCase().replace(/\W+/g, "_")); });
+$("dabXls").addEventListener("click", () => { const R = S.dab.res; if (!R) return; const l = dabVis(); if (!l.length) return toast("No hay nada para descargar.");
+  const r1 = v => Math.round(v * 10) / 10;
+  excelDe(l.map(y => { const d = dabDec(y.c); return { "Código": y.c, Medicamento: y.n, Laboratorio: y.l, Auxiliar: auxTxt(auxDe(y.c, y.l)), "Stock sucursal": r1(y.st), "Stock droguería": r1(y.drog),
+    [`Vendió ${R.N} días`]: r1(y.ven), [`Reporte (${R.N} d − stock)`]: y.qR, "Módulo sucursal": y.qM, [`Planificador (${R.D} d)`]: y.qP, Recomienda: y.rec, "Sale de": y.de, "Alcanza (droguería)": y.puede,
+    "Decisión final": d ? d.q : "", "Cómo": d ? (d.de === "ok" ? "conforme" : d.de === "no" ? "no se envía" : "cambiado") : "sin decidir",
+    "Notas y comentarios": rpNotas(R.f, y.c).map(n => n.t).join(" · "), "Por qué": [...(y.x ? plPorque(y.x) : []), ...y.por].join(" · ") }; }), "Daniel", "daniel_" + corto(R.f).toLowerCase().replace(/\W+/g, "_")); });
 /* ===================== LOTES Y VENCIMIENTOS =====================
    El reporte «Stock Productos por Laboratorio Lotes» (Código, Descripción, C-Lab, C-Lote, F-Vencimiento, Stk-E, Stk-F) se guarda en
    proy_config/lotes = { archivo, subido, porNombre, filas: JSON [[código, nombre, laboratorio, lote, "AAAA-MM-DD", stkE, stkF], …] }. */

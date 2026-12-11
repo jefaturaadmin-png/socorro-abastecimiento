@@ -560,6 +560,8 @@
     guardarCfg(); return true;
   };
   window.filaAtencion = (c, f) => calcular().porProd.get(c)?.red.find(r => r.f === f) || null;
+  // TODO lo que pide el módulo de una sucursal (lo mismo que su Excel), para «Daniel Abastecimiento»: pide (sin límite de droguería), lo que le toca de droguería y la nota
+  window.atencionSuc = f => calcular().filas.filter(r => r.f === f).map(r => ({ c: r.p.c, pide: (r.krV ? r.krPide : r.pide) || 0, drog: r.drog ?? null, nota: r.nota || '' }));
   window.publicarExtras = async () => {
     for (let i = 0; i < 240 && !(S.P && S.db && !S.ejemplo); i++) await new Promise(r => setTimeout(r, 500));
     if (!S.P || S.ejemplo) return { errores: ['los datos de la proyección no terminaron de cargar'], hechos: [] };

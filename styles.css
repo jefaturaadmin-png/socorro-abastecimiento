@@ -949,3 +949,11 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .rp-nota.nota { background: #fff9db; color: #7a5b00; border-left: 3px solid #fab005 } #plTabla td.rp-notas { min-width: 200px; max-width: 280px }
 #plTabla tr.pl-f td { background: #fff8e6 } #plTabla td.pl-rep { min-width: 360px } .pl-r { display: inline-block; margin: 2px 3px; padding: 2px 7px; border-radius: 6px; font-size: 11.5px; background: #e3f4e6; color: #1f7a2e; white-space: nowrap }
 .pl-r.par { background: #fff1d6; color: #8a5a00 } .pl-r.no { background: #fde4e1; color: #b3261e } .pl-r small { opacity: .75 }
+/* Daniel Abastecimiento */
+#vDab .wrap.ancho { max-width: 100%; padding-inline: clamp(10px, 2vw, 40px) }
+#dabTabla { width: 100% } #dabTabla thead th { position: sticky; top: 0; z-index: 2; background: #eef2f8; line-height: 1.2 } #dabTabla th, #dabTabla td { padding: 7px 8px; font-size: 12.5px }
+#dabTabla td.p { min-width: 190px; max-width: 260px } #dabTabla td.pl-pq { font-size: 11.5px; min-width: 240px; line-height: 1.35 } #dabTabla td.rp-notas { min-width: 190px; max-width: 280px }
+#dabTabla td.dab-rec { background: #eef6ff; min-width: 110px } #dabTabla td.dab-rec b { font-size: 15px } .dab-otras { margin-top: 4px; text-align: left } .dab-otras .pl-r { font-size: 10.5px; padding: 1px 5px }
+#dabTabla td.dab-dec { min-width: 200px } #dabTabla .dab-dec .rp-eleg { flex-wrap: wrap } .dab-q { font-size: 16px; color: #1f7a2e }
+#dabTabla tr.dab-ok td { background: #f1faf3 } #dabTabla tr.dab-u td { background: #f8f0ff } #dabTabla tr.dab-ok td.dab-rec, #dabTabla tr.dab-u td.dab-rec { background: #e8f0fb }
+#dabTabla tr.rf-forz td { background: #ffe8cc } #dabTabla tr.dab-n td { background: #fff8db }
