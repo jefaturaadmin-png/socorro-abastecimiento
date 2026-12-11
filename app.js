@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612111200";
+const VERSION_PROY = "202612111400";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2099,7 +2099,7 @@ function plCalcular(o, LT, R) {
   for (const r of [...(S.rp?.sucs || []), ...(S.rp?.arch || [])]) { if (!r.suc) continue; const pre = rpElKey(r, "");
     const qr = new Map(r.items.map(it => { const fr = +it.fr || +(S.karProd?.[it.c]?.[1]) || 0; return [it.c, redPed(it.ce + (fr ? it.cf / fr : 0) - it.se - (fr ? it.sf / fr : 0))]; }));
     for (const [k, el] of S.rpEleg || []) { if (!k.startsWith(pre) || !rpElMan(el) || el.q == null) continue; const c = k.slice(pre.length), base = qr.get(c) ?? 0, q = +el.q || 0;
-      if (q === base) continue; const x = cor.get(r.suc + "|" + c) || cor.set(r.suc + "|" + c, { up: 0, down: 0 }).get(r.suc + "|" + c); if (q > base) x.up++; else x.down++; } }
+      if (q === base || q === 0) continue; const x = cor.get(r.suc + "|" + c) || cor.set(r.suc + "|" + c, { up: 0, down: 0 }).get(r.suc + "|" + c); if (q > base) x.up++; else x.down++; } }
   // ABC: lo que deja cada producto en la red (12 meses, a costo; si no hay costo, por unidades)
   const val = new Map();
   for (const p of o.p) { let u = 0; for (const f of farms) { const h = p.hf?.[f]; if (!h) continue; const o2 = off - h.length; for (const m of hm.slice(-12)) { const v = h[hmAll.indexOf(m) - o2]; if (v > 0) u += v; } }
@@ -2161,7 +2161,7 @@ function plCalcular(o, LT, R) {
     if (l.reduce((a, x) => a + x.nec, 0) <= d) { for (const x of l) x.env = x.nec; continue; }
     for (const x of l) x.lim = true; let q = d;
     while (q > 0) { let b = null, bc = Infinity; for (const x of l) { if (x.env >= x.nec) continue; const cv = (x.stk + x.env) / Math.max(x.fc, 1e-6); if (cv < bc) { bc = cv; b = x; } } if (!b) break; b.env++; q--; } }
-  return { filas, farms, hm, hasta, H };
+  return { filas, farms, hm, hasta, H, D: R, LT };
 }
 const plPorque = x => { const t = [];
   if (x.met === "nuevo") t.push("🆕 producto nuevo en la sucursal: con la venta por día");
@@ -2174,9 +2174,11 @@ const plPorque = x => { const t = [];
   return t; };
 function plVis() { if (!S.pl) return []; const suc = $("plSuc").value, v = $("plVer").value, c1 = $("plCla").value, q = norm($("plQ").value).trim();
   return S.pl.filas.filter(x => (!suc || x.f === suc) && (!c1 || x.cl.includes(c1)) && (!q || norm(`${x.c} ${x.n}`).includes(q)) &&
-    (v === "nec" ? x.nec > 0 : v === "now" ? x.qNow > 0 : v === "q90" ? x.dQ > 0 : v === "apr" ? x.ns !== x.nsB || x.bias : v === "falta" ? x.nec > x.env : true)); }
+    (v === "nec" ? x.nec > 0 : v === "at" ? x.env > 0 : v === "now" ? x.qNow > 0 : v === "q90" ? x.dQ > 0 : v === "apr" ? x.ns !== x.nsB || x.bias : v === "falta" ? x.nec > x.env : true)); }
 function pintarPlan() {
-  if (S.vista !== "vPlan") return; rpPrepararVentas(); cargarCatalogo(); cargarPedidos(); escucharRp();
+  if (S.vista !== "vPlan") return; rpPrepararVentas(); cargarCatalogo(); cargarPedidos(); escucharRp(); escucharRpNotas(); escucharAsig();
+  if (!S.sg.env && !S.sg.cargando) sgCargarEnvios().then(() => { if (S.vista === "vPlan") pintarPlan(); }).catch(() => {});
+  $("plDiasB").querySelectorAll("button").forEach(b => b.classList.toggle("act", b.dataset.pld === $("plR").value));
   if (!$("plSuc").options.length) $("plSuc").innerHTML = '<option value="">Todas</option>' + FARMACIAS.filter(f => /^ALMACEN /.test(f)).map(f => `<option value="${esc(f)}">${esc(corto(f))}</option>`).join("");
   const R = S.pl; if (!R) { $("plRes").innerHTML = ""; $("plTabla").innerHTML = '<tbody><tr class="vacia"><td>Presione «Calcular» (lee el historial de ventas del kardex; tarda unos segundos).</td></tr></tbody>'; return; }
   const suc = $("plSuc").value, base = R.filas.filter(x => !suc || x.f === suc);
@@ -2191,7 +2193,9 @@ function pintarPlan() {
     [nf(base.filter(x => x.qNow > 0).length), "Quebrados ahora (vendía y hoy tiene 0)", "rojo"],
     [nf(base.filter(x => x.dQ > 0).length), `Con quiebre en 90 días · venta perdida ~S/ ${nf(Math.round(perdS))}`, "amb"],
     [nf(base.filter(x => x.ns !== x.nsB || x.bias).length), "Aprendieron (urgencias, quiebres, correcciones, su error)", "azul"],
-    [nf(env), `Unidades a enviar (${nf(base.filter(x => x.env > 0).length)} productos)`, ""], [nf(falta), "Unidades que faltan en droguería (comprar)", falta ? "rojo" : ""]]
+    [nf(base.reduce((a, x) => a + x.nec, 0)), `Lo que piden para ${R.D} días${R.LT ? ` (+${R.LT} que tarda en llegar)` : ""} · ${nf(base.filter(x => x.nec > 0).length)} productos`, ""],
+    [nf(env), `✅ Lo que REALMENTE se atiende (con lo que hay en droguería) · ${nf(base.filter(x => x.env > 0).length)} productos · S/ ${nf(Math.round(base.reduce((a, x) => a + x.env * x.k, 0)))}`, "verde"],
+    [nf(falta), `No alcanza en droguería (comprar) · ${nf(base.filter(x => x.nec > x.env).length)} productos`, falta ? "rojo" : ""]]
     .map(([b, t, k]) => `<div class="card ent-card"><b>${b}</b><small>${k ? `<span class="chip ${k}">${esc(t)}</span>` : esc(t)}</small></div>`).join("");
   // disponibilidad por sucursal
   if (!suc) { const P = new Map(); for (const x of R.filas) { if (!(x.fc * 30 >= .5)) continue; const s = P.get(x.f) || P.set(x.f, [0, 0]).get(x.f); s[0]++; if (x.stk >= 1) s[1]++; }
@@ -2200,13 +2204,14 @@ function pintarPlan() {
   const l = plVis().sort((a, b) => (b.qNow > 0) - (a.qNow > 0) || (b.nec > 0) - (a.nec > 0) || (a.cob ?? 1e9) - (b.cob ?? 1e9) || b.fc - a.fc);
   const n1 = v => nf(Math.round(v * 10) / 10), uno = !!suc;
   $("plEst").textContent = `Ventas de ${R.hm[0] || ""} a ${R.hm[R.hm.length - 1] || ""} · kardex hasta ${R.hasta} · ${nf(l.length)} filas${l.length > 1500 ? " (se ven 1 500; el Excel trae todas)" : ""}`;
-  $("plTabla").innerHTML = `<thead><tr>${uno ? "" : "<th>Sucursal</th>"}<th>Producto</th><th>Clase</th><th class="der">Venta/mes (pronóstico)</th><th class="der">Nivel de servicio</th><th class="der">Colchón</th><th class="der">Objetivo</th><th class="der">Stock</th><th class="der">Necesita</th><th class="der">Se envía</th><th class="der">Solo promedio</th><th>Por qué</th></tr></thead><tbody>` +
+  $("plTabla").innerHTML = `<thead><tr>${uno ? "" : "<th>Sucursal</th>"}<th>Producto</th><th>Clase</th><th class="der">Venta/mes (pronóstico)</th><th class="der">Nivel de servicio</th><th class="der">Colchón</th><th class="der">Objetivo</th><th class="der">Stock</th><th class="der">Pide (${R.D} días)</th><th class="der">Se atiende</th><th class="der">Solo promedio</th><th>Notas y comentarios</th><th>Por qué</th></tr></thead><tbody>` +
     (l.length ? l.slice(0, 1500).map(x => `<tr class="${x.qNow ? "pl-q" : x.ns !== x.nsB || x.bias ? "pl-a" : ""}">${uno ? "" : `<td><b>${esc(corto(x.f))}</b></td>`}<td class="p"><a href="#" data-fichap="${esc(x.c)}" data-fichaf="${esc(x.f)}"><b>${esc(x.n)}</b></a><br><small class="muted">${esc(x.c)}</small></td>
       <td><span class="chip ${x.cl[0] === "A" ? "verde" : x.cl[0] === "B" ? "azul" : ""}">${x.cl}</span></td><td class="der">${n1(x.fc * 30)}</td><td class="der">${Math.round(x.ns * 1000) / 10}%</td><td class="der">${n1(x.col)}</td><td class="der">${n1(x.obj)}</td>
       <td class="der ${x.stk < 1 ? "rojo-t" : ""}"><b>${n1(x.stk)}</b>${x.qNow ? `<small class="rojo-t"><br>sin stock hace ${x.qNow} d</small>` : ""}</td><td class="der"><b>${nf(x.nec)}</b></td>
       <td class="der ${x.env < x.nec ? "rojo-t" : ""}"><b>${nf(x.env)}</b>${x.nec > 0 ? `<small class="muted"><br>drog. ${nf(x.drog ?? 0)}</small>` : ""}</td><td class="der muted">${nf(x.simple)}</td>
+      <td class="rp-notas">${rpNotas(x.f, x.c).map(n => `<div class="rp-nota ${n.k}">${esc(n.t)}${n.q ? ` <small>${esc(n.q)}</small>` : ""}</div>`).join("")}</td>
       <td class="pl-pq">${plPorque(x).map(t => `<div>${esc(t)}</div>`).join("")}</td></tr>`).join("")
-      : `<tr class="vacia"><td colspan="12">Nada con estos filtros.</td></tr>`) + "</tbody>";
+      : `<tr class="vacia"><td colspan="13">Nada con estos filtros.</td></tr>`) + "</tbody>";
 }
 $("plOk").addEventListener("click", async () => {
   const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
@@ -2216,24 +2221,26 @@ $("plOk").addEventListener("click", async () => {
   if (!S.karStock) est("Leyendo el stock del kardex…"); for (let i = 0; i < 60 && !S.karStock; i++) await new Promise(ok => setTimeout(ok, 500));
   est("Leyendo urgencias y correcciones…"); try { await Promise.race([S.pedListo, new Promise(ok => setTimeout(ok, 8000))]); } catch {}
   est("Calculando…"); await new Promise(ok => setTimeout(ok, 30));
-  const LT = Math.max(0, +$("plLT").value || 0), R = Math.max(1, +$("plR").value || 7);
+  const LT = Math.max(0, +$("plLT").value || 0), R = Math.max(1, Math.round(+$("plR").value || 7));
   try { S.pl = plCalcular(o, LT, R); } catch (e) { console.error(e); return est("Error al calcular: " + (e.message || e)); }
   pintarPlan();
 });
 ["plSuc", "plVer", "plCla"].forEach(id => $(id).addEventListener("change", pintarPlan)); $("plQ").addEventListener("input", pintarPlan);
-["plLT", "plR"].forEach(id => $(id).addEventListener("change", () => { if (S.pl) $("plOk").click(); }));
+["plLT", "plR"].forEach(id => $(id).addEventListener("change", () => { if (S.pl) $("plOk").click(); else pintarPlan(); }));
+$("plDiasB").addEventListener("click", e => { const b = e.target.closest("[data-pld]"); if (!b) return; $("plR").value = b.dataset.pld; $("plR").dispatchEvent(new Event("change")); });
 $("plXls").addEventListener("click", () => { const l = plVis(); if (!l.length) return toast("Primero presione «Calcular».");
   const r1 = v => Math.round(v * 10) / 10;
   const fila = x => ({ Sucursal: corto(x.f), "Código": x.c, Producto: x.n, Clase: x.cl, "Método elegido": x.met === "nuevo" ? "Producto nuevo" : PL_MET[x.met]?.n || "", "Acierto del pronóstico": x.prec == null ? "" : Math.round(x.prec * 100) + "%",
     "Venta/mes (pronóstico)": r1(x.fc * 30), "Nivel de servicio": Math.round(x.ns * 1000) / 10 + "%", "Colchón": r1(x.col), Objetivo: r1(x.obj), Stock: r1(x.stk), "Días sin stock (90 d)": x.dQ, "Venta perdida estimada": r1(x.perdT),
-    Necesita: x.nec, "Se envía": x.env, "Stock droguería": x.drog ?? "", "Solo promedio (sin colchón)": x.simple, "Por qué": plPorque(x).join(" · ") });
+    [`Pide (${S.pl.D} días)`]: x.nec, "Se atiende": x.env, "No alcanza (comprar)": Math.max(0, x.nec - x.env), "Stock droguería": x.drog ?? "", "Solo promedio (sin colchón)": x.simple,
+    "Notas y comentarios": rpNotas(x.f, x.c).map(n => n.t + (n.q ? ` (${n.q})` : "")).join(" · "), "Por qué": plPorque(x).join(" · ") });
   const como = [["1. Clasificación", "ABC: A = el 80% de lo que deja la red (a costo), B = el siguiente 15%, C = el resto. XYZ: X = venta pareja, Y = sube y baja, Z = salteada."],
     ["2. Pronóstico", "Prueba 6 métodos pronosticando los 3 últimos meses como si no los conociera, y usa el que menos se equivocó en cada producto y sucursal."],
     ["3. Venta perdida", "Si pasó días seguidos sin vender cuando lo normal era vender (o hoy tiene 0), suma lo que habría vendido. Así no aprende a mandar menos al que se quiebra."],
     ["4. Aprende de su error", "Si los 3 meses se quedó corto (o se pasó) más de 15%, corrige el pronóstico para ese lado."],
     ["5. Aprende de ustedes", "Urgencias en 90 días, quiebres y cantidades que suben a mano en Reposición por reportes: suben su nivel de servicio. Si se las bajan, baja."],
     ["6. Colchón", "Nivel de servicio de su clase (AX 99%, AY 98%, AZ 97%, BX 98%, BY 97%, BZ 95%, CX 95%, CY 93%, CZ 90%) × el error del pronóstico en los días hasta el próximo envío."],
-    ["7. Envío", `Objetivo = venta de ${S.pl.H} días (tarda en llegar + cada cuántos días se envía) + colchón. Necesita = objetivo − stock. Si droguería no alcanza, primero a la que se quedaría sin stock antes.`]].map(([a, b]) => ({ Paso: a, "Cómo funciona": b }));
+    ["7. Envío", `Objetivo = venta de ${S.pl.H} días (${S.pl.D} días que se atienden${S.pl.LT ? ` + ${S.pl.LT} que tarda en llegar` : ""}) + colchón. Pide = objetivo − stock. Se atiende = lo que alcanza en droguería. Si droguería no alcanza, primero a la que se quedaría sin stock antes.`]].map(([a, b]) => ({ Paso: a, "Cómo funciona": b }));
   excelHojas([["Plan", l.map(fila)], ["Cómo funciona", como]], "planificador_inteligente"); });
 /* ===================== LOTES Y VENCIMIENTOS =====================
    El reporte «Stock Productos por Laboratorio Lotes» (Código, Descripción, C-Lab, C-Lote, F-Vencimiento, Stk-E, Stk-F) se guarda en
@@ -3573,8 +3580,8 @@ function rpComparar() {
 const RESP_TXT_RP = { si_requiere: "Sí se requiere", no_requiere: "No se requiere en esta sucursal", no_se_mueve: "No se mueve", otro_medicamento: "Existe otro producto en su cambio", otros: "Otro" };
 function escucharRpNotas() {
   if (S.rpNotSub) return; S.rpNotSub = true; S.rpN = { gest: new Map(), resp: new Map(), bat: new Map(), reemp: new Map() };
-  const vivo = (col, k) => S.subs.push(onSnapshot(collection(db, col), sn => { S.rpN[k] = new Map(sn.docs.map(d => [d.id, d.data()])); if (S.vista === "vRep") pintarRpCmp(); }, () => {}));
-  vivo("gestion", "gest"); vivo("atencion_resp", "resp"); vivo("bloq_aten", "bat"); vivo("reemplazos", "reemp");
+  const vivo = (col, k) => S.subs.push(onSnapshot(collection(db, col), sn => { S.rpN[k] = new Map(sn.docs.map(d => [d.id, d.data()])); if (S.vista === "vRep") pintarRpCmp(); else if (S.vista === "vPlan") pintarPlan(); }, () => {}));
+  vivo("gestion", "gest"); vivo("atencion_nota", "nota"); vivo("atencion_resp", "resp"); vivo("bloq_aten", "bat"); vivo("reemplazos", "reemp");
   // observaciones de RECEPCIÓN DE PEDIDOS (lo que marca la sucursal al recibir: no llegó, llegó menos, vencido…) de los últimos 120 días
   S.subs.push(onSnapshot(query(collection(db, "entrega_resp"), where("dia", ">=", new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10))), sn => {
     const m = new Map(); for (const d of sn.docs) { const x = d.data(); if (x.anulado || (x.estado === "ok" && !x.nota)) continue;
@@ -3612,6 +3619,8 @@ function rpNotas(suc, c) {
   for (const x of (suc && N.rec?.get(suc + "|" + c)) || []) {
     const est = x.x === "extra" ? "Llegó sin estar en la lista" : x.x ? "Observación general" : (entEst(x.estado)?.[1] || x.estado || "");
     l.push({ t: "📦 Recepción: " + est + (x.q != null && x.q !== "" ? ` · llegó ${nf(+x.q)}` : "") + (x.nota ? ": " + x.nota : ""), q: [x.porNombre, x.dia ? x.dia.split("-").reverse().join("/") : ""].filter(Boolean).join(" · "), k: "rec" }); }
+  // NOTAS que se agregan con «➕ Nota» en el módulo de la sucursal (atencion_nota)
+  for (const x of (suc && N.nota?.get(suc + "__" + c)?.notas) || []) l.push({ t: "📝 " + (x.txt || ""), q: [x.por, x.fh ? new Date(x.fh).toLocaleDateString("es-PE") : ""].filter(Boolean).join(" · "), k: "nota" });
   const rv = N.reemp?.get(c); if (rv) l.push({ t: "🔁 Reemplazado por " + rv.nuevo + (rv.nNuevo ? " – " + rv.nNuevo : ""), q: "", k: "kr" });
   for (const [v, x] of N.reemp || []) if (x.nuevo === c) l.push({ t: "🔁 Reemplaza a " + v + (x.nViejo ? " – " + x.nViejo : ""), q: "", k: "kr" });
   return l;
