@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612120300";
+const VERSION_PROY = "202612120400";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2450,8 +2450,12 @@ const dabDec = c => S.dab.dec.get(c) || null;
 /* Lo que se atiende: lo recomendado, salvo que usted lo haya cambiado (o puesto ✕). */
 const dabCam = y => { const d = dabDec(y.c); return d && (d.de !== "ok" || +d.q !== y.sug) ? d : null; };
 const dabFin = y => { const d = dabCam(y); return d ? +d.q || 0 : y.sug || 0; };
+/* filtro por LÍNEA y FAMILIA (la misma clasificación del Kardex / Reposición por reportes) */
+const dabPasaClas = y => { const li = $("dabLin").value, fa = $("dabFam").value; if (!li && !fa) return true; const k = rpClasDe(y.n); return (!li || k.t === li) && (!fa || k.f === fa); };
+function dabOpcClas() { const R = S.dab.res; if (!R) return; for (const [k, id] of [["t", "dabLin"], ["f", "dabFam"]]) { const act = $(id).value, v = [...new Set(R.filas.map(y => rpClasDe(y.n)[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
+  $(id).innerHTML = `<option value="">Todas</option>` + v.map(o => `<option ${o === act ? "selected" : ""}>${esc(o)}</option>`).join(""); } }
 function dabVis() { const R = S.dab.res; if (!R) return []; const v = $("dabVer").value, q = norm($("dabQ").value).trim();
-  return R.filas.filter(y => (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q)) && (v === "" ? true : v === "pend" ? !dabCam(y) && dabFin(y) > 0 : v === "van" ? dabFin(y) > 0 : v === "dec" ? !!dabCam(y) : v === "urg" ? !!y.u : v === "nota" ? y.nt?.length :
+  return R.filas.filter(y => (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q)) && dabPasaClas(y) && (v === "" ? true : v === "pend" ? !dabCam(y) && dabFin(y) > 0 : v === "van" ? dabFin(y) > 0 : v === "dec" ? !!dabCam(y) : v === "urg" ? !!y.u : v === "nota" ? y.nt?.length :
     v === "rec" ? y.rec > 0 : v === "cero" ? !(y.rec > 0) : v === "dif" ? new Set([y.qP, y.qR, y.qM].filter(n => n > 0)).size > 1 || (y.qP > 0) !== (y.qR > 0 || y.qM > 0) : v === "falta" ? y.puede < y.rec : true))
     .sort((a, b) => (!!b.u - !!a.u) || (b.rec > 0) - (a.rec > 0) || a.l.localeCompare(b.l, "es") || a.n.localeCompare(b.n, "es")); }
 function pintarDab() {
@@ -2467,6 +2471,8 @@ function pintarDab() {
     [nf(uT), `unidades a enviar · S/ ${nf(Math.round(cos))}`, "verde", "van"], [nf(all.filter(y => y.u).length), "con urgencia (van sí o sí)", "rojo", "urg"],
     [nf(all.filter(y => y.nt?.length).length), "con notas o comentarios", "azul", "nota"], [nf(all.filter(y => y.puede < y.rec).length), "droguería no alcanza", "rojo", "falta"]]
     .map(([b, t, k, v], i) => `<button type="button" class="card ent-card${vv === v && (i !== 3) ? " act" : ""}" data-dabv="${v}" title="Ver solo estos en la lista"><b>${b}</b><small>${k ? `<span class="chip ${k}">${esc(t)}</span>` : esc(t)}</small></button>`).join("");
+  if (!S.rpClas && !S.dab.clasP) S.dab.clasP = window.cargarClasificacion?.().then(c => { S.rpClas = c; if (S.vista === "vDab") pintarDab(); }).catch(() => {});
+  dabOpcClas();
   $("dabModo").querySelectorAll("[data-dabm]").forEach(b => b.classList.toggle("act", b.dataset.dabm === S.dab.modo));
   if (S.dab.modo === "env") return dabPintarEnv();
   const l = dabVis(), n1 = v => nf(Math.round(v * 10) / 10);
@@ -2489,7 +2495,7 @@ function pintarDab() {
 }
 /* Lista final «A enviar»: lo que de verdad sale (recomendado + sus cambios), al día. */
 const dabEnvio = () => { const R = S.dab.res; if (!R) return []; const q = norm($("dabQ").value).trim();
-  return R.filas.filter(y => dabFin(y) > 0 && (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q))).map(y => ({ y, a: auxDe(y.c, y.l) || 0 }))
+  return R.filas.filter(y => dabFin(y) > 0 && dabPasaClas(y) && (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q))).map(y => ({ y, a: auxDe(y.c, y.l) || 0 }))
     .sort((p, r) => (p.a || 99) - (r.a || 99) || p.y.l.localeCompare(r.y.l, "es") || p.y.n.localeCompare(r.y.n, "es")); };
 function dabPintarEnv() { const R = S.dab.res, l = dabEnvio(), tot = l.reduce((a, { y }) => a + dabFin(y), 0);
   $("dabTabla").innerHTML = `<thead><tr><th>Código</th><th>Producto</th><th>Laboratorio</th><th>Auxiliar</th><th class="der">Cantidad</th><th>Cambiar</th></tr></thead><tbody>` +
@@ -2518,8 +2524,8 @@ $("dabRes").addEventListener("click", e => { const b = e.target.closest("[data-d
 $("dabDiasB").addEventListener("click", e => { const b = e.target.closest("[data-dabd]"); if (!b) return; $("dabDias").value = b.dataset.dabd; if (S.dab.res) dabCalcular(); else pintarDab(); });
 $("dabNB").addEventListener("click", e => { const b = e.target.closest("[data-dabn]"); if (!b) return; $("dabN").value = b.dataset.dabn; if (S.dab.res) dabCalcular(); else pintarDab(); });
 ["dabDias", "dabN"].forEach(id => $(id).addEventListener("change", () => { if (S.dab.res) dabCalcular(); }));
-$("dabVer").addEventListener("change", pintarDab); $("dabQ").addEventListener("input", pintarDab);
-$("dabXlsR").addEventListener("click", () => { const R = S.dab.res; if (!R) return; const l = R.filas.filter(y => dabFin(y) > 0); if (!l.length) return toast("No hay nada para enviar.");
+$("dabVer").addEventListener("change", pintarDab); $("dabLin").addEventListener("change", pintarDab); $("dabFam").addEventListener("change", pintarDab); $("dabQ").addEventListener("input", pintarDab);
+$("dabXlsR").addEventListener("click", () => { const R = S.dab.res; if (!R) return; const l = R.filas.filter(y => dabFin(y) > 0 && dabPasaClas(y)); if (!l.length) return toast("No hay nada para enviar.");
   const filas = l.map(y => ({ y, a: auxDe(y.c, y.l) || 0 })).sort((p, q) => (p.a || 99) - (q.a || 99) || p.y.l.localeCompare(q.y.l, "es") || p.y.n.localeCompare(q.y.n, "es"))
     .map(({ y, a }) => ({ "Código": y.c, Medicamento: y.n, Laboratorio: labAbr(y.l), Auxiliar: auxTxt(a), Cantidad: dabFin(y) }));
   excelDe(filas, "Resumen", "resumen_" + corto(R.f).toLowerCase().replace(/\W+/g, "_")); });
