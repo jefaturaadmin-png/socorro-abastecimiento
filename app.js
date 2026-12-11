@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612120200";
+const VERSION_PROY = "202612120300";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2176,7 +2176,7 @@ function plCalcular(o, LT, R) {
   // ---- REEMPLAZOS: lo que vendía el producto viejo se suma al nuevo (en la misma sucursal) y el viejo no se pide
   const N = S.rpN || {}, porFC = new Map(filas.map(x => [x.f + "|" + x.c, x]));
   for (const x of filas) { const rv = N.reemp?.get(x.c); if (!rv?.nuevo) continue; const y = porFC.get(x.f + "|" + String(rv.nuevo));
-    if (y) { y.fc += x.fc; y.mx = 0; y.regla.push(`🔁 se suma la venta de ${x.c} – ${x.n} (reemplazado): +${nf(Math.round(x.fc * 300) / 10)} al mes`); plObjNec(y, H); } }
+    if (y && x.fc * 30 >= .05) { y.fc += x.fc; y.mx = 0; y.regla.push(`🔁 se suma la venta de ${x.c} – ${x.n} (reemplazado): +${nf(Math.round(x.fc * 300) / 10)} al mes`); plObjNec(y, H); } }
   // ---- LO QUE DICEN LA SUCURSAL Y DROGUERÍA: bloqueos, reemplazos, respuestas y notas (la más reciente manda)
   for (const x of filas) plReglas(x, N);
   // ---- REPARTO del stock de droguería: si no alcanza, primero a la que se quedaría sin stock antes
