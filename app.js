@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612112300";
+const VERSION_PROY = "202612120000";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2330,10 +2330,11 @@ function dabEscuchar(f) {
   S.subs.push(() => { S.dab.un?.(); S.dab.un = null; S.dab.suc = ""; });
 }
 const dabGuardar = () => { clearTimeout(S.dab.tm); $("dabMarca").textContent = "guardando…"; S.dab.guardando = true;
-  S.dab.tm = setTimeout(async () => { try { await setDoc(doc(db, "proy_config", dabId(S.dab.suc)), { tipo: "dab", suc: S.dab.suc, datos: JSON.stringify([...S.dab.dec]), actualizado: new Date().toISOString() });
+  S.dab.tm = setTimeout(async () => { try { await setDoc(doc(db, "proy_config", dabId(S.dab.suc)), { tipo: "dab", suc: S.dab.suc, snap: S.dab.res?.id || "", datos: JSON.stringify([...S.dab.dec]), actualizado: new Date().toISOString() });
     $("dabMarca").textContent = "✓ guardado"; } catch (e) { $("dabMarca").textContent = ""; avisar(e); } finally { setTimeout(() => { S.dab.guardando = false; }, 1500); } }, 700); };
 async function dabCalcular() {
   const f = $("dabSuc").value; if (!f) return toast("Elija la sucursal.");
+  const ab = (S.dab.lista || []).find(e => !e.cerrada); if (ab && !confirm(`Ya hay una atención ABIERTA calculada el ${dabFh(ab.fecha)}. ¿Calcular de nuevo con los datos de hoy? Se reemplaza lo guardado de esa atención (los números que usted cambió se mantienen).`)) return;
   const D = Math.max(1, Math.round(+$("dabDias").value || 30)), N = Math.max(1, Math.round(+$("dabN").value || 30)), est = t => $("dabEst").textContent = t;
   const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
   est("Leyendo el historial de ventas…"); let o = null, w = null;
@@ -2383,17 +2384,69 @@ async function dabCalcular() {
     if (l.reduce((a, z) => a + z.nec, 0) <= d) { y.puede = y.rec; y.alc = true; continue; }
     let q = d; while (q > 0) { let b = null, bc = Infinity; for (const z of l) { if (z.env >= z.nec) continue; const cv = (z.stk + z.env) / Math.max(z.fc, 1e-6); if (cv < bc) { bc = cv; b = z; } } if (!b) break; b.env++; q--; }
     y.puede = l[0].env; y.alc = false; y.rep = l.slice(1).filter(z => z.nec > 0).map(z => ({ f: z.z.f, env: z.env, nec: z.nec, stk: z.stk })); }
-  for (const y of filas) y.sug = Math.min(y.rec, y.puede);
-  S.dab.res = { f, D, N, filas, hasta, desde, cubre }; dabEscuchar(f);
-  est(`Ventas hasta ${hasta} · reporte con la venta del ${desde.split("-").reverse().join("/")} al ${hasta.split("-").reverse().join("/")} (${N} días)${cubre ? "" : " ⚠️ el kardex guardado no tiene tantos días: se usa lo que hay"} · atender para ${D} días`);
-  pintarDab();
+  const r1 = v => Math.round((+v || 0) * 10) / 10;
+  for (const y of filas) { y.sug = Math.min(y.rec, y.puede);
+    // se CONGELA todo lo que se evaluó (ventas, notas, por qué): lo guardado no cambia después
+    try { y.vt = w.ventasRes(y.c, f) || null; } catch { y.vt = null; }
+    y.nt = rpNotas(f, y.c).map(n => ({ k: n.k, t: n.t, q: n.q || "" })); y.pq = [...(y.x ? plPorque(y.x) : []), ...y.por, ...(y.nota ? [`🏪 módulo: ${y.nota}`] : [])];
+    y.st = r1(y.st); y.drog = r1(y.drog); y.ven = r1(y.ven); delete y.x; delete y.otras; delete y.por; }
+  est("Guardando la atención…");
+  try { await dabGuardarSnap({ f, D, N, filas, hasta, desde, cubre }); } catch (e) { avisar(e); est("No se pudo guardar la atención: " + (e.message || e)); return; }
+  dabEscuchar(f); dabEstTxt(); pintarDab();
 }
+/* ---- Registro de atenciones: cada «Calcular» queda guardado TAL CUAL (proy_config/dabs_<SUC>_<id>_<parte>);
+   la lista está en proy_config/dabh_<SUC>; al CERRAR (🔒) sus cantidades pasan a proy_config/dabd_<SUC>_<id> y ya no se pueden cambiar. */
+const dabK = f => norm(f).replace(/[^A-Z0-9]+/g, "_");
+const dabQuien = () => S.perfil?.nombre || S.perfil?.usuario || "";
+const dabFh = t => t ? new Date(t).toLocaleString("es-PE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+async function dabLista(f) { const d = await getDoc(doc(db, "proy_config", "dabh_" + dabK(f))); let l = []; try { l = JSON.parse(d.data()?.lista || "[]"); } catch {} return l; }
+const dabListaGuardar = (f, l) => setDoc(doc(db, "proy_config", "dabh_" + dabK(f)), { tipo: "dabh", suc: f, lista: JSON.stringify(l), actualizado: new Date().toISOString() });
+async function dabGuardarSnap(R) {
+  const K = dabK(R.f), id = Date.now().toString(36), js = R.filas.map(y => JSON.stringify(y)), partes = []; let cur = [], len = 0;
+  for (const t of js) { if (len + t.length > 400000 && cur.length) { partes.push(cur); cur = []; len = 0; } cur.push(t); len += t.length + 1; } if (cur.length || !partes.length) partes.push(cur);
+  await Promise.all(partes.map((p, i) => setDoc(doc(db, "proy_config", `dabs_${K}_${id}_${i}`), { tipo: "dabs", suc: R.f, id, i, datos: "[" + p.join(",") + "]" })));
+  let l = await dabLista(R.f); const viejas = l.filter(e => !e.cerrada);   // la abierta anterior se reemplaza por este cálculo (los cambios de usted se mantienen)
+  const e = { id, fecha: new Date().toISOString(), por: dabQuien(), N: R.N, D: R.D, hasta: R.hasta, desde: R.desde, cubre: R.cubre, partes: partes.length, n: R.filas.length, cerrada: false };
+  l = [...l.filter(x => x.cerrada), e]; await dabListaGuardar(R.f, l);
+  for (const v of viejas) for (let i = 0; i < (v.partes || 1); i++) deleteDoc(doc(db, "proy_config", `dabs_${K}_${v.id}_${i}`)).catch(() => {});
+  S.dab.lista = l; S.dab.res = { ...R, ...e, f: R.f }; dabHistPintar();
+}
+async function dabCargar(f, e) {
+  const K = dabK(f), ds = await Promise.all(Array.from({ length: e.partes || 1 }, (_, i) => getDoc(doc(db, "proy_config", `dabs_${K}_${e.id}_${i}`))));
+  const filas = ds.flatMap(d => { try { return JSON.parse(d.data()?.datos || "[]"); } catch { return []; } });
+  if (e.cerrada) { S.dab.un?.(); S.dab.un = null; S.dab.suc = ""; const d = await getDoc(doc(db, "proy_config", `dabd_${K}_${e.id}`)); let l = []; try { l = JSON.parse(d.data()?.datos || "[]"); } catch {} S.dab.dec = new Map(l); S.dab.decT = d.data()?.actualizado || ""; }
+  S.dab.res = { ...e, f, filas }; if (!e.cerrada) dabEscuchar(f); dabEstTxt(); dabHistPintar(); pintarDab();
+}
+function dabEstTxt() { const R = S.dab.res; if (!R) return; const d = t => (t || "").split("-").reverse().join("/");
+  $("dabEst").innerHTML = (R.cerrada ? `<b class="rojo-t">🔒 Atención CERRADA el ${esc(dabFh(R.cerradaFecha))}${R.cerradaPor ? " por " + esc(R.cerradaPor) : ""}: solo lectura, no se puede cambiar.</b> `
+    : `<b>📝 Atención abierta</b> · calculada el ${esc(dabFh(R.fecha))}${R.por ? " por " + esc(R.por) : ""} (guardada tal cual; sus cambios se guardan solos) · `) +
+    esc(`ventas hasta ${d(R.hasta)} · reporte del ${d(R.desde)} al ${d(R.hasta)} (${R.N} días)${R.cubre === false ? " ⚠️ el kardex guardado no tenía tantos días" : ""} · atender para ${R.D} días`);
+  $("dabCerrar").hidden = !!R.cerrada; }
+function dabHistPintar() { const l = [...(S.dab.lista || [])].reverse(), R = S.dab.res;
+  $("dabHist").innerHTML = l.length ? l.map(e => `<option value="${esc(e.id)}"${R?.id === e.id ? " selected" : ""}>${e.cerrada ? "🔒" : "📝"} ${esc(dabFh(e.fecha))} · ${e.cerrada ? `cerrada · ${nf(e.prods || 0)} prod. · ${nf(e.uds || 0)} u.` : "abierta"}${e.por ? " · " + esc(e.por) : ""}</option>`).join("") : '<option value="">(todavía no hay)</option>'; }
+async function dabAbrirSuc(f) { S.dab.res = null; S.dab.lista = []; $("dabMarca").textContent = ""; $("dabEst").textContent = ""; $("dabCerrar").hidden = true; dabHistPintar(); pintarDab(); if (!f) return;
+  $("dabEst").textContent = "Buscando las atenciones guardadas…"; try { S.dab.lista = await dabLista(f); } catch (e) { avisar(e); }
+  if ($("dabSuc").value !== f) return; dabHistPintar(); const ab = S.dab.lista.find(e => !e.cerrada);
+  if (ab) return dabCargar(f, ab).catch(avisar);
+  $("dabEst").textContent = S.dab.lista.length ? "No hay atención abierta: presione «Calcular» para empezar una nueva (las anteriores están en «Atenciones guardadas»)." : "Presione «Calcular»: lo que salga quedará guardado tal cual."; }
+async function dabCerrar() { const R = S.dab.res; if (!R || R.cerrada) return; const van = R.filas.filter(y => dabFin(y) > 0), uds = van.reduce((a, y) => a + dabFin(y), 0);
+  if (!confirm(`¿CERRAR con candado 🔒 la atención de ${corto(R.f)}?\n\nSe envían ${nf(van.length)} productos (${nf(uds)} unidades).\nDespués ya no se podrá cambiar nada; queda guardada en «Atenciones guardadas».`)) return;
+  const K = dabK(R.f), ahora = new Date().toISOString();
+  try { clearTimeout(S.dab.tm);
+    await setDoc(doc(db, "proy_config", `dabd_${K}_${R.id}`), { tipo: "dabd", suc: R.f, id: R.id, datos: JSON.stringify([...S.dab.dec]), actualizado: ahora });
+    const l = await dabLista(R.f), e = l.find(x => x.id === R.id); if (!e) throw new Error("no se encontró la atención en el registro");
+    Object.assign(e, { cerrada: true, cerradaFecha: ahora, cerradaPor: dabQuien(), prods: van.length, uds }); await dabListaGuardar(R.f, l);
+    S.dab.un?.(); S.dab.un = null; S.dab.suc = ""; await setDoc(doc(db, "proy_config", dabId(R.f)), { tipo: "dab", suc: R.f, snap: "", datos: "[]", actualizado: ahora });
+    S.dab.lista = l; Object.assign(R, { cerrada: true, cerradaFecha: ahora, cerradaPor: e.cerradaPor, prods: van.length, uds }); dabEstTxt(); dabHistPintar(); pintarDab(); toast("🔒 Atención cerrada y guardada.");
+  } catch (x) { avisar(x); } }
+const dabVtTxt = r => { if (!r) return '<span class="muted">…</span>'; if (r.sin) return '<span class="muted">–</span>'; const n = v => v == null ? "–" : nf(Math.round(v * 10) / 10);
+  return `<span class="rp-vm">${(r.meses || []).map(([m, v]) => `${MES_C[+m.slice(5) - 1]} <b>${n(v)}</b>`).join(" · ")}</span>` + (r.conDias ? `<span class="rp-vs">${MES_C[+r.act.slice(5) - 1]}: ${(r.sem || []).map((v, i) => `S${i + 1} <b>${n(v)}</b>`).join(" · ") || "–"}</span>` : ""); };
 const dabDec = c => S.dab.dec.get(c) || null;
 /* Lo que se atiende: lo recomendado, salvo que usted lo haya cambiado (o puesto ✕). */
 const dabCam = y => { const d = dabDec(y.c); return d && (d.de !== "ok" || +d.q !== y.sug) ? d : null; };
 const dabFin = y => { const d = dabCam(y); return d ? +d.q || 0 : y.sug || 0; };
 function dabVis() { const R = S.dab.res; if (!R) return []; const v = $("dabVer").value, q = norm($("dabQ").value).trim();
-  return R.filas.filter(y => (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q)) && (v === "" ? true : v === "pend" ? !dabCam(y) && dabFin(y) > 0 : v === "dec" ? !!dabCam(y) : v === "urg" ? !!y.u : v === "nota" ? rpNotas(R.f, y.c).length :
+  return R.filas.filter(y => (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q)) && (v === "" ? true : v === "pend" ? !dabCam(y) && dabFin(y) > 0 : v === "dec" ? !!dabCam(y) : v === "urg" ? !!y.u : v === "nota" ? y.nt?.length :
     v === "rec" ? y.rec > 0 : v === "cero" ? !(y.rec > 0) : v === "dif" ? new Set([y.qP, y.qR, y.qM].filter(n => n > 0)).size > 1 || (y.qP > 0) !== (y.qR > 0 || y.qM > 0) : v === "falta" ? y.puede < y.rec : true))
     .sort((a, b) => (!!b.u - !!a.u) || (b.rec > 0) - (a.rec > 0) || a.l.localeCompare(b.l, "es") || a.n.localeCompare(b.n, "es")); }
 function pintarDab() {
@@ -2406,22 +2459,21 @@ function pintarDab() {
   const all = R.filas, cam = all.filter(y => dabCam(y)), van = all.filter(y => dabFin(y) > 0), uT = van.reduce((a, y) => a + dabFin(y), 0), cos = van.reduce((a, y) => a + dabFin(y) * (+(S.karProd?.[y.c]?.[2]) || 0), 0);
   $("dabRes").innerHTML = [[nf(all.length), "productos en la lista"], [nf(van.length), "productos que se atienden", "verde"], [nf(cam.length), "cambiados por usted", cam.length ? "amb" : ""],
     [nf(uT), `unidades a enviar · S/ ${nf(Math.round(cos))}`, "verde"], [nf(all.filter(y => y.u).length), "con urgencia (van sí o sí)", "rojo"],
-    [nf(all.filter(y => rpNotas(R.f, y.c).length).length), "con notas o comentarios", "azul"], [nf(all.filter(y => y.puede < y.rec).length), "droguería no alcanza", "rojo"]]
+    [nf(all.filter(y => y.nt?.length).length), "con notas o comentarios", "azul"], [nf(all.filter(y => y.puede < y.rec).length), "droguería no alcanza", "rojo"]]
     .map(([b, t, k]) => `<div class="card ent-card"><b>${b}</b><small>${k ? `<span class="chip ${k}">${esc(t)}</span>` : esc(t)}</small></div>`).join("");
   $("dabModo").querySelectorAll("[data-dabm]").forEach(b => b.classList.toggle("act", b.dataset.dabm === S.dab.modo));
   if (S.dab.modo === "env") return dabPintarEnv();
   const l = dabVis(), n1 = v => nf(Math.round(v * 10) / 10);
   $("dabMarca").textContent ||= S.dab.decT ? "decisiones del " + new Date(S.dab.decT).toLocaleString("es-PE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
   $("dabTabla").innerHTML = `<thead><tr><thead><tr><th>Producto</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th class="der">Stock suc.</th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Drog.</th><th>Notas y comentarios</th><th class="der">Reporte<br><small>${R.N} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${R.D} d</small></th><th class="der">Recomienda</th><th>Por qué</th></tr></thead><tbody>` +
-    (l.length ? l.slice(0, 1500).map(y => { const d = dabCam(y), x = y.x;
-      const pq = [...(x ? plPorque(x) : []), ...y.por, ...(y.nota ? [`🏪 módulo: ${y.nota}`] : [])];
-      return `<tr class="${d ? "dab-cam" : y.u ? "dab-u" : y.forz ? "rf-forz" : rpNotas(R.f, y.c).length ? "dab-n" : ""}"><td class="p"><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a><br><small class="muted">${esc(y.c)} · ${esc(y.l)}</small>${auxDe(y.c, y.l) ? ` <span class="chip azul">Aux. ${auxDe(y.c, y.l)}</span>` : ""}</td>
-      <td class="dab-dec">${d ? `<b class="dab-q">${nf(d.q)}</b> <small class="muted">${d.de === "no" ? "no se envía" : "cambiado"} (recomendaba ${nf(y.sug)})${d.por ? " · " + esc(d.por) : ""}</small> <button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Volver a lo recomendado">↺</button>`
-        : `<b class="dab-q ${y.sug > 0 ? "" : "muted"}">${nf(y.sug)}</b> <small class="muted">${y.sug > 0 ? "va así" : "no va"}</small><details class="dab-cb"><summary>cambiar</summary><div class="rp-eleg">${y.sug > 0 ? `<button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>` : ""}${dabTeclado(y.c)}</div></details>`}</td>
+    (l.length ? l.slice(0, 1500).map(y => { const d = dabCam(y), pq = y.pq || [], lk = R.cerrada;
+      return `<tr class="${d ? "dab-cam" : y.u ? "dab-u" : y.forz ? "rf-forz" : y.nt?.length ? "dab-n" : ""}"><td class="p"><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a><br><small class="muted">${esc(y.c)} · ${esc(y.l)}</small>${auxDe(y.c, y.l) ? ` <span class="chip azul">Aux. ${auxDe(y.c, y.l)}</span>` : ""}</td>
+      <td class="dab-dec">${d ? `<b class="dab-q">${nf(d.q)}</b> <small class="muted">${d.de === "no" ? "no se envía" : "cambiado"} (recomendaba ${nf(y.sug)})${d.por ? " · " + esc(d.por) : ""}</small>${lk ? "" : ` <button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Volver a lo recomendado">↺</button>`}`
+        : `<b class="dab-q ${y.sug > 0 ? "" : "muted"}">${nf(y.sug)}</b> <small class="muted">${y.sug > 0 ? "va así" : "no va"}</small>${lk ? "" : `<details class="dab-cb"><summary>cambiar</summary><div class="rp-eleg">${y.sug > 0 ? `<button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>` : ""}${dabTeclado(y.c)}</div></details>`}`}</td>
       <td class="der rp-stk ${y.st < 1 ? "rojo-t" : ""}"><b>${n1(y.st)}</b></td>
-      <td class="sg-vta">${rpVentasTxt(y.c, R.f)}</td>
+      <td class="sg-vta">${dabVtTxt(y.vt)}</td>
       <td class="der">${y.drog >= 1 ? `<b>${n1(y.drog)}</b>` : `<span class="rojo-t">${n1(y.drog)}</span>`}</td>
-      <td class="rp-notas">${rpNotas(R.f, y.c).map(n => `<div class="rp-nota ${n.k}">${esc(n.t)}${n.q ? ` <small>${esc(n.q)}</small>` : ""}</div>`).join("")}</td>
+      <td class="rp-notas">${(y.nt || []).map(n => `<div class="rp-nota ${n.k}">${esc(n.t)}${n.q ? ` <small>${esc(n.q)}</small>` : ""}</div>`).join("")}</td>
       <td class="der">${y.qR ? nf(y.qR) : '<span class="muted">0</span>'}${y.ven ? `<br><small class="muted">vendió ${n1(y.ven)}</small>` : ""}</td>
       <td class="der">${y.qM ? nf(y.qM) : '<span class="muted">0</span>'}</td>
       <td class="der">${y.qP ? nf(y.qP) : '<span class="muted">0</span>'}</td>
@@ -2437,28 +2489,28 @@ function dabPintarEnv() { const R = S.dab.res, l = dabEnvio(), tot = l.reduce((a
   $("dabTabla").innerHTML = `<thead><tr><th>Código</th><th>Producto</th><th>Laboratorio</th><th>Auxiliar</th><th class="der">Cantidad</th><th>Cambiar</th></tr></thead><tbody>` +
     (l.length ? l.map(({ y, a }) => { const d = dabCam(y); return `<tr class="${d ? "dab-cam" : ""}"><td>${esc(y.c)}</td><td><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a>${y.u ? ' <span class="chip rojo">urgencia</span>' : ""}</td><td>${esc(labAbr(y.l))}</td><td>${esc(auxTxt(a))}</td>
       <td class="der"><b class="dab-q">${nf(dabFin(y))}</b>${d ? `<br><small class="muted">recomendaba ${nf(y.sug)}</small>` : ""}</td>
-      <td>${d ? `<button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Volver a lo recomendado">↺</button>` : ""}<details class="dab-cb"><summary>cambiar</summary><div class="rp-eleg"><button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>${dabTeclado(y.c)}</div></details></td></tr>`; }).join("")
+      <td>${R.cerrada ? "🔒" : `${d ? `<button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Volver a lo recomendado">↺</button>` : ""}<details class="dab-cb"><summary>cambiar</summary><div class="rp-eleg"><button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>${dabTeclado(y.c)}</div></details>`}</td></tr>`; }).join("")
       + `<tr class="dab-tot"><td colspan="4"><b>Total: ${nf(l.length)} productos</b></td><td class="der"><b>${nf(tot)}</b></td><td></td></tr>`
       : `<tr class="vacia"><td colspan="6">Todavía no hay nada para enviar.</td></tr>`) + "</tbody>"; }
 $("dabModo").addEventListener("click", e => { const b = e.target.closest("[data-dabm]"); if (!b) return; S.dab.modo = b.dataset.dabm; pintarDab(); });
 const dabTeclado = c => `<span class="rp-kp" data-dkpc="${esc(c)}"><span class="rp-kpv" title="Clic para borrar">${esc(S.dab.kp.get(c) || "")}</span>${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(d => `<button type="button" data-dkp="${d}">${d}</button>`).join("")}<button type="button" class="rp-kpok" data-dkpok title="Guardar esta cantidad">↵</button></span>`;
-const dabPoner = (c, q, de) => { S.dab.dec.set(c, { q: Math.max(0, Math.round(q)), de, por: S.perfil?.nombre || S.perfil?.usuario || "", fecha: new Date().toISOString() }); S.dab.kp.delete(c); dabGuardar(); pintarDab(); };
+const dabPoner = (c, q, de) => { if (S.dab.res?.cerrada) return toast("🔒 Esta atención está cerrada: no se puede cambiar."); S.dab.dec.set(c, { q: Math.max(0, Math.round(q)), de, por: S.perfil?.nombre || S.perfil?.usuario || "", fecha: new Date().toISOString() }); S.dab.kp.delete(c); dabGuardar(); pintarDab(); };
 $("dabTabla").addEventListener("click", e => {
   const b = e.target.closest("[data-dab]"); if (b) return dabPoner(b.dataset.dab, +b.dataset.q, b.dataset.de);
-  const x = e.target.closest("[data-dabx]"); if (x) { S.dab.dec.delete(x.dataset.dabx); dabGuardar(); return pintarDab(); }
+  const x = e.target.closest("[data-dabx]"); if (x) { if (S.dab.res?.cerrada) return; S.dab.dec.delete(x.dataset.dabx); dabGuardar(); return pintarDab(); }
   const k = e.target.closest("[data-dkp]"), kc = e.target.closest("[data-dkpc]")?.dataset.dkpc;
   if (k && kc) { const v = ((S.dab.kp.get(kc) || "") + k.dataset.dkp).replace(/^0+(?=\d)/, "").slice(0, 5); S.dab.kp.set(kc, v); e.target.closest("[data-dkpc]").querySelector(".rp-kpv").textContent = v; return; }
   if (e.target.closest(".rp-kpv") && kc) { S.dab.kp.delete(kc); e.target.textContent = ""; return; }
   if (e.target.closest("[data-dkpok]") && kc) { const v = S.dab.kp.get(kc); if (v == null || v === "") return toast("Marque la cantidad con los números."); const y = S.dab.res?.filas.find(z => z.c === kc); dabPoner(kc, +v, +v === y?.sug ? "ok" : "cam"); }
 });
 $("dabOk").addEventListener("click", dabCalcular);
-$("dabSuc").addEventListener("change", () => { S.dab.res = null; $("dabMarca").textContent = ""; if ($("dabSuc").value) dabCalcular(); else pintarDab(); });
+$("dabSuc").addEventListener("change", () => dabAbrirSuc($("dabSuc").value));
+$("dabHist").addEventListener("change", () => { const f = $("dabSuc").value, e = (S.dab.lista || []).find(x => x.id === $("dabHist").value); if (f && e) { $("dabEst").textContent = "Abriendo la atención guardada…"; dabCargar(f, e).catch(avisar); } });
+$("dabCerrar").addEventListener("click", dabCerrar);
 $("dabDiasB").addEventListener("click", e => { const b = e.target.closest("[data-dabd]"); if (!b) return; $("dabDias").value = b.dataset.dabd; if (S.dab.res) dabCalcular(); else pintarDab(); });
 $("dabNB").addEventListener("click", e => { const b = e.target.closest("[data-dabn]"); if (!b) return; $("dabN").value = b.dataset.dabn; if (S.dab.res) dabCalcular(); else pintarDab(); });
 ["dabDias", "dabN"].forEach(id => $(id).addEventListener("change", () => { if (S.dab.res) dabCalcular(); }));
 $("dabVer").addEventListener("change", pintarDab); $("dabQ").addEventListener("input", pintarDab);
-$("dabNueva").addEventListener("click", () => { if (!S.dab.suc) return; if (!confirm(`¿Empezar una atención nueva para ${corto(S.dab.suc)}? Se borran los cambios que usted hizo en esta sucursal y todo vuelve a lo recomendado.`)) return;
-  S.dab.dec = new Map(); dabGuardar(); pintarDab(); });
 $("dabXlsR").addEventListener("click", () => { const R = S.dab.res; if (!R) return; const l = R.filas.filter(y => dabFin(y) > 0); if (!l.length) return toast("No hay nada para enviar.");
   const filas = l.map(y => ({ y, a: auxDe(y.c, y.l) || 0 })).sort((p, q) => (p.a || 99) - (q.a || 99) || p.y.l.localeCompare(q.y.l, "es") || p.y.n.localeCompare(q.y.n, "es"))
     .map(({ y, a }) => ({ "Código": y.c, Medicamento: y.n, Laboratorio: labAbr(y.l), Auxiliar: auxTxt(a), Cantidad: dabFin(y) }));
@@ -2468,7 +2520,7 @@ $("dabXls").addEventListener("click", () => { const R = S.dab.res; if (!R) retur
   excelDe(l.map(y => { const d = dabCam(y); return { "Código": y.c, Medicamento: y.n, Laboratorio: y.l, Auxiliar: auxTxt(auxDe(y.c, y.l)), "Stock sucursal": r1(y.st), "Stock droguería": r1(y.drog),
     [`Vendió ${R.N} días`]: r1(y.ven), [`Reporte (${R.N} d − stock)`]: y.qR, "Módulo sucursal": y.qM, [`Planificador (${R.D} d)`]: y.qP, Recomienda: y.rec, "Sale de": y.de, "Alcanza (droguería)": y.puede,
     "Se atiende": dabFin(y), "Cómo": d ? (d.de === "no" ? "no se envía" : "cambiado por usted") : "lo recomendado",
-    "Notas y comentarios": rpNotas(R.f, y.c).map(n => n.t).join(" · "), "Por qué": [...(y.x ? plPorque(y.x) : []), ...y.por].join(" · ") }; }), "Daniel", "daniel_" + corto(R.f).toLowerCase().replace(/\W+/g, "_")); });
+    "Notas y comentarios": (y.nt || []).map(n => n.t).join(" · "), "Por qué": (y.pq || []).join(" · ") }; }), "Daniel", "daniel_" + corto(R.f).toLowerCase().replace(/\W+/g, "_")); });
 /* ===================== LOTES Y VENCIMIENTOS =====================
    El reporte «Stock Productos por Laboratorio Lotes» (Código, Descripción, C-Lab, C-Lote, F-Vencimiento, Stk-E, Stk-F) se guarda en
    proy_config/lotes = { archivo, subido, porNombre, filas: JSON [[código, nombre, laboratorio, lote, "AAAA-MM-DD", stkE, stkF], …] }. */
