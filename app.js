@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612101400";
+const VERSION_PROY = "202612111000";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -3678,8 +3678,14 @@ function rfCalcular() {
         if (x.urg.at === false && x.urg.pend > 0) { x.urg.just = x.urg.pend; need = Math.max(need, x.urg.pend); min = Math.max(min, 1); x.noAcaba = false; } }
       if (x.man) { const el = S.rpEleg.get(rpElKey(r, x.c)); need = Math.max(need, el?.q || 0); min = Math.max(min, el?.q || 0); x.noAcaba = false; }
       if (x.asigQ) { need = Math.max(need, x.asigQ); min = Math.max(min, 1); x.noAcaba = false; }
+      // EL ESTUDIO DA 0 PERO EL REPORTE O SU EXCEL DICEN QUE SÍ: se pone para atender (pintado de naranja).
+      // Solo el reporte → lo del reporte; solo su Excel → lo de su Excel; los dos → el punto medio. Droguería lo limita en el reparto
+      x.forz = 0;
+      if (!(need > 0) && fija?.q == null && (x.qr > 0 || x.qe > 0)) {
+        const f = x.qr > 0 && x.qe > 0 ? Math.max(1, Math.round((x.qr + x.qe) / 2)) : x.qr > 0 ? x.qr : x.qe;
+        need = f; min = Math.max(min, 1); x.noAcaba = false; x.forz = f; }
       if (fija?.q != null) { const rec = Math.max(0, Math.floor(stock - (+fija.st0 || 0) + 1e-9)); need = Math.max(0, Math.round(+fija.q || 0) - rec); min = need; por = "✋ cantidad fija"; }
-      if (bloq) { need = 0; min = 0; por = bloq; }
+      if (bloq) { need = 0; min = 0; por = bloq; x.forz = 0; }
       min = Math.min(min, need);
       const row = { ...x, r, suc, T, N, stock, dem, d, need, min, bloq, fija: fija?.q != null, por, prop: need, lim: false, reparto: "" };
       filas.push(row); (porCod.get(x.c) || porCod.set(x.c, []).get(x.c)).push(row);
@@ -3736,6 +3742,7 @@ const rfQf = x => { const k = rfKey(x); if (S.rfEd.has(k)) return S.rfEd.get(k);
 function rfPorque(x) {
   const n2 = v => nf(Math.round(v * 100) / 100), t = [];
   if (x.bloq) return x.bloq;
+  if (x.forz) t.push(`🟧 el estudio daba 0, pero ${x.qr > 0 && x.qe > 0 ? `el reporte dice ${nf(x.qr)} y su Excel ${nf(x.qe)}: se pone el punto medio` : x.qr > 0 ? `el reporte dice ${nf(x.qr)}` : `su Excel dice ${nf(x.qe)}`}: se atiende ${nf(x.forz)}${x.lim ? " (hasta lo que alcanza en droguería)" : ""}`);
   if (x.resp) t.push("💬 sucursal: " + x.resp + (x.dem.conserv ? ` → se toma solo su mes normal (${nf(Math.round((x.dem.med || 0) * 10) / 10)})` : ""));
   if (x.dem.atip) t.push(`último mes atípico (${nf(Math.round(x.dem.ult * 10) / 10)}): se toma su mes normal (${nf(Math.round(x.dem.med * 10) / 10)})`);
   if (x.fija) t.push("✋ cantidad fija (Kardex)");
@@ -3762,7 +3769,7 @@ function rfVisibles() {
   const q = norm(S.rf.q || "").trim(), hoy = rfHoyMap();
   return (S.rf.res || []).filter(x => (!S.rf.suc || rpKey(x.r) === S.rf.suc) && (!q || norm(`${x.c} ${x.n} ${x.l}`).includes(q))).map(x => (x.hoy = hoy.get(rpKey(x.r) + "|" + x.c) || 0, x))
     .filter(x => { const v = S.rf.ver, qf = rfQf(x);
-      return !v || (v === "si" ? qf > 0 : v === "no" ? !(qf > 0) : v === "lim" ? x.lim : v === "d0" ? x.drog != null && !(x.drog >= 1) : v === "dif" ? qf !== x.hoy : v === "ed" ? S.rfEd.has(rfKey(x)) : v === "urg" ? x.urg && x.urg.at !== true : true); })
+      return !v || (v === "si" ? qf > 0 : v === "no" ? !(qf > 0) : v === "lim" ? x.lim : v === "d0" ? x.drog != null && !(x.drog >= 1) : v === "dif" ? qf !== x.hoy : v === "ed" ? S.rfEd.has(rfKey(x)) : v === "urg" ? x.urg && x.urg.at !== true : v === "forz" ? x.forz > 0 : true); })
     .sort((a, b) => (S.rf.suc ? 0 : rpNomSuc(a.r).localeCompare(rpNomSuc(b.r))) || a.l.localeCompare(b.l) || a.n.localeCompare(b.n));
 }
 // lo que hoy está en «Lo que se va a entregar» (con las decisiones ya tomadas)
@@ -3788,7 +3795,7 @@ function pintarRf() {
   const v = rfVisibles(), uno = !!S.rf.suc || sucs.length === 1;
   $("rfTabla").innerHTML = `<thead><tr>${uno ? "" : "<th>Sucursal</th>"}<th>Código</th><th>Medicamento</th><th class="der" title="Lo que propone el reporte final (puede cambiarlo)">Atender</th><th class="der" title="Stock de hoy (último kardex)">Stock sucursal</th><th class="der" title="Stock de droguería del último kardex">Droguería</th><th title="Urgencias, comunicados de droguería, respuestas y comentarios de la sucursal, bloqueos, reemplazos, recepción… (las mismas de arriba)">Notas y comentarios</th><th class="der" title="Lo que hoy está en «Lo que se va a entregar»">En la lista</th><th>Laboratorio</th><th class="der" title="Vendió − stock, del reporte">Reporte</th><th class="der">Su Excel</th><th title="3 meses anteriores y el mes en curso por semanas">Ventas</th><th class="der" title="Venta estimada por mes (con la que se calcula)">Venta/mes</th><th class="der">Le dura</th><th>Por qué</th></tr></thead><tbody>` +
     (v.length ? v.slice(0, 1500).map(x => { const k = rfKey(x), ed = S.rfEd.has(k), qf = rfQf(x), dura = x.d > 0 ? Math.round(x.stock / x.d) : null;
-      return `<tr class="${x.lim ? "rf-lim" : ""}">${uno ? "" : `<td><b>${esc(rpNomSuc(x.r))}</b></td>`}<td><code>${esc(x.c)}</code></td><td><a href="#" class="rp-fp" data-fichap="${esc(x.c)}" data-fichaf="${esc(x.suc || "")}"><b>${esc(x.n)}</b></a>${auxDe(x.c, x.l) ? ` <span class="chip azul">Aux. ${auxDe(x.c, x.l)}</span>` : ""}</td><td class="der rf-at"><input type="number" min="0" step="1" class="rf-in${ed ? " ed" : ""}" data-rfed="${esc(k)}" value="${qf}" title="Propuesta: ${x.prop}">${ed ? `<button type="button" class="ab-x rp-desh" data-rfreset="${esc(k)}" title="Volver a la propuesta (${x.prop})">↺</button>` : ""}</td><td class="der">${n2(x.stock)}${x.stockRep != null && Math.abs(x.stockRep - x.stock) > 0.01 ? `<small class="rp-hoy" title="En el reporte decía ${n2(x.stockRep)}">rep. ${n2(x.stockRep)}</small>` : ""}</td><td class="der">${x.drog == null ? "…" : x.drog >= 1 ? `<b>${n2(x.drog)}</b>` : `<span class="rojo-t">${n2(x.drog)}</span>`}</td><td class="rp-notas">${rpNotas(x.suc || "", x.c).map(n => `<div class="rp-nota ${n.k}">${esc(n.t)}${n.q ? ` <small>${esc(n.q)}</small>` : ""}</div>`).join("")}</td><td class="der ${qf !== x.hoy ? "rf-dif" : ""}">${nf(x.hoy)}</td><td>${esc(x.l)}</td>
+      return `<tr class="${x.forz ? "rf-forz " : ""}${x.lim ? "rf-lim" : ""}">${uno ? "" : `<td><b>${esc(rpNomSuc(x.r))}</b></td>`}<td><code>${esc(x.c)}</code></td><td><a href="#" class="rp-fp" data-fichap="${esc(x.c)}" data-fichaf="${esc(x.suc || "")}"><b>${esc(x.n)}</b></a>${auxDe(x.c, x.l) ? ` <span class="chip azul">Aux. ${auxDe(x.c, x.l)}</span>` : ""}</td><td class="der rf-at"><input type="number" min="0" step="1" class="rf-in${ed ? " ed" : ""}" data-rfed="${esc(k)}" value="${qf}" title="Propuesta: ${x.prop}">${ed ? `<button type="button" class="ab-x rp-desh" data-rfreset="${esc(k)}" title="Volver a la propuesta (${x.prop})">↺</button>` : ""}</td><td class="der">${n2(x.stock)}${x.stockRep != null && Math.abs(x.stockRep - x.stock) > 0.01 ? `<small class="rp-hoy" title="En el reporte decía ${n2(x.stockRep)}">rep. ${n2(x.stockRep)}</small>` : ""}</td><td class="der">${x.drog == null ? "…" : x.drog >= 1 ? `<b>${n2(x.drog)}</b>` : `<span class="rojo-t">${n2(x.drog)}</span>`}</td><td class="rp-notas">${rpNotas(x.suc || "", x.c).map(n => `<div class="rp-nota ${n.k}">${esc(n.t)}${n.q ? ` <small>${esc(n.q)}</small>` : ""}</div>`).join("")}</td><td class="der ${qf !== x.hoy ? "rf-dif" : ""}">${nf(x.hoy)}</td><td>${esc(x.l)}</td>
         <td class="der">${x.venta != null ? nf(x.qr) : '<span class="muted">–</span>'}</td><td class="der">${x.qe == null ? '<span class="muted">–</span>' : nf(x.qe)}</td><td class="rp-vtas">${rpVentasTxt(x.c, x.suc)}</td>
         <td class="der">${n2(x.d * 30.4)}${x.dem.sube ? ' <span class="rf-up" title="Este mes va más rápido">↑</span>' : x.dem.baja ? ' <span class="rf-dn" title="Este mes va más lento">↓</span>' : ""}</td>
         <td class="der">${dura == null ? '<span class="muted">·</span>' : `<span class="${dura < 7 ? "rojo-t" : ""}">${nf(dura)} d</span>`}</td>
