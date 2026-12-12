@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612121000";
+const VERSION_PROY = "202612121100";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2439,7 +2439,7 @@ function dabEstTxt() { const R = S.dab.res; if (!R) return; const d = t => (t ||
     esc(`ventas hasta ${d(R.hasta)} · reporte del ${d(R.desde)} al ${d(R.hasta)} (${R.N} días)${R.cubre === false ? " ⚠️ el kardex guardado no tenía tantos días" : ""} · atender para ${R.D} días`);
   $("dabCerrar").hidden = !!R.cerrada; }
 function dabHistPintar() { const l = [...(S.dab.lista || [])].reverse(), R = S.dab.res;
-  $("dabHist").innerHTML = l.length ? l.map(e => `<option value="${esc(e.id)}"${R?.id === e.id ? " selected" : ""}>${e.cerrada ? "🔒" : "📝"} ${esc(dabFh(e.fecha))} · ${e.cerrada ? `cerrada · ${nf(e.prods || 0)} prod. · ${nf(e.uds || 0)} u.` : "abierta"}${e.por ? " · " + esc(e.por) : ""}</option>`).join("") : '<option value="">(todavía no hay)</option>'; }
+  $("dabHist").innerHTML = l.length ? (R?.id && l.some(e => e.id === R.id) ? "" : `<option value="" selected>Elija una para verla… (${l.length})</option>`) + l.map(e => `<option value="${esc(e.id)}"${R?.id === e.id ? " selected" : ""}>${e.cerrada ? "🔒" : "📝"} ${esc(dabFh(e.fecha))} · ${e.cerrada ? `cerrada · ${nf(e.prods || 0)} prod. · ${nf(e.uds || 0)} u.` : "abierta"}${e.por ? " · " + esc(e.por) : ""}</option>`).join("") : '<option value="">(todavía no hay)</option>'; }
 async function dabAbrirSuc(f) { S.dab.res = null; S.dab.lista = []; $("dabMarca").textContent = ""; $("dabEst").textContent = ""; $("dabCerrar").hidden = true; dabHistPintar(); pintarDab(); if (!f) return;
   $("dabEst").textContent = "Buscando las atenciones guardadas…"; try { S.dab.lista = await dabLista(f); } catch (e) { avisar(e); }
   if ($("dabSuc").value !== f) return; dabHistPintar(); const ab = S.dab.lista.find(e => !e.cerrada);
