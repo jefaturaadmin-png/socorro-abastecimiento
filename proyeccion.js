@@ -80,7 +80,8 @@ onAuthStateChanged(auth, async u => {
     const qs = new URLSearchParams(location.search), solo = qs.get("solo");
     const modulo = { mapa: "mapa", est: "estadistica", suc: "sucursales", kar: "kardex", drog: "drogueria", sucx: "porsucursal", ind: "indicadores" }[solo] || "proyeccion";
     // el módulo propio de cada sucursal (y Droguería para los de droguería) no hace falta activarlo
-    const propio = (solo === "sucx" && p.farmacia && p.farmacia === qs.get("f")) || (solo === "drog" && p.farmacia === "DROGUERIA FS");
+    const propio = (solo === "sucx" && p.farmacia && p.farmacia === qs.get("f")) || (solo === "drog" && p.farmacia === "DROGUERIA FS")
+      || (solo === "ficha" && (p.vistas || []).includes("ventassuc"));   // «Ventas sucursales» lee el kardex por producto y por documento
     window.PERFIL = p;
     if (String(p.rol || "").trim().toLowerCase() !== "admin" && !propio && !(p.vistas || []).includes(modulo)) return bloquear("No tienes acceso a este módulo. Pide a Abastecimiento que te lo habilite.");
   } catch { return bloquear("No se pudo comprobar tu usuario. Recarga la página."); }
@@ -226,6 +227,17 @@ window.kardexEnvios = async (desde = "", hasta = "", avance = () => {}) => {
     for (const x of l) if ((!desde || x[3].slice(0, 10) >= desde) && (!hasta || x[3].slice(0, 10) <= hasta)) out.push({ nk: x[0], cod: x[1], alm: x[2], fecha: x[3], q: Math.round(((+x[4] || 0) + (+x[5] || 0) / fr(x[1])) * 1000) / 1000 });
     avance(++hechas, meses.length); }
   return { envios: out, meses: Object.keys(meta).sort() };
+};
+// «Ventas sucursales»: busca un documento (boleta / nota) en los movimientos guardados de los meses dados («AAAA-MM»), en los 16 grupos.
+// numero: «B001-1234», «1234» o «BV B001-00001234» (se compara el número sin ceros a la izquierda y, si viene, la serie)
+window.kardexBuscarDoc = async (numero, meses = []) => {
+  const t = String(numero || "").toUpperCase().replace(/\s+/g, " ").trim(), m = /([A-Z0-9]+)\s*-\s*0*(\d+)\s*$/.exec(t) || /()0*(\d+)\s*$/.exec(t); if (!m) return { filas: [], meses: [] };
+  const ser = m[1] || "", nro = m[2], meta = await kmMeta(), ms = meses.filter(x => meta[x]?.b), mae = await leerMaestro().catch(() => ({ prod: {} })), out = [];
+  const pasa = d => { const k = /([A-Z0-9]+)\s*-\s*0*(\d+)\s*$/.exec(String(d || "").toUpperCase()) || /()0*(\d+)\s*$/.exec(String(d || "").toUpperCase()); return !!k && k[2] === nro && (!ser || !k[1] || k[1] === ser); };
+  for (const mes of ms) await Promise.all(Object.values(meta[mes].b).map(async a => { const o = await kmLeer(a);
+    for (const x of o.r) if (pasa(x[6])) { const fr = +mae.prod?.[x[2]]?.[1] || 1;
+      out.push({ nk: x[0], cod: x[2], n: mae.prod?.[x[2]]?.[0] || "", alm: o.a[x[3]], fecha: x[4], tipo: o.t[x[5]], doc: x[6], q: Math.round(((+x[9] || 0) + (+x[10] || 0) / fr - (+x[7] || 0) - (+x[8] || 0) / fr) * 1000) / 1000, cli: x[14] }); } }));
+  return { filas: out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.nk - b.nk), meses: ms };
 };
 // para el módulo: los movimientos de un producto (todos los meses guardados, o desde/hasta «AAAA-MM»)
 window.kardexMovimientos = async (cod, desde = "", hasta = "") => {

@@ -16,7 +16,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 <meta name="application-name" content="Abastecimiento">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:ital,wght@0,400;0,600;0,700;0,800;0,900;1,800;1,900&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612151900">
+<link rel="stylesheet" href="styles.css?v=202612152100">
 </head>
 <body>
   <!-- instalar la página como app en el celular -->
@@ -818,6 +818,31 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
       <section class="card lista"><div class="tabla-wrap sg-wrap"><table class="tabla" id="ltTabla"></table></div></section>
     </div>
   </section>
+  <section id="vVns" hidden>
+    <div class="wrap ancho">
+      <div class="lh"><div><h1>Ventas sucursales</h1><p class="muted">Ventas que una sucursal hizo con <b>nota de venta</b> porque no tenía el producto. Registre el N° de la nota de venta y el N° de la boleta: el sistema busca la boleta en el kardex (producto, cantidad, fecha) y estudia <b>por qué no tenía</b>: nunca se movió, droguería no tenía, no se le envió, se pidió y no llegó, o tenía pero se acabó. Puede corregir la causa. Daniel Abastecimiento lo usa para aprender.</p></div></div>
+      <div class="filtros sg-fil">
+        <div class="seg pd-seg" id="vnsModo"><button type="button" data-vnsm="reg" class="act">📝 Registrar por sucursal</button><button type="button" data-vnsm="con">📊 Consolidado general</button></div>
+        <label class="filtro">Desde <input type="date" id="vnsDe"></label>
+        <label class="filtro">Hasta <input type="date" id="vnsHa"></label>
+        <button class="btn" type="button" id="vnsXls"><svg width="18" height="18"><use href="#i-bajar"/></svg>Excel</button>
+      </div>
+      <div id="vnsReg">
+        <div class="filtros sg-fil">
+          <label class="filtro">Sucursal <select id="vnsSuc"></select></label>
+          <label class="filtro">N° nota de venta <input id="vnsNv" placeholder="ej. 1234" style="width:120px"></label>
+          <label class="filtro">N° boleta <input id="vnsBol" placeholder="ej. B001-5678" style="width:140px"></label>
+          <label class="filtro">Fecha <input type="date" id="vnsFe"></label>
+          <label class="filtro">Comentario <input id="vnsCom" placeholder="opcional" style="width:220px"></label>
+          <button class="btn primario" type="button" id="vnsAdd">＋ Registrar</button>
+        </div>
+      </div>
+      <div id="vnsCon" hidden><div class="ent-lista" id="vnsRes"></div></div>
+      <p class="muted" id="vnsEst"></p>
+      <div class="vns-seg" id="vnsSeg"></div>
+      <section class="card lista"><div class="tabla-wrap sg-wrap"><table class="tabla" id="vnsTabla"></table></div></section>
+    </div>
+  </section>
   <section id="vDab" hidden>
     <div class="wrap ancho">
       <div class="lh"><div><h1>Daniel Abastecimiento</h1><p class="muted">Reposición por reportes y Planificador juntos, en automático: no hay que subir el reporte ni el Excel. Por cada producto: lo que dice el reporte (lo vendido − su stock), lo que pide el módulo de la sucursal, el planificador, urgencias, notas, stock y ventas. Lo recomendado ya es lo que se atiende; usted solo cambia el número (o ✕) donde no esté de acuerdo.</p></div></div>
@@ -961,6 +986,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612152000"></script>
+<script type="module" src="app.js?v=202612152100"></script>
 </body>
 </html>

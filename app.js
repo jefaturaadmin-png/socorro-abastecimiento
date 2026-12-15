@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612152000";
+const VERSION_PROY = "202612152100";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -81,6 +81,7 @@ const VISTAS = [
   { id: "kardex", nombre: "Kardex", vista: "vKar", c: "kar", ic: "i-bajar", desc: "Subir el kardex del día y publicar las listas", ayuda: "también publica las listas" },
   { id: "kmov", nombre: "Kardex por producto", vista: "vKmov", c: "kar", ic: "i-buscar", desc: "Los movimientos de un producto uno por uno, por almacén y fechas (como en el sistema)" },
   { id: "localnuevo", nombre: "Local nuevo", vista: "vLoc", c: "suc", ic: "i-tienda", desc: "Lo que necesitaría un local nuevo con la venta promedio de las sucursales que elija, y lo que droguería puede enviar" },
+  { id: "ventassuc", nombre: "Ventas sucursales", vista: "vVns", c: "suc", ic: "i-lista", desc: "Notas de venta de las sucursales (vendieron sin tener stock): se busca la boleta en el kardex, por qué no tenía y el seguimiento del correlativo" },
   { id: "dabastecimiento", nombre: "Daniel Abastecimiento", vista: "vDab", c: "suc", ic: "i-lista", desc: "Reposición por reportes + Planificador, en automático: reporte, módulo de la sucursal, planificador, urgencias y notas juntos; el sistema recomienda y usted decide" },
   { id: "planificador", nombre: "Planificador inteligente (prueba)", vista: "vPlan", c: "est", ic: "i-grafico", desc: "Cómo trabajan RELEX o Slimstock con sus datos: clasificación ABC/XYZ, el mejor pronóstico, venta perdida por quiebre, colchón según la variación, aprende de urgencias y correcciones, y reparto por riesgo. No cambia nada" },
   { id: "lotes", nombre: "Lotes y vencimientos", vista: "vLot", c: "kar", ic: "i-lista", desc: "Subir el reporte de lotes: lote y vencimiento de cada producto con su auxiliar, y el Excel por auxiliar" },
@@ -400,7 +401,7 @@ function pintarNav() {
 }
 $("nav").addEventListener("click", e => { const b = e.target.closest("[data-ir]"); if (b) ir(b.dataset.ir); });
 
-function mostrar(id) { ["vLogin", "vClave", "vInicio", "vQuimico", "vAdmin", "vUsuarios", "vProy", "vComp", "vMapa", "vEst", "vSuc", "vFalt", "vAten", "vPed", "vEval", "vCompL", "vNue", "vEnt", "vFlujo", "vFlued", "vRutas", "vDrog", "vSucx", "vInd", "vKar", "vFicha", "vRep", "vKmov", "vReb", "vSeg", "vLot", "vLoc", "vPlan", "vDab"].forEach(v => $(v).hidden = v !== id); }
+function mostrar(id) { ["vLogin", "vClave", "vInicio", "vQuimico", "vAdmin", "vUsuarios", "vProy", "vComp", "vMapa", "vEst", "vSuc", "vFalt", "vAten", "vPed", "vEval", "vCompL", "vNue", "vEnt", "vFlujo", "vFlued", "vRutas", "vDrog", "vSucx", "vInd", "vKar", "vFicha", "vRep", "vKmov", "vReb", "vSeg", "vLot", "vLoc", "vPlan", "vDab", "vVns"].forEach(v => $(v).hidden = v !== id); }
 function ir(vista) {
   // La proyección se carga la primera vez que se abre (es pesada y solo la usa el administrador).
   if (vista === "vProy" && !$("proyFrame").src) $("proyFrame").src = "proyeccion.html?v=" + VERSION_PROY;
@@ -410,6 +411,7 @@ function ir(vista) {
   if (vista === "vLoc") setTimeout(pintarLoc, 0);
   if (vista === "vPlan") setTimeout(pintarPlan, 0);
   if (vista === "vDab") setTimeout(pintarDab, 0);
+  if (vista === "vVns") setTimeout(pintarVns, 0);
   if (vista === "vReb" && !$("rebFrame").src) $("rebFrame").src = "proyeccion.html?solo=reb&v=" + VERSION_PROY;
   if (vista === "vKmov" && !$("kmovFrame").src) $("kmovFrame").src = "proyeccion.html?solo=kmov&v=" + VERSION_PROY;
   if (vista === "vSuc" && !$("sucFrame").src) $("sucFrame").src = "proyeccion.html?solo=suc&v=" + VERSION_PROY;
@@ -2467,7 +2469,9 @@ async function dabCalcular() {
     const llego = (S.sg.env?.get(f + "|" + a.cod) || []).filter(e => e.fecha >= a.fecha).reduce((s2, e) => s2 + e.q, 0), pend = Math.max(0, Math.ceil((+a.q || 1) - llego - 1e-9)); if (pend > 0) asig.set(a.cod, Math.max(asig.get(a.cod) || 0, pend)); }
   const cods = new Set([...[...pl.values()].filter(x => x.nec > 0 || x.regla?.length).map(x => x.c), ...[...rep].filter(([, r]) => r.q > 0).map(([c]) => c),
     ...[...mod.values()].filter(r => r.pide > 0).map(r => r.c), ...urg, ...asig.keys()]);
-  for (const p of o.p) if (rpNotas(f, p.c).length) cods.add(p.c);   // con comentario: también (aunque sea 0), para revisarlo
+  for (const p of o.p) if (rpNotas(f, p.c).length) cods.add(p.c);
+  // NOTAS DE VENTA (Ventas sucursales): lo que vendió sin tener stock en los últimos 90 días
+  escucharVns(); for (let i = 0; i < 20 && !S.vns.l; i++) await new Promise(ok => setTimeout(ok, 250)); const vnsD = vnsDemanda(f); for (const k of vnsD.keys()) cods.add(k);   // con comentario: también (aunque sea 0), para revisarlo
   const filas = [];
   for (const c of cods) {
     const x = pl.get(c), p = prod.get(c), pc = prodCat(c), r = rep.get(c), m = mod.get(c), u = urg.has(c) ? urgEst(f, c) : null;
@@ -2495,6 +2499,14 @@ async function dabCalcular() {
       if (lp?.com) por.push(`📚 ${lp.com}`);
       if (!labHecho && !(rec > 0) && (qR > 0 || qM > 0)) { rec = qR > 0 && qM > 0 ? Math.max(1, Math.round((qR + qM) / 2)) : qR || qM; de = qR > 0 && qM > 0 ? "Reporte y módulo" : qR > 0 ? "Reporte" : "Módulo";
         por.push(`🟧 el planificador daba 0, pero ${qR > 0 && qM > 0 ? `el reporte dice ${qR} y el módulo ${qM}: el punto medio` : qR > 0 ? `el reporte dice ${qR}` : `el módulo dice ${qM}`}`); }
+      // ¿ROTÓ LO ÚLTIMO QUE SE LE ENVIÓ? si desde su último envío vendió menos de la mitad (y aún tiene stock), no se vuelve a enviar
+      const ue = dabUltEnv(f, c); if (ue && ue.q > 0 && rec > 0 && stk(c) >= 1 && !alMenos) { let vd = null; try { vd = w.ventaDesde(c, f, ue.f)?.q ?? null; } catch {}
+        if (vd != null) { const dd = Math.max(0, Math.round((new Date(hasta + "T12:00:00") - new Date(ue.f + "T12:00:00")) / 864e5)), pct = Math.round(vd / ue.q * 100), fe = ue.f.split("-").reverse().join("/");
+          if (vd < ue.q * .5) { por.push(`📦 último envío: ${nf(ue.q)} el ${fe} (hace ${dd} d); desde entonces vendió ${nf(Math.round(vd * 10) / 10)} (${pct}%) → no rotó lo enviado: no se vuelve a enviar (daba ${rec})`); rec = 0; de = "No rotó lo enviado"; }
+          else por.push(`📦 último envío: ${nf(ue.q)} el ${fe}; vendió ${nf(Math.round(vd * 10) / 10)} (${pct}%) → sí rotó`); } }
+      const nvD = vnsD.get(c); if (nvD) { const fal = Math.ceil(nvD.q - stk(c) - 1e-9);
+        por.push(`🧾 ${nvD.n} nota${nvD.n > 1 ? "s" : ""} de venta en 90 días: vendió ${nf(Math.round(nvD.q * 10) / 10)} sin tener stock (${[...nvD.ca].map(([k, n]) => (VNS_CAUSAS[k] || VNS_CAUSAS.otro)[1] + (n > 1 ? " ×" + n : "")).join(", ")})`);
+        if (md !== "no" && fal > rec) { rec = fal; de += " + notas de venta"; } }
       if (u && u.est !== "ok" && u.pend > rec) { rec = u.pend; de += " + urgencia"; por.push(`⚡ urgencia pendiente: falta ${u.pend}`); }
       if (asig.get(c) > rec) { rec = asig.get(c); de += " + asignación"; por.push(`🚚 asignado para reparto: falta ${asig.get(c)}`); }
     }
@@ -2675,6 +2687,103 @@ $("dabXls").addEventListener("click", () => { const R = S.dab.res; if (!R) retur
     [`Vendió ${R.N} días`]: r1(y.ven), [`Reporte (${R.N} d − stock)`]: y.qR, "Módulo sucursal": y.qM, [`Planificador (${R.D} d)`]: y.qP, Recomienda: y.rec, "Sale de": y.de, "Alcanza (droguería)": y.puede,
     "Se atiende": dabFin(y), "Cómo": d ? (d.de === "no" ? "no se envía" : "cambiado por usted") : "lo recomendado",
     "Notas y comentarios": (y.nt || []).map(n => n.t).join(" · "), "Por qué": (y.pq || []).join(" · ") }; }), "Daniel", "daniel_" + corto(R.f).toLowerCase().replace(/\W+/g, "_")); });
+/* ===================== VENTAS SUCURSALES (notas de venta) =====================
+   Ventas que una sucursal hizo con NOTA DE VENTA porque no tenía el producto. La persona encargada registra, por sucursal,
+   el N° de la nota de venta y el N° de la boleta; el sistema busca la boleta en el kardex (producto, cantidad, fecha, almacén)
+   y estudia POR QUÉ no tenía: nunca se movió, droguería no tenía, no se le envió, tenía pero se acabó, se pidió y no llegó…
+   Colección notas_venta/{id} = { suc, nv, bol, fecha, com, por, creado, estado, items: [{ cod, n, alm, fecha, q, doc, causa, det, causaM }] }
+   Daniel Abastecimiento lo usa: lo vendido con nota de venta en 90 días cuenta como demanda que no se pudo atender. */
+const VNS_CAUSAS = { tenia: ["✅", "Sí tenía stock en el sistema"], nunca: ["🆕", "Nunca se movió en la sucursal"], drog: ["🏭", "Droguería no tenía stock"], urg: ["⚡", "Se pidió (urgencia) y no llegó a tiempo"],
+  acabo: ["📉", "Tenía pero se acabó (vendió más de lo normal)"], noenv: ["🚚", "No se le envió (droguería sí tenía)"], otro: ["❔", "Otro motivo"], nohay: ["🔎", "Boleta no encontrada en el kardex"] };
+S.vns = { l: null, modo: "reg" };
+function escucharVns() { if (S.vnsSub) return; S.vnsSub = true;
+  S.subs.push(onSnapshot(collection(db, "notas_venta"), sn => { S.vns.l = sn.docs.map(d => ({ id: d.id, ...d.data() })); if (S.vista === "vVns") pintarVns(); },
+    e => { S.vnsSub = false; $("vnsEst").textContent = textoError(e); }));
+  S.subs.push(() => { S.vnsSub = false; }); }
+async function vnsFrame() { const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
+  for (let i = 0; i < 240; i++) { let w = null; try { w = fr.contentWindow; } catch {} if (w?.kardexBuscarDoc && w?.kardexMovimientos) return w; await new Promise(r => setTimeout(r, 500)); }
+  throw new Error("no se pudo abrir el kardex"); }
+const vnsMes = (iso, k) => { const d = new Date(iso.slice(0, 7) + "-15T12:00:00"); d.setMonth(d.getMonth() + k); return d.toISOString().slice(0, 7); };
+const vnsFra = c => +(S.karProd?.[c]?.[1]) || 1;
+// POR QUÉ no tenía: con los movimientos del producto antes de la venta (stock de la sucursal y de droguería, último envío, ventas, urgencias)
+async function vnsCausa(w, suc, it) {
+  const T = String(it.fecha || "").slice(0, 19), d0 = new Date(T.slice(0, 10) + "T12:00:00"), fr = vnsFra(it.cod), iso = d => fLoc(d).slice(0, 10);
+  const { movs } = await w.kardexMovimientos(it.cod, vnsMes(T, -5)); const antes = movs.filter(m => m.fecha < T);
+  const st = m => Math.round(((+m.stE || 0) + (+m.stM || 0) / fr) * 100) / 100, ult = a => { const l = antes.filter(m => m.alm === a); return l.length ? l[l.length - 1] : null; };
+  const uS = ult(suc), uD = ult("DROGUERIA FS"), stS = uS ? st(uS) : null, stD = uD ? st(uD) : null;
+  const env = antes.filter(m => m.alm === suc && /^CARGO\s+(POR\s+)?ENVIO$/i.test(m.tipo || "")), ue = env[env.length - 1];
+  const d90 = iso(new Date(d0 - 90 * 864e5)), d15 = iso(new Date(d0 - 15 * 864e5)), d21 = +d0 - 21 * 864e5;
+  const vend = antes.filter(m => m.alm === suc && m.tipo === "DESCARGO POR VENTA" && m.fecha >= d90).reduce((a, m) => a + (+m.sE || 0) + (+m.sM || 0) / fr, 0);
+  const tuvo = antes.some(m => m.alm === suc && m.fecha >= d15 && st(m) >= 1);
+  const urg = (S.ped?.datos || []).some(d => d.suc === suc && d.cod === it.cod && d.f && +d.f >= d21 && +d.f <= +d0 + 864e5);
+  const causa = stS != null && stS >= Math.max(1, it.q || 1) ? "tenia" : !(vend > 0) && !ue ? "nunca" : stD != null && stD < 1 ? "drog" : urg ? "urg" : tuvo ? "acabo" : "noenv";
+  const det = [`stock de la sucursal antes: ${stS == null ? "sin movimientos" : nf(stS)}`, `droguería: ${stD == null ? "–" : nf(stD)}`, `último envío: ${ue ? ue.fecha.slice(0, 10).split("-").reverse().join("/") + " (" + nf(Math.round(((+ue.iE || 0) + (+ue.iM || 0) / fr) * 100) / 100) + ")" : "ninguno en 5 meses"}`, `vendió en 90 días: ${nf(Math.round(vend * 10) / 10)}`, ...(urg ? ["tenía urgencia pedida"] : [])].join(" · ");
+  return { causa, det }; }
+async function vnsBuscar(r) {   // busca la boleta en el kardex y guarda los productos con su causa
+  try { const w = await vnsFrame(), fe = r.fecha || fLoc(new Date()).slice(0, 10), hoy = fLoc(new Date()).slice(0, 7);
+    const meses = [vnsMes(fe, -1), fe.slice(0, 7), vnsMes(fe, 1)].filter(m => m <= hoy);
+    let { filas } = await w.kardexBuscarDoc(r.bol, meses); filas = filas.filter(x => x.q > 0 || /VENTA/.test(x.tipo || ""));
+    const items = []; for (const x of filas) { const it = { cod: x.cod, n: x.n || prodCat(x.cod)?.n || "", alm: x.alm, fecha: x.fecha, q: x.q, doc: x.doc };
+      try { Object.assign(it, await vnsCausa(w, r.suc, it)); } catch (e) { it.causa = "otro"; it.det = "no se pudo estudiar: " + (e.message || e); } items.push(it); }
+    await setDoc(doc(db, "notas_venta", r.id), { estado: items.length ? "ok" : "nohay", items, buscado: new Date().toISOString() }, { merge: true });
+  } catch (e) { await setDoc(doc(db, "notas_venta", r.id), { estado: "error", err: String(e.message || e) }, { merge: true }).catch(() => {}); } }
+const vnsNum = t => { const m = /(\d+)\D*$/.exec(String(t || "")); return m ? +m[1] : null; };
+// SEGUIMIENTO: los números de nota de venta que faltan entre el primero y el último registrado de la sucursal
+function vnsHuecos(l) { const n = [...new Set(l.map(r => vnsNum(r.nv)).filter(v => v != null))].sort((a, b) => a - b), f = [];
+  for (let i = 1; i < n.length; i++) if (n[i] - n[i - 1] > 1 && n[i] - n[i - 1] <= 60) for (let k = n[i - 1] + 1; k < n[i]; k++) f.push(k); return { n, f }; }
+const vnsCausaDe = it => it.causaM || it.causa || "otro", vnsCausaTxt = k => (VNS_CAUSAS[k] || VNS_CAUSAS.otro).join(" ");
+function vnsPeriodo() { const de = $("vnsDe").value, ha = $("vnsHa").value; return (S.vns.l || []).filter(r => (!de || (r.fecha || "") >= de) && (!ha || (r.fecha || "") <= ha)); }
+function pintarVns() {
+  if (S.vista !== "vVns") return; escucharVns(); cargarPedidos().catch(() => {}); if (!S.catalogo.length) cargarCatalogo();
+  if (!$("vnsSuc").options.length) { const mi = S.perfil?.farmacia, l = FARMACIAS.filter(f => /^ALMACEN /.test(f) && (!mi || mi === "DROGUERIA FS" || S.perfil?.rol === "admin" || f === mi));
+    $("vnsSuc").innerHTML = '<option value="">Elija la sucursal…</option>' + l.map(f => `<option value="${esc(f)}">${esc(corto(f))}</option>`).join(""); if (l.length === 1) $("vnsSuc").value = l[0]; }
+  if (!$("vnsFe").value) $("vnsFe").value = fLoc(new Date()).slice(0, 10);
+  $("vnsModo").querySelectorAll("[data-vnsm]").forEach(b => b.classList.toggle("act", b.dataset.vnsm === S.vns.modo));
+  $("vnsReg").hidden = S.vns.modo !== "reg"; $("vnsCon").hidden = S.vns.modo !== "con";
+  if (!S.vns.l) { $("vnsTabla").innerHTML = '<tbody><tr class="vacia"><td>Cargando…</td></tr></tbody>'; return; }
+  if (S.vns.modo === "con") return vnsPintarCons();
+  const f = $("vnsSuc").value, l = vnsPeriodo().filter(r => r.suc === f).sort((a, b) => (vnsNum(b.nv) ?? 0) - (vnsNum(a.nv) ?? 0) || String(b.creado).localeCompare(String(a.creado)));
+  if (!f) { $("vnsSeg").innerHTML = ""; $("vnsTabla").innerHTML = '<tbody><tr class="vacia"><td>Elija la sucursal para registrar y ver sus notas de venta.</td></tr></tbody>'; return; }
+  const h = vnsHuecos((S.vns.l || []).filter(r => r.suc === f));
+  $("vnsSeg").innerHTML = h.n.length ? `<b>Seguimiento de ${esc(corto(f))}:</b> ${nf(h.n.length)} notas de venta registradas, de la N° ${h.n[0]} a la N° ${h.n[h.n.length - 1]}. ` +
+    (h.f.length ? `<span class="rojo-t">⚠️ Faltan registrar ${nf(h.f.length)}: ${h.f.slice(0, 40).join(", ")}${h.f.length > 40 ? "…" : ""}</span>` : '<span class="verde-t">✓ el correlativo está completo.</span>') : "";
+  $("vnsTabla").innerHTML = `<thead><tr><th>N° nota de venta</th><th>N° boleta</th><th>Fecha</th><th>Productos (del kardex)</th><th>¿Por qué no tenía?</th><th>Comentario</th><th></th></tr></thead><tbody>` +
+    (l.length ? l.map(r => `<tr data-vns="${esc(r.id)}"><td><b>${esc(r.nv)}</b><br><small class="muted">${esc(r.por || "")}</small></td><td>${esc(r.bol)}</td><td>${esc((r.fecha || "").split("-").reverse().join("/"))}</td>
+      <td>${r.estado === "ok" ? (r.items || []).map(it => `<div class="vns-it"><b>${esc(it.n || it.cod)}</b> <small class="muted">${esc(it.cod)} · ${nf(it.q)} u · salió de ${esc(corto(it.alm || ""))} · ${esc(String(it.fecha || "").slice(0, 16))}</small></div>`).join("")
+        : r.estado === "nohay" ? '<span class="rojo-t">🔎 No se encontró esa boleta en el kardex</span> <small class="muted">(¿el kardex ya se subió? ¿el número está bien?)</small>' : r.estado === "error" ? `<span class="rojo-t">Error: ${esc(r.err || "")}</span>` : '<span class="muted">buscando en el kardex…</span>'}
+        ${r.estado !== "ok" || !r.items?.length ? `<br><button type="button" class="btn-link" data-vre>↻ volver a buscar</button>` : ""}</td>
+      <td>${(r.items || []).map((it, i) => `<div class="vns-it"><select data-vca="${i}">${Object.entries(VNS_CAUSAS).filter(([k]) => k !== "nohay").map(([k, [ic, t]]) => `<option value="${k}"${vnsCausaDe(it) === k ? " selected" : ""}>${ic} ${esc(t)}${it.causa === k ? " (sistema)" : ""}</option>`).join("")}</select><br><small class="muted">${esc(it.det || "")}</small></div>`).join("") || (r.estado === "nohay" ? vnsCausaTxt("nohay") : "")}</td>
+      <td><textarea data-vco rows="2">${esc(r.com || "")}</textarea></td><td><button type="button" class="ab-x" data-vdel title="Quitar">✕</button></td></tr>`).join("")
+      : '<tr class="vacia"><td colspan="7">Todavía no hay notas de venta de esta sucursal en estas fechas.</td></tr>') + "</tbody>"; }
+function vnsPintarCons() { const l = vnsPeriodo(), its = l.flatMap(r => r.estado === "nohay" ? [{ r, it: { causa: "nohay" } }] : (r.items || []).map(it => ({ r, it }))), cu = k => its.filter(x => vnsCausaDe(x.it) === k).length;
+  $("vnsRes").innerHTML = [[nf(l.length), "notas de venta"], ...Object.keys(VNS_CAUSAS).map(k => [nf(cu(k)), VNS_CAUSAS[k].join(" ")])].filter(([n], i) => i === 0 || n !== "0").map(([b, t]) => `<div class="card ent-card"><b>${b}</b><small>${esc(t)}</small></div>`).join("");
+  const sucs = [...new Set(l.map(r => r.suc))].sort(), ks = Object.keys(VNS_CAUSAS).filter(k => cu(k));
+  $("vnsTabla").innerHTML = `<thead><tr><th>Sucursal</th><th class="der">Notas de venta</th><th>Seguimiento</th>${ks.map(k => `<th class="der" title="${esc(VNS_CAUSAS[k][1])}">${VNS_CAUSAS[k][0]}<br><small>${esc(VNS_CAUSAS[k][1])}</small></th>`).join("")}</tr></thead><tbody>` +
+    (sucs.length ? sucs.map(f => { const lf = l.filter(r => r.suc === f), h = vnsHuecos((S.vns.l || []).filter(r => r.suc === f)), x = its.filter(z => z.r.suc === f);
+      return `<tr><td><b>${esc(corto(f))}</b></td><td class="der">${nf(lf.length)}</td><td>${h.f.length ? `<span class="rojo-t">faltan ${nf(h.f.length)}</span>` : '<span class="verde-t">completo</span>'}</td>${ks.map(k => `<td class="der">${nf(x.filter(z => vnsCausaDe(z.it) === k).length) || ""}</td>`).join("")}</tr>`; }).join("")
+      : `<tr class="vacia"><td colspan="${3 + ks.length}">No hay notas de venta en estas fechas.</td></tr>`) + "</tbody>";
+  const top = new Map(); for (const { r, it } of its) if (it.cod) { const k = it.cod, t = top.get(k) || top.set(k, { n: it.n, c: k, nv: 0, q: 0, sucs: new Set(), ca: new Map() }).get(k); t.nv++; t.q += +it.q || 0; t.sucs.add(corto(r.suc)); const c = vnsCausaDe(it); t.ca.set(c, (t.ca.get(c) || 0) + 1); }
+  $("vnsSeg").innerHTML = top.size ? `<b>Productos que más se vendieron sin tener stock:</b><ul class="vns-top">${[...top.values()].sort((a, b) => b.nv - a.nv || b.q - a.q).slice(0, 15).map(t => `<li><b>${esc(t.n || t.c)}</b> <small class="muted">${esc(t.c)}</small> · ${nf(t.nv)} nota${t.nv > 1 ? "s" : ""} · ${nf(Math.round(t.q * 10) / 10)} u · ${esc([...t.sucs].join(", "))} · ${[...t.ca].map(([c, n]) => `${VNS_CAUSAS[c]?.[0] || ""}${n}`).join(" ")}</li>`).join("")}</ul>` : ""; }
+$("vnsModo").addEventListener("click", e => { const b = e.target.closest("[data-vnsm]"); if (b) { S.vns.modo = b.dataset.vnsm; pintarVns(); } });
+["vnsSuc", "vnsDe", "vnsHa"].forEach(id => $(id).addEventListener("change", pintarVns));
+$("vnsAdd").addEventListener("click", async () => { const suc = $("vnsSuc").value, nv = $("vnsNv").value.trim(), bol = $("vnsBol").value.trim().toUpperCase(), fecha = $("vnsFe").value;
+  if (!suc) return toast("Elija la sucursal."); if (!nv || !bol) return toast("Escriba el N° de la nota de venta y el N° de la boleta.");
+  if ((S.vns.l || []).some(r => r.suc === suc && String(r.nv).trim() === nv)) return toast(`La nota de venta ${nv} de ${corto(suc)} ya está registrada.`);
+  const ref = doc(collection(db, "notas_venta")), r = { suc, nv, bol, fecha, com: $("vnsCom").value.trim(), por: S.perfil?.nombre || S.perfil?.usuario || "", porUid: S.perfil?.uid || "", creado: new Date().toISOString(), estado: "buscando", items: [] };
+  try { await setDoc(ref, r); $("vnsNv").value = ""; $("vnsBol").value = ""; $("vnsCom").value = ""; $("vnsNv").focus(); toast("Registrada. Buscando la boleta en el kardex…"); vnsBuscar({ ...r, id: ref.id }); } catch (e) { avisar(e); } });
+$("vnsTabla").addEventListener("click", async e => { const tr = e.target.closest("[data-vns]"); if (!tr) return; const r = (S.vns.l || []).find(x => x.id === tr.dataset.vns); if (!r) return;
+  if (e.target.closest("[data-vre]")) { await setDoc(doc(db, "notas_venta", r.id), { estado: "buscando" }, { merge: true }).catch(avisar); vnsBuscar(r); }
+  if (e.target.closest("[data-vdel]") && confirm(`¿Quitar la nota de venta ${r.nv} (boleta ${r.bol})?`)) deleteDoc(doc(db, "notas_venta", r.id)).catch(avisar); });
+$("vnsTabla").addEventListener("change", e => { const tr = e.target.closest("[data-vns]"); if (!tr) return; const r = (S.vns.l || []).find(x => x.id === tr.dataset.vns); if (!r) return;
+  if (e.target.matches("[data-vca]")) { const items = (r.items || []).map((it, i) => i === +e.target.dataset.vca ? { ...it, causaM: e.target.value === it.causa ? "" : e.target.value } : it); setDoc(doc(db, "notas_venta", r.id), { items }, { merge: true }).catch(avisar); }
+  if (e.target.matches("[data-vco]")) setDoc(doc(db, "notas_venta", r.id), { com: e.target.value.trim() }, { merge: true }).catch(avisar); });
+$("vnsXls").addEventListener("click", () => { const l = vnsPeriodo(); if (!l.length) return toast("No hay notas de venta en estas fechas.");
+  excelDe(l.flatMap(r => (r.items?.length ? r.items : [{}]).map(it => ({ Sucursal: corto(r.suc), "N° nota de venta": r.nv, "N° boleta": r.bol, Fecha: r.fecha, "Código": it.cod || "", Producto: it.n || "", Cantidad: it.q ?? "", "Salió de": it.alm ? corto(it.alm) : "",
+    "¿Por qué no tenía?": r.estado === "nohay" ? VNS_CAUSAS.nohay[1] : it.cod ? VNS_CAUSAS[vnsCausaDe(it)]?.[1] || "" : "", "Detalle": it.det || "", Comentario: r.com || "", "Registró": r.por || "" }))), "Notas de venta", "ventas_sucursales"); });
+// para Daniel Abastecimiento: lo vendido con nota de venta en los últimos 90 días, por sucursal|producto
+function vnsDemanda(f) { const d = fLoc(new Date(Date.now() - 90 * 864e5)).slice(0, 10), m = new Map();
+  for (const r of S.vns.l || []) if (r.suc === f && (r.fecha || "") >= d) for (const it of r.items || []) { const x = m.get(it.cod) || m.set(it.cod, { n: 0, q: 0, ca: new Map() }).get(it.cod); x.n++; x.q += +it.q || 0; const c = vnsCausaDe(it); x.ca.set(c, (x.ca.get(c) || 0) + 1); }
+  return m; }
 /* ===================== LOTES Y VENCIMIENTOS =====================
    El reporte «Stock Productos por Laboratorio Lotes» (Código, Descripción, C-Lab, C-Lote, F-Vencimiento, Stk-E, Stk-F) se guarda en
    proy_config/lotes = { archivo, subido, porNombre, filas: JSON [[código, nombre, laboratorio, lote, "AAAA-MM-DD", stkE, stkF], …] }. */

@@ -971,3 +971,7 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .chip.lp-todos { background: #dff5e6; color: #1f7a2e } .chip.lp-solicitud { background: #ffe8e0; color: #a3401b } .chip.lp-no { background: #fde2e1; color: #b3261e } .chip.lp-t { background: #f4f5f8; color: #555; font-size: 10.5px; margin-left: 3px } .chip.lp-sin { background: #f4f5f8; color: #999; font-size: 10.5px }
 .lab-t, .lab-s label { white-space: nowrap } .lab-t input[type=checkbox], .lab-s input[type=checkbox] { width: auto; height: auto; min-height: 0; padding: 0; margin: 0 3px 0 0; flex: none }
 #dabTabla td.dab-ue { white-space: nowrap; font-size: 12px }
+/* Ventas sucursales */
+#vVns .wrap.ancho { max-width: 100%; padding-inline: clamp(10px, 2vw, 40px) } #vnsTabla td { vertical-align: top; font-size: 12.5px } #vnsTabla textarea { width: 100%; min-width: 180px; font: inherit; font-size: 12px }
+#vnsTabla select { max-width: 280px; font-size: 12px } .vns-it + .vns-it { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #e3e7ee } .vns-seg { margin: 8px 0; font-size: 13px } .vns-top { margin: 6px 0 0 18px; font-size: 12.5px }
+.verde-t { color: #1f7a2e } .btn-link { background: none; border: 0; color: #2a5bd7; cursor: pointer; padding: 0; font: inherit; font-size: 12px }
