@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612152300";
+const VERSION_PROY = "202612152400";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2727,10 +2727,13 @@ async function vnsCausa(w, suc, it, fNv = "") {
 async function vnsBuscar(r) {   // busca la boleta en el kardex y guarda los productos con su causa
   try { const w = await vnsFrame(), fe = r.fecha || fLoc(new Date()).slice(0, 10), hoy = fLoc(new Date()).slice(0, 7);
     const meses = [vnsMes(fe, -1), fe.slice(0, 7), vnsMes(fe, 1)].filter(m => m <= hoy);
-    let { filas } = await w.kardexBuscarDoc(r.bol, meses); filas = filas.filter(x => x.q > 0 || /VENTA/.test(x.tipo || ""));
+    let { filas, meses: ms } = await w.kardexBuscarDoc(r.bol, meses); filas = filas.filter(x => x.q > 0 || /VENTA/.test(x.tipo || "")); let aviso = "";
+    if (!filas.length) { const nro = (/(\d+)\s*$/.exec(String(r.bol || "")) || [])[1];   // respaldo: solo el número, vendido en esa sucursal
+      if (nro) { const o = await w.kardexBuscarDoc(nro, meses); filas = o.filas.filter(x => x.alm === r.suc && /VENTA/.test(x.tipo || "")); if (filas.length) aviso = `se encontró por el número en ${corto(r.suc)} (documento ${filas[0].doc})`; } }
     const items = []; for (const x of filas) { const it = { cod: x.cod, n: x.n || prodCat(x.cod)?.n || "", alm: x.alm, fecha: x.fecha, q: x.q, doc: x.doc };
       try { Object.assign(it, await vnsCausa(w, r.suc, it, r.fecha)); const pr = (r.items || []).find(y => y.cod === it.cod && y.causaM); if (pr) it.causaM = pr.causaM; } catch (e) { it.causa = "otro"; it.det = "no se pudo estudiar: " + (e.message || e); } items.push(it); }
-    await setDoc(doc(db, "notas_venta", r.id), { estado: items.length ? "ok" : "nohay", items, ver: 2, buscado: new Date().toISOString() }, { merge: true });
+    for (const y of r.items || []) if (y.manual && !items.some(z => z.cod === y.cod)) items.push(y);
+    await setDoc(doc(db, "notas_venta", r.id), { estado: items.length ? "ok" : "nohay", items, ver: 2, aviso, mesesB: (ms || []).join(", "), buscado: new Date().toISOString() }, { merge: true });
   } catch (e) { await setDoc(doc(db, "notas_venta", r.id), { estado: "error", err: String(e.message || e) }, { merge: true }).catch(() => {}); } }
 const vnsNum = t => { const m = /(\d+)\D*$/.exec(String(t || "")); return m ? +m[1] : null; };
 // SEGUIMIENTO: los números de nota de venta que faltan entre el primero y el último registrado de la sucursal
@@ -2754,8 +2757,8 @@ function pintarVns() {
     (h.f.length ? `<span class="rojo-t">⚠️ Faltan registrar ${nf(h.f.length)}: ${h.f.slice(0, 40).join(", ")}${h.f.length > 40 ? "…" : ""}</span>` : '<span class="verde-t">✓ el correlativo está completo.</span>') : "";
   $("vnsTabla").innerHTML = `<thead><tr><th>N° nota de venta</th><th>N° boleta</th><th>Fecha</th><th>Productos (del kardex)</th><th>¿Por qué no tenía?</th><th>Comentario</th><th></th></tr></thead><tbody>` +
     (l.length ? l.map(r => `<tr data-vns="${esc(r.id)}"><td><b>${esc(r.nv)}</b><br><small class="muted">${esc(r.por || "")}</small></td><td>${esc(r.bol)}</td><td>${esc((r.fecha || "").split("-").reverse().join("/"))}</td>
-      <td>${r.estado === "ok" ? (r.items || []).map(it => `<div class="vns-it"><b>${esc(it.n || it.cod)}</b> <small class="muted">${esc(it.cod)} · ${nf(it.q)} u · salió de ${esc(corto(it.alm || ""))} · ${esc(String(it.fecha || "").slice(0, 16))}</small></div>`).join("")
-        : r.estado === "nohay" ? '<span class="rojo-t">🔎 No se encontró esa boleta en el kardex</span> <small class="muted">(¿el kardex ya se subió? ¿el número está bien?)</small>' : r.estado === "error" ? `<span class="rojo-t">Error: ${esc(r.err || "")}</span>` : '<span class="muted">buscando en el kardex…</span>'}
+      <td>${r.estado === "ok" ? (r.items || []).map(it => `<div class="vns-it"><b>${esc(it.n || it.cod)}</b> <small class="muted">${esc(it.cod)} · ${nf(it.q)} u · salió de ${esc(corto(it.alm || ""))} · ${esc(String(it.fecha || "").slice(0, 16))}${it.manual ? " · ✍️ agregado a mano" : ""}</small></div>`).join("") + (r.aviso ? `<small class="muted">🔎 ${esc(r.aviso)}</small>` : "")
+        : r.estado === "nohay" ? '<span class="rojo-t">🔎 No se encontró esa boleta en el kardex</span> <small class="muted">(¿el kardex ya se subió? ¿el número está bien?)${r.mesesB ? " · se buscó en " + esc(r.mesesB) : ""}</small><div class="vns-man">Agregar a mano: <input data-vmc placeholder="código" size="7"> <input data-vmq type="number" min="0" step="any" placeholder="cant." style="width:70px"> <button type="button" class="btn-link" data-vman>+ agregar y estudiar</button></div>' : r.estado === "error" ? `<span class="rojo-t">Error: ${esc(r.err || "")}</span>` : '<span class="muted">buscando en el kardex…</span>'}
         ${r.estado !== "ok" || !r.items?.length ? `<br><button type="button" class="btn-link" data-vre>↻ volver a buscar</button>` : ""}</td>
       <td>${(r.items || []).map((it, i) => `<div class="vns-it"><select data-vca="${i}">${Object.entries(VNS_CAUSAS).filter(([k]) => k !== "nohay").map(([k, [ic, t]]) => `<option value="${k}"${vnsCausaDe(it) === k ? " selected" : ""}>${ic} ${esc(t)}${it.causa === k ? " (sistema)" : ""}</option>`).join("")}</select><br><small class="muted">${esc(it.det || "")}</small></div>`).join("") || (r.estado === "nohay" ? vnsCausaTxt("nohay") : "")}</td>
       <td><textarea data-vco rows="2">${esc(r.com || "")}</textarea></td><td><button type="button" class="ab-x" data-vdel title="Quitar">✕</button></td></tr>`).join("")
@@ -2778,6 +2781,10 @@ $("vnsAdd").addEventListener("click", async () => { const suc = $("vnsSuc").valu
   try { await setDoc(ref, r); $("vnsNv").value = ""; $("vnsBol").value = ""; $("vnsCom").value = ""; $("vnsNv").focus(); toast("Registrada. Buscando la boleta en el kardex…"); vnsBuscar({ ...r, id: ref.id }); } catch (e) { avisar(e); } });
 $("vnsTabla").addEventListener("click", async e => { const tr = e.target.closest("[data-vns]"); if (!tr) return; const r = (S.vns.l || []).find(x => x.id === tr.dataset.vns); if (!r) return;
   if (e.target.closest("[data-vre]")) { await setDoc(doc(db, "notas_venta", r.id), { estado: "buscando" }, { merge: true }).catch(avisar); vnsBuscar(r); }
+  if (e.target.closest("[data-vman]")) { const c = tr.querySelector("[data-vmc]").value.trim(), q = +tr.querySelector("[data-vmq]").value || 1, p = prodCat(c);
+    if (!c) return toast("Escriba el código del producto."); if (!p?.n && !S.karProd?.[c]) return toast("Ese código no está en el catálogo.");
+    try { const w = await vnsFrame(), it = { cod: c, n: p?.n || S.karProd?.[c]?.[0] || "", alm: r.suc, fecha: (r.fecha || fLoc(new Date()).slice(0, 10)) + " 23:59:59", q, doc: r.bol, manual: true };
+      Object.assign(it, await vnsCausa(w, r.suc, it, r.fecha)); await setDoc(doc(db, "notas_venta", r.id), { estado: "ok", items: [...(r.items || []), it], ver: 2 }, { merge: true }); } catch (er) { avisar(er); } }
   if (e.target.closest("[data-vdel]") && confirm(`¿Quitar la nota de venta ${r.nv} (boleta ${r.bol})?`)) deleteDoc(doc(db, "notas_venta", r.id)).catch(avisar); });
 $("vnsTabla").addEventListener("change", e => { const tr = e.target.closest("[data-vns]"); if (!tr) return; const r = (S.vns.l || []).find(x => x.id === tr.dataset.vns); if (!r) return;
   if (e.target.matches("[data-vca]")) { const items = (r.items || []).map((it, i) => i === +e.target.dataset.vca ? { ...it, causaM: e.target.value === it.causa ? "" : e.target.value } : it); setDoc(doc(db, "notas_venta", r.id), { items }, { merge: true }).catch(avisar); }
