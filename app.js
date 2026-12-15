@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612152100";
+const VERSION_PROY = "202612152200";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2697,7 +2697,7 @@ const VNS_CAUSAS = { tenia: ["✅", "Sí tenía stock en el sistema"], nunca: ["
   acabo: ["📉", "Tenía pero se acabó (vendió más de lo normal)"], noenv: ["🚚", "No se le envió (droguería sí tenía)"], otro: ["❔", "Otro motivo"], nohay: ["🔎", "Boleta no encontrada en el kardex"] };
 S.vns = { l: null, modo: "reg" };
 function escucharVns() { if (S.vnsSub) return; S.vnsSub = true;
-  S.subs.push(onSnapshot(collection(db, "notas_venta"), sn => { S.vns.l = sn.docs.map(d => ({ id: d.id, ...d.data() })); if (S.vista === "vVns") pintarVns(); },
+  S.subs.push(onSnapshot(collection(db, "notas_venta"), sn => { S.vns.l = sn.docs.map(d => ({ id: d.id, ...d.data() })); S.vns.re ||= new Set(); for (const r of S.vns.l) if (r.estado === "nohay" && !S.vns.re.has(r.id)) { S.vns.re.add(r.id); vnsBuscar(r); } if (S.vista === "vVns") pintarVns(); },
     e => { S.vnsSub = false; $("vnsEst").textContent = textoError(e); }));
   S.subs.push(() => { S.vnsSub = false; }); }
 async function vnsFrame() { const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;

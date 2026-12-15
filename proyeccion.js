@@ -232,8 +232,8 @@ window.kardexEnvios = async (desde = "", hasta = "", avance = () => {}) => {
 // numero: «B001-1234», «1234» o «BV B001-00001234» (se compara el número sin ceros a la izquierda y, si viene, la serie)
 window.kardexBuscarDoc = async (numero, meses = []) => {
   const t = String(numero || "").toUpperCase().replace(/\s+/g, " ").trim(), m = /([A-Z0-9]+)\s*-\s*0*(\d+)\s*$/.exec(t) || /()0*(\d+)\s*$/.exec(t); if (!m) return { filas: [], meses: [] };
-  const ser = m[1] || "", nro = m[2], meta = await kmMeta(), ms = meses.filter(x => meta[x]?.b), mae = await leerMaestro().catch(() => ({ prod: {} })), out = [];
-  const pasa = d => { const k = /([A-Z0-9]+)\s*-\s*0*(\d+)\s*$/.exec(String(d || "").toUpperCase()) || /()0*(\d+)\s*$/.exec(String(d || "").toUpperCase()); return !!k && k[2] === nro && (!ser || !k[1] || k[1] === ser); };
+  const sd = x => String(x || "").replace(/\D/g, "").replace(/^0+/, ""), ser = sd(m[1]), nro = m[2], meta = await kmMeta(), ms = meses.filter(x => meta[x]?.b), mae = await leerMaestro().catch(() => ({ prod: {} })), out = [];
+  const pasa = d => { const k = /([A-Z0-9]+)\s*-\s*0*(\d+)\s*$/.exec(String(d || "").toUpperCase()) || /()0*(\d+)\s*$/.exec(String(d || "").toUpperCase()); return !!k && k[2] === nro && (!ser || !sd(k[1]) || sd(k[1]) === ser); };
   for (const mes of ms) await Promise.all(Object.values(meta[mes].b).map(async a => { const o = await kmLeer(a);
     for (const x of o.r) if (pasa(x[6])) { const fr = +mae.prod?.[x[2]]?.[1] || 1;
       out.push({ nk: x[0], cod: x[2], n: mae.prod?.[x[2]]?.[0] || "", alm: o.a[x[3]], fecha: x[4], tipo: o.t[x[5]], doc: x[6], q: Math.round(((+x[9] || 0) + (+x[10] || 0) / fr - (+x[7] || 0) - (+x[8] || 0) / fr) * 1000) / 1000, cli: x[14] }); } }));
