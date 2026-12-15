@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612151900";
+const VERSION_PROY = "202612152000";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2447,7 +2447,9 @@ async function dabCalcular() {
   est("Leyendo urgencias, notas y el criterio del módulo de la sucursal…");
   try { await Promise.race([S.pedListo, new Promise(ok => setTimeout(ok, 8000))]); } catch {}
   try { await Promise.race([w.prepAtencion?.(), new Promise(ok => setTimeout(ok, 15000))]); } catch {}
-  if (!S.sg.env && !S.sg.cargando) await Promise.race([sgCargarEnvios(), new Promise(ok => setTimeout(ok, 20000))]).catch(() => {});
+  // los ENVÍOS del kardex (último envío a la sucursal, urgencias que llegaron): se espera a que terminen de leerse (hasta 3 minutos)
+  if (!S.sg.env && !S.sg.cargando) sgCargarEnvios().catch(() => {});
+  for (let i = 0; i < 360 && !S.sg.env; i++) { est("Leyendo los envíos del kardex… " + ($("sgEst").textContent.match(/\d+ %/)?.[0] || "")); await new Promise(ok => setTimeout(ok, 500)); }
   est("Calculando…"); await new Promise(ok => setTimeout(ok, 30));
   let P; try { P = plCalcular(o, 0, D); } catch (e) { console.error(e); return est("Error al calcular: " + (e.message || e)); }
   const pl = new Map(P.filas.filter(x => x.f === f).map(x => [x.c, x])), otros = new Map();
@@ -2568,7 +2570,7 @@ const dabDuraTxt = y => { const a = dabDura(y, 0), q = dabFin(y), b = q > 0 ? da
 /* ÚLTIMO ENVÍO de droguería a la sucursal (del kardex): fecha y cantidad de ese día */
 const dabUltEnv = (f, c) => { const l = S.sg?.env?.get(f + "|" + c) || []; if (!l.length) return S.sg?.env ? null : undefined; const fe = l.reduce((a, e) => String(e.fecha).slice(0, 10) > a ? String(e.fecha).slice(0, 10) : a, "");
   return { f: fe, q: Math.round(l.filter(e => String(e.fecha).slice(0, 10) === fe).reduce((a, e) => a + (+e.q || 0), 0) * 100) / 100 }; };
-const dabUeTxt = y => { const u = y.ue !== undefined ? y.ue : dabUltEnv(S.dab.res?.f, y.c); if (u === undefined) return '<span class="muted">…</span>'; if (!u) return '<span class="muted" title="Sin envíos en los últimos 4 meses">sin envíos recientes</span>';
+const dabUeTxt = y => { const u = y.ue !== undefined ? y.ue : dabUltEnv(S.dab.res?.f, y.c); if (u === undefined) return '<span class="muted" title="Leyendo los envíos del kardex…">leyendo kardex…</span>'; if (!u) return '<span class="muted" title="Sin envíos en los últimos 4 meses">sin envíos recientes</span>';
   const d = Math.round((new Date(fLoc(new Date()).slice(0, 10) + "T12:00:00") - new Date(u.f + "T12:00:00")) / 864e5);
   return `<b>${u.f.split("-").reverse().join("/")}</b><br><small class="${d > 60 ? "rojo-t" : "muted"}">${nf(u.q)} u · hace ${nf(d)} d</small>`; };
 const dabVtTxt = r => { if (!r) return '<span class="muted">…</span>'; if (r.sin) return '<span class="muted">–</span>'; const n = v => v == null ? "–" : nf(Math.round(v * 10) / 10);
@@ -2592,7 +2594,7 @@ function dabVis() { const R = S.dab.res; if (!R) return []; const v = $("dabVer"
     v === "rec" ? y.rec > 0 : v === "cero" ? !(y.rec > 0) : v === "dif" ? new Set([y.qP, y.qR, y.qM].filter(n => n > 0)).size > 1 || (y.qP > 0) !== (y.qR > 0 || y.qM > 0) : v === "falta" ? y.puede < y.rec : true))
     .sort((a, b) => (!!b.u - !!a.u) || (b.rec > 0) - (a.rec > 0) || a.l.localeCompare(b.l, "es") || a.n.localeCompare(b.n, "es")); }
 function pintarDab() {
-  if (S.vista !== "vDab") return; escucharLabPol(); labPintar(); rpPrepararVentas(); cargarCatalogo(); cargarPedidos(); escucharRpNotas(); escucharAsig(); if (!S.auxMap) cargarAux();
+  if (S.vista !== "vDab") return; escucharLabPol(); labPintar(); if (!S.sg.env && !S.sg.cargando) sgCargarEnvios().catch(() => {}); rpPrepararVentas(); cargarCatalogo(); cargarPedidos(); escucharRpNotas(); escucharAsig(); if (!S.auxMap) cargarAux();
   if (!$("dabSuc").options.length) $("dabSuc").innerHTML = '<option value="">Elija la sucursal…</option>' + FARMACIAS.filter(f => /^ALMACEN /.test(f)).map(f => `<option value="${esc(f)}">${esc(corto(f))}</option>`).join("");
   $("dabDiasB").querySelectorAll("[data-dabd]").forEach(b => b.classList.toggle("act", b.dataset.dabd === $("dabDias").value));
   $("dabNB").querySelectorAll("[data-dabn]").forEach(b => b.classList.toggle("act", b.dataset.dabn === $("dabN").value));
@@ -2757,7 +2759,7 @@ async function sgCargarEnvios() {
     for (const l of m.values()) l.sort((a, b) => a.fecha.localeCompare(b.fecha));
     S.sg.env = m; S.sg.desdeEnv = fLoc(desde).slice(0, 10); S.sg.meses = r.meses; $("sgEst").textContent = "";
   } catch (e) { $("sgEst").textContent = "No se pudieron leer los envíos: " + (e.message || e); S.sg.env = new Map(); }
-  S.sg.cargando = false; if (S.vista === "vSeg") pintarSeg(); else if (S.vista === "vRep") pintarRpCmp();
+  S.sg.cargando = false; if (S.vista === "vSeg") pintarSeg(); else if (S.vista === "vRep") pintarRpCmp(); else if (S.vista === "vDab") pintarDab();
 }
 function sgFilas() {
   const de = $("sgDe").value, ha = $("sgHa").value, suc = $("sgSuc").value, q = norm($("sgQ").value).trim();
