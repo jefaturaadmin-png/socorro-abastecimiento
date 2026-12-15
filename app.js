@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612152200";
+const VERSION_PROY = "202612152300";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2697,7 +2697,7 @@ const VNS_CAUSAS = { tenia: ["✅", "Sí tenía stock en el sistema"], nunca: ["
   acabo: ["📉", "Tenía pero se acabó (vendió más de lo normal)"], noenv: ["🚚", "No se le envió (droguería sí tenía)"], otro: ["❔", "Otro motivo"], nohay: ["🔎", "Boleta no encontrada en el kardex"] };
 S.vns = { l: null, modo: "reg" };
 function escucharVns() { if (S.vnsSub) return; S.vnsSub = true;
-  S.subs.push(onSnapshot(collection(db, "notas_venta"), sn => { S.vns.l = sn.docs.map(d => ({ id: d.id, ...d.data() })); S.vns.re ||= new Set(); for (const r of S.vns.l) if (r.estado === "nohay" && !S.vns.re.has(r.id)) { S.vns.re.add(r.id); vnsBuscar(r); } if (S.vista === "vVns") pintarVns(); },
+  S.subs.push(onSnapshot(collection(db, "notas_venta"), sn => { S.vns.l = sn.docs.map(d => ({ id: d.id, ...d.data() })); S.vns.re ||= new Set(); for (const r of S.vns.l) if ((r.estado === "nohay" || (r.estado === "ok" && (r.ver || 1) < 2)) && !S.vns.re.has(r.id)) { S.vns.re.add(r.id); vnsBuscar(r); } if (S.vista === "vVns") pintarVns(); },
     e => { S.vnsSub = false; $("vnsEst").textContent = textoError(e); }));
   S.subs.push(() => { S.vnsSub = false; }); }
 async function vnsFrame() { const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
@@ -2706,9 +2706,14 @@ async function vnsFrame() { const fr = $("fichaFrame"); if (!fr.src) fr.src = "p
 const vnsMes = (iso, k) => { const d = new Date(iso.slice(0, 7) + "-15T12:00:00"); d.setMonth(d.getMonth() + k); return d.toISOString().slice(0, 7); };
 const vnsFra = c => +(S.karProd?.[c]?.[1]) || 1;
 // POR QUÉ no tenía: con los movimientos del producto antes de la venta (stock de la sucursal y de droguería, último envío, ventas, urgencias)
-async function vnsCausa(w, suc, it) {
-  const T = String(it.fecha || "").slice(0, 19), d0 = new Date(T.slice(0, 10) + "T12:00:00"), fr = vnsFra(it.cod), iso = d => fLoc(d).slice(0, 10);
-  const { movs } = await w.kardexMovimientos(it.cod, vnsMes(T, -5)); const antes = movs.filter(m => m.fecha < T);
+async function vnsCausa(w, suc, it, fNv = "") {
+  const Tv = String(it.fecha || "").slice(0, 19), fr = vnsFra(it.cod), iso = d => fLoc(d).slice(0, 10);
+  const { movs } = await w.kardexMovimientos(it.cod, vnsMes(Tv, -5));
+  // La nota de venta se hizo porque NO había: lo que entró a la sucursal desde el día de la nota (o de la venta, lo que sea antes)
+  // hasta la venta es el traslado para cubrirla; se estudia el stock que había ANTES de ese traslado.
+  const ini = [String(fNv || "").slice(0, 10), Tv.slice(0, 10)].filter(Boolean).sort()[0] || Tv.slice(0, 10);
+  const ingQ = m => (+m.iE || 0) + (+m.iM || 0) / fr, cub = movs.filter(m => m.alm === suc && m.fecha >= ini && m.fecha < Tv && ingQ(m) > 0);
+  const T = cub.length ? cub[0].fecha : Tv, d0 = new Date(T.slice(0, 10) + "T12:00:00"), antes = movs.filter(m => m.fecha < T);
   const st = m => Math.round(((+m.stE || 0) + (+m.stM || 0) / fr) * 100) / 100, ult = a => { const l = antes.filter(m => m.alm === a); return l.length ? l[l.length - 1] : null; };
   const uS = ult(suc), uD = ult("DROGUERIA FS"), stS = uS ? st(uS) : null, stD = uD ? st(uD) : null;
   const env = antes.filter(m => m.alm === suc && /^CARGO\s+(POR\s+)?ENVIO$/i.test(m.tipo || "")), ue = env[env.length - 1];
@@ -2717,15 +2722,15 @@ async function vnsCausa(w, suc, it) {
   const tuvo = antes.some(m => m.alm === suc && m.fecha >= d15 && st(m) >= 1);
   const urg = (S.ped?.datos || []).some(d => d.suc === suc && d.cod === it.cod && d.f && +d.f >= d21 && +d.f <= +d0 + 864e5);
   const causa = stS != null && stS >= Math.max(1, it.q || 1) ? "tenia" : !(vend > 0) && !ue ? "nunca" : stD != null && stD < 1 ? "drog" : urg ? "urg" : tuvo ? "acabo" : "noenv";
-  const det = [`stock de la sucursal antes: ${stS == null ? "sin movimientos" : nf(stS)}`, `droguería: ${stD == null ? "–" : nf(stD)}`, `último envío: ${ue ? ue.fecha.slice(0, 10).split("-").reverse().join("/") + " (" + nf(Math.round(((+ue.iE || 0) + (+ue.iM || 0) / fr) * 100) / 100) + ")" : "ninguno en 5 meses"}`, `vendió en 90 días: ${nf(Math.round(vend * 10) / 10)}`, ...(urg ? ["tenía urgencia pedida"] : [])].join(" · ");
+  const det = [`stock de la sucursal antes: ${stS == null ? "sin movimientos" : nf(stS)}`, `droguería: ${stD == null ? "–" : nf(stD)}`, `último envío: ${ue ? ue.fecha.slice(0, 10).split("-").reverse().join("/") + " (" + nf(Math.round(((+ue.iE || 0) + (+ue.iM || 0) / fr) * 100) / 100) + ")" : "ninguno en 5 meses"}`, `vendió en 90 días: ${nf(Math.round(vend * 10) / 10)}`, ...(cub.length ? [`🚚 para cubrir la nota se le trasladó ${nf(Math.round(cub.reduce((s, m) => s + ingQ(m), 0) * 100) / 100)} el ${cub[0].fecha.slice(0, 16).replace(/^(\d+)-(\d+)-(\d+)/, "$3/$2/$1")}${cub[0].doc ? " (" + cub[0].doc + ")" : ""}`] : []), ...(urg ? ["tenía urgencia pedida"] : [])].join(" · ");
   return { causa, det }; }
 async function vnsBuscar(r) {   // busca la boleta en el kardex y guarda los productos con su causa
   try { const w = await vnsFrame(), fe = r.fecha || fLoc(new Date()).slice(0, 10), hoy = fLoc(new Date()).slice(0, 7);
     const meses = [vnsMes(fe, -1), fe.slice(0, 7), vnsMes(fe, 1)].filter(m => m <= hoy);
     let { filas } = await w.kardexBuscarDoc(r.bol, meses); filas = filas.filter(x => x.q > 0 || /VENTA/.test(x.tipo || ""));
     const items = []; for (const x of filas) { const it = { cod: x.cod, n: x.n || prodCat(x.cod)?.n || "", alm: x.alm, fecha: x.fecha, q: x.q, doc: x.doc };
-      try { Object.assign(it, await vnsCausa(w, r.suc, it)); } catch (e) { it.causa = "otro"; it.det = "no se pudo estudiar: " + (e.message || e); } items.push(it); }
-    await setDoc(doc(db, "notas_venta", r.id), { estado: items.length ? "ok" : "nohay", items, buscado: new Date().toISOString() }, { merge: true });
+      try { Object.assign(it, await vnsCausa(w, r.suc, it, r.fecha)); const pr = (r.items || []).find(y => y.cod === it.cod && y.causaM); if (pr) it.causaM = pr.causaM; } catch (e) { it.causa = "otro"; it.det = "no se pudo estudiar: " + (e.message || e); } items.push(it); }
+    await setDoc(doc(db, "notas_venta", r.id), { estado: items.length ? "ok" : "nohay", items, ver: 2, buscado: new Date().toISOString() }, { merge: true });
   } catch (e) { await setDoc(doc(db, "notas_venta", r.id), { estado: "error", err: String(e.message || e) }, { merge: true }).catch(() => {}); } }
 const vnsNum = t => { const m = /(\d+)\D*$/.exec(String(t || "")); return m ? +m[1] : null; };
 // SEGUIMIENTO: los números de nota de venta que faltan entre el primero y el último registrado de la sucursal
