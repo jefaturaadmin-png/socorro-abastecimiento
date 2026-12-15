@@ -961,3 +961,12 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .dab-cb { display: inline-block; margin-left: 6px } .dab-cb summary { cursor: pointer; color: #2a5bd7; font-size: 12px; list-style: none } .dab-cb summary::-webkit-details-marker { display: none } .dab-cb[open] .rp-eleg { margin-top: 4px }
 #dabTabla tr.dab-tot td { background: #eef2f8; font-size: 14px }
 #dabTabla td.dab-dura { white-space: nowrap } .amb-t { color: #b26a00 }
+/* Laboratorios: cómo se atiende */
+.lab-box { padding: 12px 16px; margin: 10px 0 } .lab-box > summary { cursor: pointer; font-size: 14px } .lab-wrap { max-height: 60vh; overflow: auto }
+#labTabla th { position: sticky; top: 0; background: #eef2f8; z-index: 1 } #labTabla td { vertical-align: top; font-size: 12.5px; padding: 6px 8px }
+#labTabla .lab-n { width: 210px } #labTabla select { max-width: 210px } #labTabla textarea { width: 100%; min-width: 240px; font: inherit; font-size: 12px }
+.lab-tags { min-width: 260px } .lab-t { display: inline-flex; align-items: center; gap: 3px; margin: 2px 3px 2px 0; padding: 2px 7px; border: 1px solid #d5dbe6; border-radius: 12px; font-size: 11.5px; cursor: pointer }
+.lab-t.act { background: #e6efff; border-color: #6d8fd6 } .lab-t input { margin: 0 } .lab-s summary { cursor: pointer; font-size: 12px } .lab-s label { display: block; font-size: 12px }
+.lp-fila { margin-top: 3px } .chip.lp-historico { background: #eef2f8; color: #34465f } .chip.lp-demanda { background: #fff1d6; color: #7a4a00 } .chip.lp-rm { background: #e8e3ff; color: #4b3aa8 }
+.chip.lp-todos { background: #dff5e6; color: #1f7a2e } .chip.lp-solicitud { background: #ffe8e0; color: #a3401b } .chip.lp-no { background: #fde2e1; color: #b3261e } .chip.lp-t { background: #f4f5f8; color: #555; font-size: 10.5px; margin-left: 3px } .chip.lp-sin { background: #f4f5f8; color: #999; font-size: 10.5px }
+.lab-t, .lab-s label { white-space: nowrap } .lab-t input[type=checkbox], .lab-s input[type=checkbox] { width: auto; height: auto; min-height: 0; padding: 0; margin: 0 3px 0 0; flex: none }

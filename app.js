@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612121100";
+const VERSION_PROY = "202612151800";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2335,6 +2335,94 @@ $("plXls").addEventListener("click", () => { const l = plVis(); if (!l.length) r
    · Planificador = pronóstico + colchón + lo que dicen las notas (bloqueos, «no enviar», mínimos…)
    El sistema recomienda (y dice de dónde sale); usted decide: ✔ conforme, otro número o ✕.
    Decisiones: proy_config/dab_<SUCURSAL> = { tipo: "dab", suc, datos: JSON [[código, { q, de, rec, por, fecha }]], actualizado } */
+/* ===================== LABORATORIOS: CÓMO SE ATIENDE CADA UNO (base estandarizada, editable) =====================
+   proy_config/lab_politica = { datos: JSON { COD: { c, n, modo, tags: [], siempre: [sucursales], com, por, fecha } } }
+   modo (uno solo): historico | demanda | rm | todos | solicitud | no — es lo que usa Daniel Abastecimiento para recomendar.
+   etiquetas (varias): RM, OTC, PRES (receta), VIS (visita médica), COM (comisionable), DERMA, GEN (genéricos), APOYO. */
+const LAB_MODOS = { historico: ["📊", "Por histórico (planificador)"], demanda: ["🛒", "Por demanda"], rm: ["👔", "Con RM (representante)"], todos: ["🏪", "Se envía a todas"], solicitud: ["✋", "A solicitud"], no: ["⛔", "No atender"] };
+const LAB_TAGS = { RM: "RM", OTC: "OTC", PRES: "Con receta", VIS: "Visita médica", COM: "Comisionable", DERMA: "Derma", GEN: "Genéricos", APOYO: "Lab. de apoyo" };
+S.labPol = null;
+function escucharLabPol() { if (S.labPolSub) return; S.labPolSub = true;
+  S.subs.push(onSnapshot(doc(db, "proy_config", "lab_politica"), d => { if (S.labGuardando) return; let o = {}; try { o = JSON.parse(d.data()?.datos || "{}"); } catch {}
+    S.labPol = new Map(Object.entries(o)); S.labPolT = d.data()?.actualizado || ""; S.labIdxN = null; if (S.vista === "vDab") labPintar(); }, () => { S.labPolSub = false; }));
+  S.subs.push(() => { S.labPolSub = false; }); }
+const labGuardar = () => { clearTimeout(S.labTm); $("labMarca").textContent = "guardando…"; S.labGuardando = true; S.labIdxN = null;
+  S.labTm = setTimeout(async () => { try { await setDoc(doc(db, "proy_config", "lab_politica"), { tipo: "lab_politica", datos: JSON.stringify(Object.fromEntries(S.labPol || [])), actualizado: new Date().toISOString(), por: S.perfil?.nombre || S.perfil?.usuario || "" });
+    $("labMarca").textContent = "✓ guardado"; } catch (e) { $("labMarca").textContent = ""; avisar(e); } finally { setTimeout(() => { S.labGuardando = false; }, 1500); } }, 600); };
+// la política del laboratorio de un producto: por el código del laboratorio (catálogo) y, si no, por el nombre
+function labPolDe(c) { if (!S.labPol?.size) return null; const pc = prodCat(c); if (!pc) return null;
+  const k = String(pc.l || "").trim().toUpperCase(); if (k && S.labPol.has(k)) return S.labPol.get(k);
+  if (!S.labIdxN) S.labIdxN = new Map([...S.labPol.values()].map(e => [norm(e.n || "").replace(/[^A-Z0-9]+/g, " ").trim(), e]));
+  return S.labIdxN.get(norm(pc.ln || "").replace(/[^A-Z0-9]+/g, " ").trim()) || null; }
+// lee el comentario libre y lo pasa a la forma estándar (después se puede corregir a mano)
+function labClasificar(com) { const T = " " + norm(com || "").replace(/[^A-Z0-9 ]+/g, " ").replace(/\s+/g, " ") + " ", tags = [], has = r => r.test(T);
+  const sinRM = has(/ (NO HAY|SIN|NO TIENE|NO CUENTA CON|NO SE TIENE|TENDRA) RM /);
+  if (!sinRM && has(/ RM | REPRESENTANTE /)) tags.push("RM");
+  if (has(/ OTC | CONSUMO /)) tags.push("OTC");
+  if (has(/PRESCRI|PRESCRIC|DESCRICPION|RECETA|RECOMEN\w* (E)?MEDICA/) && !has(/ NADA (POR |X )?(PRESCRI|RECETA)/)) tags.push("PRES");
+  if (has(/VISIT/)) tags.push("VIS");
+  if (has(/COMISION|COMISONA|COMISIONALB/) && !has(/ (NO ES|NADA) COMIS/)) tags.push("COM");
+  if (has(/ DERMA /)) tags.push("DERMA");
+  if (has(/GENERIC/)) tags.push("GEN");
+  if (has(/ APOYO /)) tags.push("APOYO");
+  const dem = has(/DEMAN|DEMNADA|MEANDA/) && !has(/ NADA (POR |X )?DEMANDA/), hist = has(/HISTORIC/), demHist = has(/DEMANDA HISTORICA/), siempre = has(/ REAL SE ENVIA | SE ENVIA A REAL /) ? ["ALMACEN PRINCIPAL"] : [];   // REAL = ALMACEN PRINCIPAL
+  let modo = "historico";
+  if (has(/ NO ATENDER /)) modo = "no";
+  else if (tags.includes("APOYO") || has(/ A SOLICITUD /) && !dem) modo = "solicitud";
+  else if (has(/ SE ENVIA A TODOS /)) modo = "todos";
+  else if (dem && !demHist) modo = "demanda";
+  else if (hist || demHist) modo = "historico";
+  else if (tags.includes("RM") || tags.includes("VIS")) modo = "rm";
+  else if (tags.includes("PRES")) modo = "demanda";   // sale con receta: se envía lo que se vende
+  else if (has(/ DE VEZ EN CUANDO | VERIFICA SI SE REQUIERE /)) modo = "solicitud";
+  if (siempre.length && modo === "historico") modo = "solicitud";   // «Real se envía, lo demás a solicitud / según indicación»
+  return { modo, tags, siempre }; }
+const labChip = (lp, corto2) => lp ? `<span class="chip lp-${lp.m}" title="${esc((LAB_MODOS[lp.m] || [])[1] || "")}${lp.t?.length ? " · " + lp.t.map(t => LAB_TAGS[t] || t).join(", ") : ""}${lp.com ? "\n" + lp.com : ""}">${(LAB_MODOS[lp.m] || ["🏷️"])[0]} ${esc(corto2 ? ((LAB_MODOS[lp.m] || [, lp.m])[1]).replace(/ \(.*\)/, "") : (LAB_MODOS[lp.m] || [, lp.m])[1])}</span>${(lp.t || []).filter(t => t !== "RM" || lp.m !== "rm").map(t => `<span class="chip lp-t">${esc(LAB_TAGS[t] || t)}</span>`).join("")}` : '<span class="chip lp-sin" title="Este laboratorio no está en la lista de laboratorios">sin política</span>';
+function labVis() { const q = norm($("labQ").value).trim(), m = $("labModoF").value;
+  return [...(S.labPol || new Map()).values()].filter(e => (!q || norm(`${e.c} ${e.n} ${e.com}`).includes(q)) && (!m || e.modo === m)).sort((a, b) => String(a.n).localeCompare(String(b.n), "es")); }
+function labPintar() {
+  if (!$("labTabla")) return; const a = document.activeElement; if (a && $("labTabla").contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { if (!a.dataset.esperaRep) { a.dataset.esperaRep = "1"; a.addEventListener("blur", () => setTimeout(labPintar, 0), { once: true }); } return; }
+  const all = [...(S.labPol || new Map()).values()], cuenta = m => all.filter(e => e.modo === m).length;
+  $("labNum").textContent = S.labPol ? `${nf(all.length)} laboratorios · ` + Object.entries(LAB_MODOS).map(([k, [ic]]) => `${ic} ${cuenta(k)}`).join(" · ") : "cargando…";
+  const sucs = FARMACIAS.filter(f => /^ALMACEN /.test(f)), l = labVis();
+  $("labTabla").innerHTML = `<thead><tr><th>Código</th><th>Laboratorio</th><th>Cómo se atiende</th><th>Etiquetas</th><th>Siempre reciben<br><small>(sucursales con envío normal)</small></th><th>Comentario</th><th></th></tr></thead><tbody>` +
+    (l.length ? l.map(e => `<tr data-lab="${esc(e.c)}"><td><b>${esc(e.c)}</b></td><td><input class="lab-n" data-ln value="${esc(e.n || "")}"></td>
+      <td><select data-lm>${Object.entries(LAB_MODOS).map(([k, [ic, t]]) => `<option value="${k}"${e.modo === k ? " selected" : ""}>${ic} ${esc(t)}</option>`).join("")}</select></td>
+      <td class="lab-tags">${Object.entries(LAB_TAGS).map(([k, t]) => `<label class="lab-t${e.tags?.includes(k) ? " act" : ""}"><input type="checkbox" data-lt="${k}"${e.tags?.includes(k) ? " checked" : ""}>${esc(t)}</label>`).join("")}</td>
+      <td><details class="lab-s"><summary>${e.siempre?.length ? e.siempre.map(f => esc(corto(f))).join(", ") : '<span class="muted">ninguna</span>'}</summary>${sucs.map(f => `<label><input type="checkbox" data-ls="${esc(f)}"${e.siempre?.includes(f) ? " checked" : ""}> ${esc(corto(f))}</label>`).join("")}</details></td>
+      <td><textarea data-lc rows="2">${esc(e.com || "")}</textarea></td><td><button type="button" class="ab-x" data-ldel title="Quitar este laboratorio">✕</button></td></tr>`).join("")
+      : `<tr class="vacia"><td colspan="7">${S.labPol?.size ? "Nada con estos filtros." : "Todavía no hay laboratorios: suba su Excel (Código, Nombre, Comentario) con «📥 Importar Excel»."}</td></tr>`) + "</tbody>"; }
+const labCambia = (c, fn) => { const e = S.labPol?.get(c); if (!e) return; fn(e); e.por = S.perfil?.nombre || S.perfil?.usuario || ""; e.fecha = new Date().toISOString(); labGuardar(); };
+$("labTabla").addEventListener("change", e => { const tr = e.target.closest("[data-lab]"); if (!tr) return; const c = tr.dataset.lab, t = e.target;
+  if (t.matches("[data-lm]")) labCambia(c, x => { x.modo = t.value; });
+  else if (t.matches("[data-lt]")) labCambia(c, x => { const s = new Set(x.tags || []); t.checked ? s.add(t.dataset.lt) : s.delete(t.dataset.lt); x.tags = [...s]; });
+  else if (t.matches("[data-ls]")) labCambia(c, x => { const s = new Set(x.siempre || []); t.checked ? s.add(t.dataset.ls) : s.delete(t.dataset.ls); x.siempre = [...s]; });
+  else if (t.matches("[data-lc]")) labCambia(c, x => { x.com = t.value.trim(); });
+  else if (t.matches("[data-ln]")) labCambia(c, x => { x.n = t.value.trim(); });
+  setTimeout(labPintar, 0); });
+$("labTabla").addEventListener("click", e => { const b = e.target.closest("[data-ldel]"); if (!b) return; const c = b.closest("[data-lab]").dataset.lab;
+  if (!confirm(`¿Quitar el laboratorio ${c} – ${S.labPol.get(c)?.n || ""} de la lista?`)) return; S.labPol.delete(c); labGuardar(); labPintar(); });
+$("labQ").addEventListener("input", labPintar); $("labModoF").addEventListener("change", labPintar);
+$("labNuevo").addEventListener("click", () => { if (!S.labPol) return toast("Espere a que cargue la lista.");
+  const c = (prompt("Código del laboratorio (como en el catálogo, ej. ABBO):") || "").trim().toUpperCase(); if (!c) return;
+  if (S.labPol.has(c)) return toast("Ese código ya está en la lista.");
+  const n = (prompt("Nombre del laboratorio:", S.catalogo.find(p => String(p.l).toUpperCase() === c)?.ln || "") || "").trim();
+  S.labPol.set(c, { c, n, modo: "historico", tags: [], siempre: [], com: "", por: S.perfil?.nombre || "", fecha: new Date().toISOString() }); labGuardar(); $("labQ").value = c; labPintar(); });
+$("labImp").addEventListener("change", async e => { const a = e.target.files[0]; e.target.value = ""; if (!a) return;
+  try { XLSX ??= await import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm");
+    const wb = XLSX.read(await a.arrayBuffer()), f = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: false });
+    const h = (f[0] || []).map(x => norm(x)), iC = h.findIndex(x => /COD/.test(x)), iN = h.findIndex(x => /NOMBRE|LABORATORIO/.test(x)), iM = h.findIndex(x => /COMENT|OBSERV/.test(x));
+    if (iC < 0 || iN < 0) throw new Error("la primera fila debe tener las columnas Código y Nombre (y Comentario)");
+    const nuevos = f.slice(1).map(r => ({ c: String(r[iC] || "").trim().toUpperCase(), n: String(r[iN] || "").trim().replace(/\s+/g, " "), com: iM >= 0 ? String(r[iM] || "").trim().replace(/\s+/g, " ") : "" })).filter(r => r.c);
+    if (!nuevos.length) throw new Error("no tiene laboratorios");
+    const ya = nuevos.filter(r => S.labPol?.has(r.c)).length;
+    if (!confirm(`Se leyeron ${nuevos.length} laboratorios de «${a.name}».\n${ya ? `${ya} ya están en la lista: se actualizan con lo del Excel (y se vuelven a clasificar).\n` : ""}El comentario de cada uno se pasa solo a «Cómo se atiende» y «Etiquetas»; después puede corregirlo a mano.\n\n¿Importar?`)) return;
+    S.labPol ||= new Map(); const ahora = new Date().toISOString(), por = S.perfil?.nombre || S.perfil?.usuario || "";
+    for (const r of nuevos) S.labPol.set(r.c, { c: r.c, n: r.n, com: r.com, ...labClasificar(r.com), por, fecha: ahora });
+    labGuardar(); labPintar(); toast(`✓ ${nuevos.length} laboratorios importados. Revise «Cómo se atiende» de cada uno.`);
+  } catch (x) { alert("No se pudo leer: " + (x.message || x)); } });
+$("labXls").addEventListener("click", () => { const l = labVis(); if (!l.length) return toast("No hay laboratorios para descargar.");
+  excelDe(l.map(e => ({ "Código": e.c, Laboratorio: e.n, "Cómo se atiende": (LAB_MODOS[e.modo] || [, e.modo])[1], Etiquetas: (e.tags || []).map(t => LAB_TAGS[t] || t).join(", "), "Siempre reciben": (e.siempre || []).map(corto).join(", "), Comentario: e.com || "" })), "Laboratorios", "laboratorios_como_se_atiende"); });
 S.dab = { res: null, dec: new Map(), suc: "", un: null, kp: new Map(), modo: "rev" };
 const dabId = f => "dab_" + norm(f).replace(/[^A-Z0-9]+/g, "_");
 function dabEscuchar(f) {
@@ -2388,12 +2476,28 @@ async function dabCalcular() {
     if (noNota && u && u.est !== "ok" && u.pend > 0 && !bloq) { rec = u.pend; de = "Urgencia"; por.push(`⚡ urgencia pendiente (falta ${u.pend}): va aunque una nota anterior decía que no`); }
     else if (noNota) { rec = 0; de = "Notas / bloqueo"; por.push(x.regla.find(t => /no se pide/.test(t))); }
     else {
-      if (!(rec > 0) && (qR > 0 || qM > 0)) { rec = qR > 0 && qM > 0 ? Math.max(1, Math.round((qR + qM) / 2)) : qR || qM; de = qR > 0 && qM > 0 ? "Reporte y módulo" : qR > 0 ? "Reporte" : "Módulo";
+      // CÓMO SE ATIENDE SU LABORATORIO (lista de laboratorios): por demanda, a solicitud, a todas, con RM…
+      const lp = labPolDe(c), sie = !!lp?.siempre?.includes(f), md = lp ? (sie ? "historico" : lp.modo) : null, alMenos = x?.regla?.some(t => /al menos/.test(t));
+      let labHecho = false;
+      if (sie) por.push(`🏷️ ${corto(f)} siempre recibe de este laboratorio: se atiende por histórico`);
+      if (md === "demanda" || md === "solicitud" || md === "no") { labHecho = true;
+        const dem = qR > 0 && qM > 0 ? Math.max(1, Math.round((qR + qM) / 2)) : qR || qM, antes = rec;
+        rec = md === "demanda" ? dem : md === "solicitud" ? qM : 0; if (alMenos && qP > rec) rec = qP;
+        de = md === "demanda" ? "Demanda (lab.)" : md === "solicitud" ? "A solicitud (lab.)" : "No atender (lab.)";
+        por.push(md === "demanda" ? `🛒 laboratorio POR DEMANDA: se envía lo que vendió / lo que pide la sucursal (${rec}), no el colchón del planificador${antes !== rec ? ` (daba ${antes})` : ""}`
+          : md === "solicitud" ? `✋ laboratorio A SOLICITUD: solo si la sucursal lo pide${qM > 0 ? ` (pide ${qM})` : " (no lo pidió)"}` : "⛔ laboratorio marcado «No atender»");
+        if (alMenos && rec === qP && qP > 0) por.push("🗒️ una nota pidió un mínimo: se respeta"); }
+      else if (md === "todos" && stk(c) < 1 && !(rec > 0)) { rec = 1; de = "Se envía a todas (lab.)"; labHecho = true; por.push("🏪 laboratorio que se envía a todas: no tiene stock → al menos 1"); }
+      if (md === "rm") por.push("👔 laboratorio con RM: lo que rota; confirmar con el representante si cambia algo");
+      if (lp?.tags?.includes("COM")) por.push("⭐ laboratorio comisionable");
+      if (lp?.com) por.push(`📚 ${lp.com}`);
+      if (!labHecho && !(rec > 0) && (qR > 0 || qM > 0)) { rec = qR > 0 && qM > 0 ? Math.max(1, Math.round((qR + qM) / 2)) : qR || qM; de = qR > 0 && qM > 0 ? "Reporte y módulo" : qR > 0 ? "Reporte" : "Módulo";
         por.push(`🟧 el planificador daba 0, pero ${qR > 0 && qM > 0 ? `el reporte dice ${qR} y el módulo ${qM}: el punto medio` : qR > 0 ? `el reporte dice ${qR}` : `el módulo dice ${qM}`}`); }
       if (u && u.est !== "ok" && u.pend > rec) { rec = u.pend; de += " + urgencia"; por.push(`⚡ urgencia pendiente: falta ${u.pend}`); }
       if (asig.get(c) > rec) { rec = asig.get(c); de += " + asignación"; por.push(`🚚 asignado para reparto: falta ${asig.get(c)}`); }
     }
-    filas.push({ c, n: x?.n || p?.n || pc?.n || c, l: pc?.ln || "", x, st: stk(c), drog: rpDrog(c) ?? 0, qP, qR, qM, ven: r?.v || 0, rec, de, por, u, nota: m?.nota || "", forz: de.startsWith("Rep") || de.startsWith("Mód") });
+    const lpF = labPolDe(c);
+    filas.push({ lp: lpF ? { m: lpF.siempre?.includes(f) ? "historico" : lpF.modo, t: lpF.tags || [], com: lpF.com || "" } : null, c, n: x?.n || p?.n || pc?.n || c, l: pc?.ln || "", x, st: stk(c), drog: rpDrog(c) ?? 0, qP, qR, qM, ven: r?.v || 0, rec, de, por, u, nota: m?.nota || "", forz: de.startsWith("Rep") || de.startsWith("Mód") });
   }
   // lo que alcanza de droguería para esta sucursal: reparto con las demás (lo del planificador para ellas), primero la que se quedaría sin stock antes
   for (const y of filas) { y.puede = 0; y.otras = otros.get(y.c) || []; if (!(y.rec > 0)) continue; const d = Math.max(0, Math.floor(y.drog + 1e-9)), l = [{ me: true, stk: y.st, fc: y.x?.fc || y.rec / D, nec: y.rec, env: 0 }, ...y.otras.map(z => ({ z, stk: z.stk, fc: z.fc, nec: z.nec, env: 0 }))];
@@ -2477,11 +2581,12 @@ const dabPasaClas = y => { const li = $("dabLin").value, fa = $("dabFam").value;
 function dabOpcClas() { const R = S.dab.res; if (!R) return; for (const [k, id] of [["t", "dabLin"], ["f", "dabFam"]]) { const act = $(id).value, v = [...new Set(R.filas.map(y => rpClasDe(y.n)[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
   $(id).innerHTML = `<option value="">Todas</option>` + v.map(o => `<option ${o === act ? "selected" : ""}>${esc(o)}</option>`).join(""); } }
 function dabVis() { const R = S.dab.res; if (!R) return []; const v = $("dabVer").value, q = norm($("dabQ").value).trim();
-  return R.filas.filter(y => (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q)) && dabPasaClas(y) && (v === "" ? true : v === "pend" ? !dabCam(y) && dabFin(y) > 0 : v === "van" ? dabFin(y) > 0 : v === "dec" ? !!dabCam(y) : v === "urg" ? !!y.u : v === "nota" ? y.nt?.length :
+  const lf = $("dabLabF").value;
+  return R.filas.filter(y => (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q)) && dabPasaClas(y) && (!lf || (lf === "sin" ? !y.lp : y.lp?.m === lf || (lf === "COM" && y.lp?.t?.includes("COM")))) && (v === "" ? true : v === "pend" ? !dabCam(y) && dabFin(y) > 0 : v === "van" ? dabFin(y) > 0 : v === "dec" ? !!dabCam(y) : v === "urg" ? !!y.u : v === "nota" ? y.nt?.length :
     v === "rec" ? y.rec > 0 : v === "cero" ? !(y.rec > 0) : v === "dif" ? new Set([y.qP, y.qR, y.qM].filter(n => n > 0)).size > 1 || (y.qP > 0) !== (y.qR > 0 || y.qM > 0) : v === "falta" ? y.puede < y.rec : true))
     .sort((a, b) => (!!b.u - !!a.u) || (b.rec > 0) - (a.rec > 0) || a.l.localeCompare(b.l, "es") || a.n.localeCompare(b.n, "es")); }
 function pintarDab() {
-  if (S.vista !== "vDab") return; rpPrepararVentas(); cargarCatalogo(); cargarPedidos(); escucharRpNotas(); escucharAsig(); if (!S.auxMap) cargarAux();
+  if (S.vista !== "vDab") return; escucharLabPol(); labPintar(); rpPrepararVentas(); cargarCatalogo(); cargarPedidos(); escucharRpNotas(); escucharAsig(); if (!S.auxMap) cargarAux();
   if (!$("dabSuc").options.length) $("dabSuc").innerHTML = '<option value="">Elija la sucursal…</option>' + FARMACIAS.filter(f => /^ALMACEN /.test(f)).map(f => `<option value="${esc(f)}">${esc(corto(f))}</option>`).join("");
   $("dabDiasB").querySelectorAll("[data-dabd]").forEach(b => b.classList.toggle("act", b.dataset.dabd === $("dabDias").value));
   $("dabNB").querySelectorAll("[data-dabn]").forEach(b => b.classList.toggle("act", b.dataset.dabn === $("dabN").value));
@@ -2502,7 +2607,7 @@ function pintarDab() {
   $("dabMarca").textContent ||= S.dab.decT ? "decisiones del " + new Date(S.dab.decT).toLocaleString("es-PE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
   $("dabTabla").innerHTML = `<thead><tr><th>Producto</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th class="der">Stock suc.</th><th class="der">Le alcanza<br><small>(con lo que va)</small></th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Drog.</th><th>Notas y comentarios</th><th class="der">Reporte<br><small>${R.N} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${R.D} d</small></th><th class="der">Recomienda</th><th>Por qué</th></tr></thead><tbody>` +
     (l.length ? l.slice(0, 1500).map(y => { const d = dabCam(y), pq = [...(dabCorta(y) ? [`⏸️ ya le alcanza ${dabDura(y, 0)} días (más de ${dabTopeD()}): no se atiende (recomendaba ${y.sug})`] : []), ...(y.pq || [])], lk = R.cerrada;
-      return `<tr class="${d ? "dab-cam" : y.u ? "dab-u" : y.forz ? "rf-forz" : y.nt?.length ? "dab-n" : ""}"><td class="p"><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a><br><small class="muted">${esc(y.c)} · ${esc(y.l)}</small>${auxDe(y.c, y.l) ? ` <span class="chip azul">Aux. ${auxDe(y.c, y.l)}</span>` : ""}</td>
+      return `<tr class="${d ? "dab-cam" : y.u ? "dab-u" : y.forz ? "rf-forz" : y.nt?.length ? "dab-n" : ""}"><td class="p"><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a><br><small class="muted">${esc(y.c)} · ${esc(y.l)}</small>${auxDe(y.c, y.l) ? ` <span class="chip azul">Aux. ${auxDe(y.c, y.l)}</span>` : ""}<div class="lp-fila">${labChip(y.lp, true)}</div></td>
       <td class="dab-dec">${d ? `<b class="dab-q">${nf(d.q)}</b> <small class="muted">${d.de === "no" ? "no se envía" : "cambiado"} (recomendaba ${nf(dabSug(y))})${d.por ? " · " + esc(d.por) : ""}</small>${lk ? "" : ` <button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Volver a lo recomendado">↺</button>`}`
         : `<b class="dab-q ${dabSug(y) > 0 ? "" : "muted"}">${nf(dabSug(y))}</b> <small class="muted">${dabSug(y) > 0 ? "va así" : "no va"}</small>${lk ? "" : `<details class="dab-cb"><summary>cambiar</summary><div class="rp-eleg">${dabSug(y) > 0 ? `<button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>` : ""}${dabTeclado(y.c)}</div></details>`}`}</td>
       <td class="der rp-stk ${y.st < 1 ? "rojo-t" : ""}"><b>${n1(y.st)}</b></td><td class="der dab-dura">${dabDuraTxt(y)}</td>
@@ -2551,14 +2656,14 @@ $("dabRes").addEventListener("click", e => { const b = e.target.closest("[data-d
 $("dabDiasB").addEventListener("click", e => { const b = e.target.closest("[data-dabd]"); if (!b) return; $("dabDias").value = b.dataset.dabd; if (S.dab.res) dabCalcular(); else pintarDab(); });
 $("dabNB").addEventListener("click", e => { const b = e.target.closest("[data-dabn]"); if (!b) return; $("dabN").value = b.dataset.dabn; if (S.dab.res) dabCalcular(); else pintarDab(); });
 ["dabDias", "dabN"].forEach(id => $(id).addEventListener("change", () => { if (S.dab.res) dabCalcular(); }));
-$("dabVer").addEventListener("change", pintarDab); $("dabLin").addEventListener("change", pintarDab); $("dabFam").addEventListener("change", pintarDab); $("dabQ").addEventListener("input", pintarDab);
+$("dabVer").addEventListener("change", pintarDab); $("dabLabF").addEventListener("change", pintarDab); $("dabLin").addEventListener("change", pintarDab); $("dabFam").addEventListener("change", pintarDab); $("dabQ").addEventListener("input", pintarDab);
 $("dabXlsR").addEventListener("click", () => { const R = S.dab.res; if (!R) return; const l = R.filas.filter(y => dabFin(y) > 0 && dabPasaClas(y)); if (!l.length) return toast("No hay nada para enviar.");
   const filas = l.map(y => ({ y, a: auxDe(y.c, y.l) || 0 })).sort((p, q) => (p.a || 99) - (q.a || 99) || p.y.l.localeCompare(q.y.l, "es") || p.y.n.localeCompare(q.y.n, "es"))
     .map(({ y, a }) => ({ "Código": y.c, Medicamento: y.n, Laboratorio: labAbr(y.l), Auxiliar: auxTxt(a), Cantidad: dabFin(y) }));
   excelDe(filas, "Resumen", "resumen_" + corto(R.f).toLowerCase().replace(/\W+/g, "_")); });
 $("dabXls").addEventListener("click", () => { const R = S.dab.res; if (!R) return; const l = dabVis(); if (!l.length) return toast("No hay nada para descargar.");
   const r1 = v => Math.round(v * 10) / 10;
-  excelDe(l.map(y => { const d = dabCam(y); return { "Código": y.c, Medicamento: y.n, Laboratorio: y.l, Auxiliar: auxTxt(auxDe(y.c, y.l)), "Stock sucursal": r1(y.st), "No se atiende por días": dabCorta(y) ? `ya le alcanza más de ${dabTopeD()} días` : "", "Le alcanza (días)": dabDura(y, 0) ?? "", "Con lo que va (días)": dabDura(y, dabFin(y)) ?? "", "Stock droguería": r1(y.drog),
+  excelDe(l.map(y => { const d = dabCam(y); return { "Código": y.c, Medicamento: y.n, Laboratorio: y.l, Auxiliar: auxTxt(auxDe(y.c, y.l)), "Cómo se atiende (lab.)": y.lp ? (LAB_MODOS[y.lp.m] || [, y.lp.m])[1] + (y.lp.t?.length ? " · " + y.lp.t.map(t => LAB_TAGS[t] || t).join(", ") : "") : "sin política", "Stock sucursal": r1(y.st), "No se atiende por días": dabCorta(y) ? `ya le alcanza más de ${dabTopeD()} días` : "", "Le alcanza (días)": dabDura(y, 0) ?? "", "Con lo que va (días)": dabDura(y, dabFin(y)) ?? "", "Stock droguería": r1(y.drog),
     [`Vendió ${R.N} días`]: r1(y.ven), [`Reporte (${R.N} d − stock)`]: y.qR, "Módulo sucursal": y.qM, [`Planificador (${R.D} d)`]: y.qP, Recomienda: y.rec, "Sale de": y.de, "Alcanza (droguería)": y.puede,
     "Se atiende": dabFin(y), "Cómo": d ? (d.de === "no" ? "no se envía" : "cambiado por usted") : "lo recomendado",
     "Notas y comentarios": (y.nt || []).map(n => n.t).join(" · "), "Por qué": (y.pq || []).join(" · ") }; }), "Daniel", "daniel_" + corto(R.f).toLowerCase().replace(/\W+/g, "_")); });
