@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612161000";
+const VERSION_PROY = "202612161500";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -171,7 +171,8 @@ function escucharCatVivo() {
 function escucharKardex() {
   if (S.karSub) return; S.karSub = true;
   S.subs.push(onSnapshot(doc(db, "proy_config", "maestro"), async sn => {
-    const a = sn.exists() ? sn.data().asset : ""; if (!a || a === S.karAsset) return;
+    const a = sn.exists() ? sn.data().asset : ""; if (a) { S.karAct = sn.data().actualizado || ""; vnsRepasar(); }
+    if (!a || a === S.karAsset) return;
     const nuevo = !!S.karAsset; S.karAsset = a;
     try {
       // el kardex está comprimido (gzip) y partido en trozos (proy_blobs/{id}/partes)
@@ -2697,9 +2698,17 @@ const VNS_CAUSAS = { tenia: ["✅", "Sí tenía stock en el sistema"], nunca: ["
   acabo: ["📉", "Tenía pero se acabó (vendió más de lo normal)"], noenv: ["🚚", "No se le envió (droguería sí tenía)"], otro: ["❔", "Otro motivo"], nohay: ["🔎", "Boleta no encontrada en el kardex"] };
 S.vns = { l: null, modo: "reg" };
 function escucharVns() { if (S.vnsSub) return; S.vnsSub = true;
-  S.subs.push(onSnapshot(collection(db, "notas_venta"), sn => { S.vns.l = sn.docs.map(d => ({ id: d.id, ...d.data() })); S.vns.re ||= new Set(); for (const r of S.vns.l) if ((r.estado === "nohay" || (r.estado === "ok" && (r.ver || 1) < 3)) && !S.vns.re.has(r.id)) { S.vns.re.add(r.id); vnsBuscar(r); } if (S.vista === "vVns") pintarVns(); },
+  S.subs.push(onSnapshot(collection(db, "notas_venta"), sn => { S.vns.l = sn.docs.map(d => ({ id: d.id, ...d.data() })); vnsRepasar(); if (S.vista === "vVns") pintarVns(); },
     e => { S.vnsSub = false; $("vnsEst").textContent = textoError(e); }));
   S.subs.push(() => { S.vnsSub = false; }); }
+// VOLVER A BUSCAR SOLAS: una boleta no encontrada solo se busca otra vez si después se subió un kardex nuevo; de a una, en fila
+// (antes se buscaban todas juntas cada vez que alguien abría el módulo y se acababan las lecturas del día).
+const vnsCuota = e => e?.code === "resource-exhausted" || /quota|resource.exhausted|límite de lecturas/i.test(String(e?.message || e || ""));
+const vnsPide = r => { const viejo = !!S.karAct && String(r.buscado || "") < S.karAct;
+  return (r.estado === "nohay" && viejo) || (r.estado === "ok" && (r.ver || 1) < 3) || (r.estado === "error" && (viejo || vnsCuota(r.err))); };
+function vnsRepasar() { if (!S.vns?.l || S.prev) return; S.vns.re ||= new Set();
+  for (const r of S.vns.l) { const k = r.id + "|" + (S.karAct || ""); if (!vnsPide(r) || S.vns.re.has(k)) continue; S.vns.re.add(k);
+    S.vns.cola = (S.vns.cola || Promise.resolve()).then(async () => { const x = S.vns.l?.find(y => y.id === r.id); if (x && !S.vns.alto && vnsPide(x)) await vnsBuscar(x); }); } }
 async function vnsFrame() { const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
   for (let i = 0; i < 240; i++) { let w = null; try { w = fr.contentWindow; } catch {} if (w?.kardexBuscarDoc && w?.kardexMovimientos) return w; await new Promise(r => setTimeout(r, 500)); }
   throw new Error("no se pudo abrir el kardex"); }
@@ -2731,10 +2740,12 @@ async function vnsBuscar(r) {   // busca la boleta en el kardex y guarda los pro
     if (!filas.length) { const nro = (/(\d+)\s*$/.exec(String(r.bol || "")) || [])[1];   // respaldo: solo el número, vendido en esa sucursal
       if (nro) { const o = await w.kardexBuscarDoc(nro, meses); const vt = o.filas.filter(x => /VENTA/.test(x.tipo || "")); filas = vt.filter(x => x.alm === r.suc); if (!filas.length) filas = vt; if (filas.length) aviso = `se encontró solo por el número (documento ${filas[0].doc} en ${corto(filas[0].alm || "")})`; } }
     const items = []; for (const x of filas) { const it = { cod: x.cod, n: x.n || prodCat(x.cod)?.n || "", alm: x.alm, fecha: x.fecha, q: x.q, doc: x.doc, sec: String(x.inv || ""), nk: x.nk || "" };
-      try { Object.assign(it, await vnsCausa(w, r.suc, it, r.fecha)); const pr = (r.items || []).find(y => y.cod === it.cod && y.causaM); if (pr) it.causaM = pr.causaM; } catch (e) { it.causa = "otro"; it.det = "no se pudo estudiar: " + (e.message || e); } items.push(it); }
+      try { Object.assign(it, await vnsCausa(w, r.suc, it, r.fecha)); const pr = (r.items || []).find(y => y.cod === it.cod && y.causaM); if (pr) it.causaM = pr.causaM; } catch (e) { if (vnsCuota(e)) throw e; it.causa = "otro"; it.det = "no se pudo estudiar: " + (e.message || e); } items.push(it); }
     for (const y of r.items || []) if (y.manual && !items.some(z => z.cod === y.cod)) items.push(y);
     await setDoc(doc(db, "notas_venta", r.id), { estado: items.length ? "ok" : "nohay", items, ver: 3, sec: [...new Set(items.map(y => y.sec).filter(Boolean))].join(", "), aviso, mesesB: (ms || []).join(", "), corte: corte || "", buscado: new Date().toISOString() }, { merge: true });
-  } catch (e) { await setDoc(doc(db, "notas_venta", r.id), { estado: "error", err: String(e.message || e) }, { merge: true }).catch(() => {}); } }
+  } catch (e) { const cuota = vnsCuota(e); if (cuota) S.vns.alto = true;   // sin lecturas: no se sigue intentando en esta página y la nota queda como estaba
+    const estado = cuota && ["ok", "nohay"].includes(r.estado) ? r.estado : "error";
+    await setDoc(doc(db, "notas_venta", r.id), estado === "error" ? { estado, err: cuota ? "se llegó al límite de lecturas de hoy; se buscará sola mañana" : String(e.message || e) } : { estado }, { merge: true }).catch(() => {}); } }
 const vnsNum = t => { const m = /(\d+)\D*$/.exec(String(t || "")); return m ? +m[1] : null; };
 // SEGUIMIENTO: los números de nota de venta que faltan entre el primero y el último registrado de la sucursal
 function vnsHuecos(l) { const n = [...new Set(l.map(r => vnsNum(r.nv)).filter(v => v != null))].sort((a, b) => a - b), f = [];
