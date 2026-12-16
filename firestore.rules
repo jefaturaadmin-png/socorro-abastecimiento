@@ -20,10 +20,13 @@ service cloud.firestore {
     // Vistas que el administrador le da a un usuario (p. ej. "faltantes"); el administrador las tiene todas.
     function tieneVista(v) { return conPerfil() && (rol() == 'admin' || v in perfil().get('vistas', [])); }
     // Módulos que usan los datos de la proyección (kardex, pronósticos, mapa…): el administrador o quien tenga alguno.
-    function verProy() { return tieneVista('proyeccion') || tieneVista('kardex') || tieneVista('estadistica') || tieneVista('sucursales') || tieneVista('mapa') || tieneVista('drogueria') || tieneVista('porsucursal') || tieneVista('indicadores'); }
+    // (se revisa la lista de vistas de una sola vez: encadenar muchas comprobaciones supera el límite de Firestore y niega el acceso)
+    function vistasProy() { return ['proyeccion', 'kardex', 'estadistica', 'sucursales', 'mapa', 'drogueria', 'porsucursal', 'indicadores']; }
+    function verProy() { return conPerfil() && (rol() == 'admin' || perfil().get('vistas', []).hasAny(vistasProy())); }
     // Usuario de una sucursal o de droguería: tiene su propio módulo (solo lectura de los datos de la proyección).
     function conSucursal() { return conPerfil() && perfil().get('farmacia', '') != ''; }
-    function leeProy() { return verProy() || conSucursal() || tieneVista('kmov') || tieneVista('rebates') || tieneVista('segurg') || tieneVista('lotes') || tieneVista('localnuevo') || tieneVista('ventassuc'); }
+    function leeProy() { return conPerfil() && (rol() == 'admin' || perfil().get('farmacia', '') != ''
+      || perfil().get('vistas', []).hasAny(vistasProy().concat(['kmov', 'rebates', 'segurg', 'lotes', 'localnuevo', 'ventassuc']))); }
     // Quién puede publicar las listas para las sucursales (desde Atención a sucursales o al subir el kardex).
     function publica() { return tieneVista('sucursales') || tieneVista('kardex'); }
     // Cierre del ingreso de información que programa el administrador en el usuario:
@@ -111,7 +114,7 @@ service cloud.firestore {
 
     // ---------- ventas de las sucursales con nota de venta (no tenían el producto): las registra quien tiene «Ventas sucursales» ----------
     match /notas_venta/{id} {
-      allow read: if tieneVista('ventassuc') || verProy();
+      allow read: if tieneVista('ventassuc') || tieneVista('dabastecimiento') || verProy();   // Daniel Abastecimiento las usa para aprender
       allow write: if tieneVista('ventassuc') || verProy();
     }
 
@@ -166,7 +169,8 @@ service cloud.firestore {
 
     // ---------- el producto en toda la red (para el ojito de información; lo publica el administrador) ----------
     match /red/{id} {
-      allow read: if conSucursal() || tieneVista('atencion') || tieneVista('faltantes') || tieneVista('pedidos') || tieneVista('evaluacion') || tieneVista('compras') || publica();
+      allow read: if conPerfil() && (rol() == 'admin' || perfil().get('farmacia', '') != ''
+        || perfil().get('vistas', []).hasAny(['atencion', 'faltantes', 'pedidos', 'evaluacion', 'compras', 'sucursales', 'kardex']));
       allow write: if publica();
     }
 
