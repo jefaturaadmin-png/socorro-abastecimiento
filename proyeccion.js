@@ -168,9 +168,13 @@ const KM_G = 16;
 const kmGrupo = cod => { const n = parseInt(String(cod).replace(/\D/g, ""), 10); return isNaN(n) ? [...String(cod)].reduce((a, c) => a + c.charCodeAt(0), 0) % KM_G : n % KM_G; };
 const kmMeta = async () => { const s = await getDoc(doc(db, "proy_config", "kmov")); return s.exists() ? s.data().m || {} : {}; };
 const kmLeidos = new Map();   // los grupos ya leídos (el id cambia cuando el grupo cambia): no se vuelven a bajar
-async function kmLeer(asset) { if (!asset) return { a: [], t: [], r: [] }; if (kmLeidos.has(asset)) return kmLeidos.get(asset);
-  const r = await assetsShim.fetch(asset); if (!r.ok) throw new Error("No se pudo leer un grupo de movimientos guardado."); const o = await r.json();
-  if (kmLeidos.size > 40) kmLeidos.clear(); kmLeidos.set(asset, o); return o; }
+const KM_MAX = 64, kmEnCamino = new Map();   // caben los 16 grupos de 4 meses; lo que ya se está bajando no se pide otra vez
+async function kmLeer(asset) { if (!asset) return { a: [], t: [], r: [] };
+  if (kmLeidos.has(asset)) { const o = kmLeidos.get(asset); kmLeidos.delete(asset); kmLeidos.set(asset, o); return o; }   // el usado pasa al final
+  if (kmEnCamino.has(asset)) return kmEnCamino.get(asset);
+  const p = (async () => { const r = await assetsShim.fetch(asset); if (!r.ok) throw new Error("No se pudo leer un grupo de movimientos guardado."); const o = await r.json();
+    while (kmLeidos.size >= KM_MAX) kmLeidos.delete(kmLeidos.keys().next().value); kmLeidos.set(asset, o); return o; })().finally(() => kmEnCamino.delete(asset));
+  kmEnCamino.set(asset, p); return p; }
 async function kmGuardar(nuevos) {   // nuevos: Map("mes|grupo" → [[numkar, invnum, cod, almacén, fecha, tipo, documento, …]])
   if (!nuevos.size) return 0; paso = "guardar los movimientos (proy_config/kmov)";
   const meta = await kmMeta(); let total = 0, i = 0; const enMem = new Map();   // "mes" → Map(grupo → objeto ya guardado)
@@ -189,7 +193,8 @@ async function kmGuardar(nuevos) {   // nuevos: Map("mes|grupo" → [[numkar, in
   }
   // índice de COMPRAS de cada mes que cambió (para «Rebates por factura»: así no se leen todos los movimientos al abrirlo)
   for (const [mes, gs] of enMem) { msg(`Actualizando las compras y envíos de ${mes}…`); try { await kmIndiceCompras(mes, meta, gs); } catch (e) { console.warn("índice de compras", mes, e); }
-    try { await kmIndiceEnvios(mes, meta, gs); } catch (e) { console.warn("índice de envíos", mes, e); } }
+    try { await kmIndiceEnvios(mes, meta, gs); } catch (e) { console.warn("índice de envíos", mes, e); }
+    try { await kmIndiceDocs(mes, meta, gs); } catch (e) { console.warn("índice de documentos", mes, e); } }
   return total;
 }
 const kmFirma = b => Object.keys(b || {}).sort((x, y) => x - y).map(k => b[k]).join(",");
@@ -228,15 +233,44 @@ window.kardexEnvios = async (desde = "", hasta = "", avance = () => {}) => {
     avance(++hechas, meses.length); }
   return { envios: out, meses: Object.keys(meta).sort() };
 };
-// «Ventas sucursales»: busca un documento (boleta / nota) en los movimientos guardados de los meses dados («AAAA-MM»), en los 16 grupos.
+// ÍNDICE DE DOCUMENTOS de un mes: en qué grupos está cada número, para no leer los 16 grupos por cada boleta.
+// { c: último movimiento del mes, d: { "1234": grupos (un bit por grupo) } } → proy_config/kmov.m[mes].d (archivo) y .dv (firma de los grupos)
+const kmNroDoc = d => /([A-Z0-9]+)\s*-\s*0*(\d+)\s*$/.exec(String(d || "").toUpperCase()) || /()0*(\d+)\s*$/.exec(String(d || "").toUpperCase());
+const kmCacheDocs = new Map();   // "mes|firma" → índice (o el pedido en camino)
+async function kmIndiceDocs(mes, meta, enMem = new Map()) {
+  const m = meta[mes], ix = { c: "", d: {} }; if (!m?.b) return ix;
+  for (const [g, a] of Object.entries(m.b)) { const o = enMem.get(g) || await kmLeer(a);
+    for (const x of o.r) { if (x[4] > ix.c) ix.c = x[4]; const k = kmNroDoc(x[6]); if (k) ix.d[k[2]] = (ix.d[k[2]] || 0) | (1 << +g); } }
+  const dv = kmFirma(m.b); kmCacheDocs.set(mes + "|" + dv, ix);
+  try { const prev = m.d, { id } = await assetsShim.upload(new Blob([JSON.stringify(ix)]));
+    await setDoc(doc(db, "proy_config", "kmov"), { m: { [mes]: { d: id, dv } } }, { merge: true });
+    m.d = id; m.dv = dv; if (prev) assetsShim.delete(prev).catch(() => {});
+  } catch (e) { console.warn("no se guardó el índice de documentos", mes, e); }   // quien solo consulta no puede guardar: igual sirve en esta página
+  return ix;
+}
+async function kmDocs(mes, meta) {
+  const m = meta[mes], dv = kmFirma(m.b), k = mes + "|" + dv; if (kmCacheDocs.has(k)) return kmCacheDocs.get(k);
+  const p = (async () => { if (m.d && m.dv === dv) { const r = await assetsShim.fetch(m.d); if (r.ok) return r.json(); } return kmIndiceDocs(mes, meta); })();
+  kmCacheDocs.set(k, p); try { return await p; } catch (e) { kmCacheDocs.delete(k); throw e; }
+}
+// productos del kardex para la búsqueda: el archivo solo se baja cuando cambia
+let kmProds = null;
+async function kmProductos() {
+  const c = await getDoc(doc(db, "proy_config", "maestro")), a = c.exists() ? c.data().asset : ""; if (!a) return {};
+  if (kmProds?.a !== a) { const r = await assetsShim.fetch(a); if (!r.ok) return {}; kmProds = { a, p: (await r.json()).prod || {} }; }
+  return kmProds.p;
+}
+// «Ventas sucursales»: busca un documento (boleta / nota) en los movimientos guardados de los meses dados («AAAA-MM»), solo en los grupos que lo tienen.
 // numero: «B001-1234», «1234» o «BV B001-00001234» (se compara el número sin ceros a la izquierda y, si viene, la serie)
 window.kardexBuscarDoc = async (numero, meses = []) => {
   const t = String(numero || "").toUpperCase().replace(/\s+/g, " ").trim(), m = /([A-Z0-9]+)\s*-\s*0*(\d+)\s*$/.exec(t) || /()0*(\d+)\s*$/.exec(t); if (!m) return { filas: [], meses: [] };
-  const sd = x => String(x || "").replace(/\D/g, "").replace(/^0+/, ""), ser = sd(m[1]), nro = m[2], meta = await kmMeta(), ms = meses.filter(x => meta[x]?.b), mae = await leerMaestro().catch(() => ({ prod: {} })), out = []; let corte = "";
-  const pasa = d => { const k = /([A-Z0-9]+)\s*-\s*0*(\d+)\s*$/.exec(String(d || "").toUpperCase()) || /()0*(\d+)\s*$/.exec(String(d || "").toUpperCase()); return !!k && k[2] === nro && (!ser || !sd(k[1]) || sd(k[1]) === ser); };
-  for (const mes of ms) await Promise.all(Object.values(meta[mes].b).map(async a => { const o = await kmLeer(a);
-    for (const x of o.r) { if (x[4] > corte) corte = x[4]; if (!pasa(x[6])) continue; const fr = +mae.prod?.[x[2]]?.[1] || 1;
-      out.push({ nk: x[0], inv: x[1], cod: x[2], n: mae.prod?.[x[2]]?.[0] || "", alm: o.a[x[3]], fecha: x[4], tipo: o.t[x[5]], doc: x[6], q: Math.round(((+x[9] || 0) + (+x[10] || 0) / fr - (+x[7] || 0) - (+x[8] || 0) / fr) * 1000) / 1000, cli: x[14] }); } }));
+  const sd = x => String(x || "").replace(/\D/g, "").replace(/^0+/, ""), ser = sd(m[1]), nro = m[2], meta = await kmMeta(), ms = meses.filter(x => meta[x]?.b), out = []; let corte = "", prods = null;
+  const pasa = d => { const k = kmNroDoc(d); return !!k && k[2] === nro && (!ser || !sd(k[1]) || sd(k[1]) === ser); };
+  for (const mes of ms) { const ix = await kmDocs(mes, meta), gs = ix.d[nro] || 0; if (ix.c > corte) corte = ix.c; if (!gs) continue;
+    prods ??= await kmProductos().catch(() => ({}));
+    await Promise.all(Object.entries(meta[mes].b).filter(([g]) => gs & (1 << +g)).map(async ([, a]) => { const o = await kmLeer(a);
+    for (const x of o.r) { if (!pasa(x[6])) continue; const fr = +prods[x[2]]?.[1] || 1;
+      out.push({ nk: x[0], inv: x[1], cod: x[2], n: prods[x[2]]?.[0] || "", alm: o.a[x[3]], fecha: x[4], tipo: o.t[x[5]], doc: x[6], q: Math.round(((+x[9] || 0) + (+x[10] || 0) / fr - (+x[7] || 0) - (+x[8] || 0) / fr) * 1000) / 1000, cli: x[14] }); } })); }
   return { filas: out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.nk - b.nk), meses: ms, corte };
 };
 // para el módulo: los movimientos de un producto (todos los meses guardados, o desde/hasta «AAAA-MM»)
