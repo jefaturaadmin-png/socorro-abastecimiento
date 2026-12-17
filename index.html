@@ -864,6 +864,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
         <label class="filtro">Línea <select id="dabLin"><option value="">Todas</option></select></label>
         <label class="filtro">Familia <select id="dabFam"><option value="">Todas</option></select></label>
         <label class="filtro">Buscar <input id="dabQ" type="search" placeholder="Producto, código, laboratorio…"></label>
+        <label class="filtro" title="Para enviar un producto o insumo que no salió en la lista">➕ Agregar producto que no está <span class="dab-add"><input id="dabAdd" list="dabAddL" placeholder="código o nombre" autocomplete="off" style="width:200px"><datalist id="dabAddL"></datalist><input id="dabAddQ" type="number" min="1" step="1" placeholder="cant." style="width:70px"><button class="btn" type="button" id="dabAddB">Agregar</button></span></label>
         <button class="btn primario" type="button" id="dabXlsR"><svg width="18" height="18"><use href="#i-bajar"/></svg>Excel resumido (a enviar)</button>
         <button class="btn" type="button" id="dabXls"><svg width="18" height="18"><use href="#i-bajar"/></svg>Excel completo</button>
         <button class="btn" type="button" id="dabCerrar" hidden title="Cierra la atención con candado: queda guardada y ya no se puede cambiar">🔒 Cerrar atención</button>
@@ -986,6 +987,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612161000"></script>
+<script type="module" src="app.js?v=202612171000"></script>
 </body>
 </html>
