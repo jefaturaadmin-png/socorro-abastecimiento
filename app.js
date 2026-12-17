@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612171100";
+const VERSION_PROY = "202612171200";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2523,7 +2523,8 @@ async function dabCalcular() {
   for (const y of filas) { y.sug = Math.min(y.rec, y.puede);
     // se CONGELA todo lo que se evaluó (ventas, notas, por qué): lo guardado no cambia después
     try { y.vt = w.ventasRes(y.c, f) || null; } catch { y.vt = null; }
-    y.nt = rpNotas(f, y.c).map(n => ({ k: n.k, t: n.t, q: n.q || "" })); y.pq = [...(y.x ? plPorque(y.x) : []), ...y.por, ...(y.nota ? [`🏪 módulo: ${y.nota}`] : [])];
+    y.nt = rpNotas(f, y.c).map(n => ({ k: n.k, t: n.t, q: n.q || "" }));
+    if (y.nota) { const tx = y.nt.some(n => n.k === "ref") ? y.nota.replace(/^🆕 nuevo: se reparte como [^·]*(· )?/, "").trim() : y.nota; if (tx) y.nt.push({ k: "mod", t: "🏪 Módulo de la sucursal: " + tx, q: "" }); } y.pq = [...(y.x ? plPorque(y.x) : []), ...y.por, ...(y.nota ? [`🏪 módulo: ${y.nota}`] : [])];
     y.ue = dabUltEnv(f, y.c); y.fc = y.x?.fc ?? null; y.st = r1(y.st); y.drog = r1(y.drog); y.ven = r1(y.ven); delete y.x; delete y.otras; delete y.por; }
   est("Guardando la atención…");
   try { await dabGuardarSnap({ f, D, N, filas, hasta, desde, cubre }); } catch (e) { avisar(e); est("No se pudo guardar la atención: " + (e.message || e)); return; }
@@ -4188,6 +4189,9 @@ function rpNotas(suc, c) {
   const g = N.gest?.get(c); if (g) l.push({ t: "📢 " + (g.nota || "Comunicado de droguería"), q: quienFecha(g), k: "gest" });
   const r = suc && N.resp?.get(suc + "__" + c);
   if (r) { const alt = r.alternativa || (r.altCod ? String(r.altCod) : ""); l.push({ t: "💬 " + (RESP_TXT_RP[r.estado] || r.estado) + (alt ? ": " + alt : "") + (r.comentario ? (alt ? " · " : ": ") + r.comentario : ""), q: quienFecha(r), k: "resp" }); }
+  // producto NUEVO que «se reparte como» otro (lo elige Abastecimiento en el Kardex)
+  let nr = null; try { nr = $("fichaFrame").contentWindow?.NUEVO_REF?.get(c); } catch {}
+  if (nr?.ref && nr.ref !== c) l.push({ t: `📐 Producto nuevo: se reparte como ${nr.ref} – ${nr.nRef || prodCat(nr.ref)?.n || ""}`, q: quienFecha(nr), k: "ref" });
   const b = N.bat?.get(c); if (b) l.push({ t: "🚫 Atención bloqueada" + (b.motivo ? ": " + b.motivo : ""), q: quienFecha(b), k: "bat" });
   for (const id of [suc + "__" + c, "TODAS__" + c, "DROGUERIA FS__" + c]) { const x = S.bloqueos?.get(id); if (x?.estado === "bloqueado") l.push({ t: "⛔ Bloqueado" + (id.startsWith("TODAS") ? " en todas" : id.startsWith("DROG") ? " en droguería" : " en la sucursal") + (x.motivo ? ": " + x.motivo : ""), q: "", k: "bloq" }); }
   // cantidad fija que puso Abastecimiento en el Kardex (✋) para esa sucursal
