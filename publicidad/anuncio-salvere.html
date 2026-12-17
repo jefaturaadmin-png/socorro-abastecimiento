@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Salvere · Farmacias Socorro</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --navy:#1c2a5e; --navy2:#2b3f86; --gold:#b8934a; --gold2:#e3c98d;
+    --orange:#ee7f1d; --teal:#4fb7c0; --ivory:#fbf7f0;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#ddd;display:flex;justify-content:center;padding:0}
+  .poster{
+    position:relative;width:1080px;height:1350px;overflow:hidden;
+    background:var(--ivory);font-family:Montserrat,sans-serif;color:var(--navy);
+  }
+  /* ---------- Escena de fondo ---------- */
+  .scene{position:absolute;inset:0 0 auto 0;height:900px;
+    /* Si existe img/fondo.jpg (pareja de adultos mayores), se usa; si no, luz cálida */
+    background:
+      radial-gradient(ellipse 60% 55% at 78% 22%, rgba(255,236,196,.95), rgba(255,236,196,0) 70%),
+      radial-gradient(ellipse 70% 60% at 15% 40%, rgba(214,228,236,.9), rgba(214,228,236,0) 70%),
+      linear-gradient(160deg,#f3e6cf 0%,#e9ddc8 45%,#dfe6ea 100%);
+  }
+  .scene.photo{background:var(--bg) center 20%/cover no-repeat}
+  .bokeh{position:absolute;border-radius:50%;filter:blur(6px);background:rgba(255,255,255,.55)}
+  .scene.photo .bokeh{display:none}
+  .fade{position:absolute;left:0;right:0;top:420px;height:520px;
+    background:linear-gradient(180deg,rgba(251,247,240,0) 0%,rgba(251,247,240,.85) 55%,var(--ivory) 80%)}
+  .scene::after{content:"";position:absolute;inset:0;
+    background:linear-gradient(90deg,rgba(251,247,240,.82) 0%,rgba(251,247,240,.35) 45%,rgba(251,247,240,0) 70%)}
+
+  /* ---------- Logos ---------- */
+  .logo-socorro{position:absolute;top:46px;left:56px;width:250px;z-index:5;
+    padding:14px 20px;background:rgba(255,255,255,.92);border-radius:14px;
+    box-shadow:0 6px 24px rgba(28,42,94,.10)}
+  .logo-socorro img{width:100%;display:block}
+  .logo-salvere{position:absolute;top:60px;right:60px;width:190px;z-index:5}
+  .logo-salvere img{width:100%;display:block}
+
+  /* ---------- Titular ---------- */
+  .copy{position:absolute;top:210px;left:64px;width:560px;z-index:5}
+  .eyebrow{font-size:15px;letter-spacing:.32em;text-transform:uppercase;color:var(--gold);font-weight:600;
+    display:flex;align-items:center;gap:14px}
+  .eyebrow::before{content:"";width:42px;height:1.5px;background:var(--gold)}
+  h1{font-family:"Cormorant Garamond",serif;font-weight:600;font-size:84px;line-height:.98;
+    margin-top:22px;color:var(--navy);letter-spacing:-.5px}
+  h1 em{font-style:italic;color:var(--gold);font-weight:500}
+  .sub{margin-top:26px;font-size:20px;line-height:1.55;color:#3d4a72;max-width:470px}
+
+  /* ---------- Productos ---------- */
+  .stage{position:absolute;left:0;right:0;bottom:178px;height:560px;z-index:6}
+  .floor{position:absolute;left:120px;right:120px;bottom:-6px;height:60px;border-radius:50%;
+    background:radial-gradient(ellipse at center,rgba(28,42,94,.28),rgba(28,42,94,0) 70%);filter:blur(4px)}
+  .can{position:absolute;bottom:0;filter:drop-shadow(0 22px 26px rgba(28,42,94,.25))}
+  .can img{display:block;width:100%}
+  .can.left{left:118px;width:300px;transform:rotate(-1.5deg)}
+  .can.center{left:50%;width:350px;transform:translateX(-50%);z-index:2}
+  .can.right{right:150px;width:215px;transform:rotate(1.5deg)}
+  .names{position:absolute;left:0;right:0;bottom:118px;z-index:6;display:flex;justify-content:center;gap:0;
+    font-size:14px;letter-spacing:.22em;text-transform:uppercase;font-weight:600;color:var(--navy)}
+  .names span{width:280px;text-align:center}
+  .names span + span{border-left:1px solid rgba(184,147,74,.55)}
+  .names small{display:block;font-weight:400;letter-spacing:.06em;text-transform:none;color:#6a7395;font-size:14px;margin-top:4px}
+
+  /* ---------- Pie ---------- */
+  .footer{position:absolute;left:0;right:0;bottom:0;height:96px;background:var(--navy);z-index:7;
+    display:flex;align-items:center;justify-content:space-between;padding:0 64px;color:#fff}
+  .footer::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;
+    background:linear-gradient(90deg,var(--gold),var(--gold2),var(--gold))}
+  .footer .l{font-size:16px;letter-spacing:.18em;text-transform:uppercase;font-weight:500}
+  .footer .l b{color:var(--gold2);font-weight:600}
+  .footer .r{font-family:"Cormorant Garamond",serif;font-style:italic;font-size:30px;color:#fff}
+  .footer .r span{color:var(--teal)}
+</style>
+</head>
+<body>
+<div class="poster">
+  <div class="scene" id="scene">
+    <div class="bokeh" style="width:180px;height:180px;left:690px;top:90px;opacity:.6"></div>
+    <div class="bokeh" style="width:90px;height:90px;left:900px;top:300px;opacity:.5"></div>
+    <div class="bokeh" style="width:130px;height:130px;left:600px;top:420px;opacity:.35"></div>
+    <div class="bokeh" style="width:60px;height:60px;left:960px;top:150px;opacity:.6"></div>
+  </div>
+  <div class="fade"></div>
+
+  <div class="logo-socorro"><img src="img/logo-socorro.png" alt="Farmacias Socorro"></div>
+  <div class="logo-salvere"><img src="img/logo-salvere.png" alt="Salvere"></div>
+
+  <div class="copy">
+    <div class="eyebrow">Nutrición para el adulto mayor</div>
+    <h1>Vivir cada día<br>con <em>energía</em><br>y bienestar</h1>
+    <p class="sub">Proteínas, vitaminas, minerales y betaglucano en una deliciosa bebida sabor vainilla.</p>
+  </div>
+
+  <div class="stage">
+    <div class="floor"></div>
+    <div class="can left"><img src="img/prodefense.png" alt="Salvesure Prodefense"></div>
+    <div class="can center"><img src="img/ndp.png" alt="Salvere NDP"></div>
+    <div class="can right"><img src="img/gold.png" alt="Salvesure Gold"></div>
+  </div>
+  <div class="names">
+    <span>Salvesure<small>Prodefense</small></span>
+    <span>NDP<small>con Betaglucano</small></span>
+    <span>Salvesure<small>Gold</small></span>
+  </div>
+
+  <div class="footer">
+    <div class="l">Disponible en <b>Farmacias Socorro</b></div>
+    <div class="r">Tu salud <span>es primero</span></div>
+  </div>
+</div>
+<script>
+  // Si colocas una foto en img/fondo.jpg, se usa automáticamente como fondo.
+  const t = new Image();
+  t.onload = () => { const s = document.getElementById('scene'); s.style.setProperty('--bg', "url('img/fondo.jpg')"); s.classList.add('photo'); };
+  t.src = 'img/fondo.jpg';
+</script>
+</body>
+</html>
