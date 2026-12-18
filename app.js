@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612181300";
+const VERSION_PROY = "202612181400";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2702,20 +2702,31 @@ function dabTOpc() { if (S.dabTOp || !S.rpClas || !S.catalogo?.length) return; c
   S.dabTOp = 1; const op = s => [...s].sort((x, y) => x.localeCompare(y, "es")).map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
   $("dabTLin").innerHTML = '<option value="">Todas</option>' + op(t); $("dabTFam").innerHTML = '<option value="">Todas</option>' + op(fa);
   if (S.dabT) { $("dabTLin").value = S.dabT.lin || ""; $("dabTFam").value = S.dabT.fam || ""; $("dabTModo").value = S.dabT.modo || "lin"; } }
+// CUADROS GUARDADOS: cada cálculo es un cuadro nuevo (no reemplaza a los anteriores). Lista en proy_config/dabTh;
+// cada cuadro: proy_config/dabT_<id> (datos) + dabT_<id>_<parte> + dabTd_<id> (lo cambiado a mano). El primero que hubo («v1») usa dabT / dabT_<parte> / dabTd.
+const dabTDocs = id => id === "v1" ? { m: "dabT", p: i => "dabT_" + i, d: "dabTd" } : { m: "dabT_" + id, p: i => "dabT_" + id + "_" + i, d: "dabTd_" + id };
+S.dabTL = [];
+async function dabTAbrir(id) { const D = dabTDocs(id), m = await getDoc(doc(db, "proy_config", D.m)); if (!m.exists()) return toast("No se encontró ese cuadro.");
+  const x = m.data(); let t = ""; for (let i = 0; i < (x.partes || 0); i++) t += (await getDoc(doc(db, "proy_config", D.p(i)))).data()?.d || "";
+  S.dabT = { ...x, id, filas: JSON.parse(t || "[]") }; S.dabTd = new Map();
+  const d = await getDoc(doc(db, "proy_config", D.d)); if (d.exists() && d.data().snap === x.fecha) S.dabTd = new Map(JSON.parse(d.data().datos || "[]"));
+  $("dabTHist").value = id; if (S.dabTOp) { $("dabTLin").value = x.lin || ""; $("dabTFam").value = x.fam || ""; $("dabTModo").value = x.modo || "lin"; } pintarDab(); }
+function dabTHistPintar() { const l = [...S.dabTL].reverse();
+  $("dabTHist").innerHTML = l.length ? l.map(e => `<option value="${esc(e.id)}">${esc(e.nom)} · ${esc(dabFh(e.fecha))}${e.por ? " · " + esc(e.por) : ""}${e.uds != null ? ` · ${nf(e.uds)} u` : ""}</option>`).join("") : '<option value="">(todavía ninguno)</option>';
+  if (S.dabT?.id) $("dabTHist").value = S.dabT.id; }
 async function dabTCargar() { if (S.dabTCargado) return; S.dabTCargado = true;
-  try { const m = await getDoc(doc(db, "proy_config", "dabT")); if (m.exists()) { const x = m.data(); let t = ""; for (let i = 0; i < (x.partes || 0); i++) t += (await getDoc(doc(db, "proy_config", "dabT_" + i))).data()?.d || "";
-      S.dabT = { ...x, filas: JSON.parse(t || "[]") }; }
-    const d = await getDoc(doc(db, "proy_config", "dabTd")); if (d.exists() && d.data().snap === S.dabT?.fecha) S.dabTd = new Map(JSON.parse(d.data().datos || "[]"));
+  try { const h = await getDoc(doc(db, "proy_config", "dabTh")); try { S.dabTL = JSON.parse(h.data()?.lista || "[]"); } catch { S.dabTL = []; }
+    if (!S.dabTL.length) { const m = await getDoc(doc(db, "proy_config", "dabT")); if (m.exists()) { const x = m.data(); S.dabTL = [{ id: "v1", fecha: x.fecha, por: x.por || "", nom: dabTNom(x) }]; } }
+    dabTHistPintar(); if (S.dabTL.length) await dabTAbrir(S.dabTL[S.dabTL.length - 1].id);
   } catch (e) { avisar(e); } if ($("dabSuc").value === "*") pintarDab(); }
 const dabTQ = (p, f) => { const y = p.s.get(f); return y ? dabTFin(y) : +(S.dabTd.get(f + "|" + p.c) || 0); };   // también las casillas que no pidieron (puestas a mano)
 const dabTFin = y => { const k = y.f + "|" + y.c; return S.dabTd.has(k) ? +S.dabTd.get(k) || 0 : y.sug || 0; };
 function dabTGuardarDec() { clearTimeout(S.dabTtm); $("dabTMarca").textContent = "guardando…";
-  S.dabTtm = setTimeout(async () => { try { await setDoc(doc(db, "proy_config", "dabTd"), { snap: S.dabT?.fecha || "", datos: JSON.stringify([...S.dabTd]), actualizado: new Date().toISOString() }); $("dabTMarca").textContent = "✓ guardado"; }
+  S.dabTtm = setTimeout(async () => { try { await setDoc(doc(db, "proy_config", dabTDocs(S.dabT?.id || "v1").d), { snap: S.dabT?.fecha || "", datos: JSON.stringify([...S.dabTd]), actualizado: new Date().toISOString() }); $("dabTMarca").textContent = "✓ guardado"; }
     catch (e) { $("dabTMarca").textContent = ""; avisar(e); } }, 600); }
 const dabTNom = T => [T.modo === "cero" ? "🚨 En cero con stock en droguería" : "", T.lin, T.fam].filter(Boolean).join(" · ") || "todo";
 async function dabTCalcular() {
   const li = $("dabTLin").value, fa = $("dabTFam").value, modo = $("dabTModo").value; if (modo !== "cero" && !li && !fa) return toast("Elija la línea o la familia (por ejemplo PAÑALES).");
-  if (S.dabT && !confirm(`Se calcula de nuevo con los datos de hoy y se reemplaza el cuadro anterior (${dabTNom(S.dabT)} del ${dabFh(S.dabT.fecha)}), con lo que se cambió a mano. ¿Seguir?`)) return;
   const sucs = FARMACIAS.filter(f => /^ALMACEN /.test(f)), ctx = {}, est = t => $("dabEst").textContent = t, filas = [], tope = +$("dabTope").value || 0;
   const filtro = (c, n) => { if (!li && !fa) return true; const k = rpClasDe(n || prodCat(c)?.n || ""); return (!li || k.t === li) && (!fa || k.f === fa); };
   // «en cero»: solo lo que la sucursal tiene en 0 y droguería sí tiene
@@ -2741,10 +2752,13 @@ async function dabTCalcular() {
     const ya = new Set(filas.map(y => y.c)), mas = modo === "cero" ? [] : (S.catalogo || []).filter(p => !ya.has(p.c) && (rpDrog(p.c) ?? 0) >= 1 && filtro(p.c, p.n)).map(p => ({ c: p.c, n: p.n, l: p.ln || "", drog: Math.round((rpDrog(p.c) ?? 0) * 10) / 10 }));
     est("Guardando el cuadro…");
     const T = { tipo: "dabT", fecha: new Date().toISOString(), por: dabQuien(), modo, lin: li, fam: fa, D, N, tope, mas: JSON.stringify(mas) }, js = JSON.stringify(filas), n = Math.ceil(js.length / 400000) || 1;
-    for (let i = 0; i < n; i++) await setDoc(doc(db, "proy_config", "dabT_" + i), { d: js.slice(i * 400000, (i + 1) * 400000) });
-    await setDoc(doc(db, "proy_config", "dabT"), { ...T, partes: n });
-    S.dabT = { ...T, partes: n, filas }; S.dabTd = new Map(); await setDoc(doc(db, "proy_config", "dabTd"), { snap: T.fecha, datos: "[]", actualizado: T.fecha });
-    est(""); toast("Cuadro calculado y guardado.");
+    const id = "c" + Date.now().toString(36), DD = dabTDocs(id);
+    for (let i = 0; i < n; i++) await setDoc(doc(db, "proy_config", DD.p(i)), { d: js.slice(i * 400000, (i + 1) * 400000) });
+    await setDoc(doc(db, "proy_config", DD.m), { ...T, partes: n });
+    S.dabT = { ...T, id, partes: n, filas }; S.dabTd = new Map(); await setDoc(doc(db, "proy_config", DD.d), { snap: T.fecha, datos: "[]", actualizado: T.fecha });
+    S.dabTL.push({ id, fecha: T.fecha, por: T.por, nom: dabTNom(T), uds: filas.reduce((s2, y) => s2 + (y.sug || 0), 0) });
+    await setDoc(doc(db, "proy_config", "dabTh"), { tipo: "dabTh", lista: JSON.stringify(S.dabTL), actualizado: T.fecha }); dabTHistPintar();
+    est(""); toast("Cuadro calculado y guardado en «Cuadros guardados» (los anteriores se conservan).");
   } catch (e) { avisar(e); est("Error: " + (e.message || e)); } finally { $("dabTOk").disabled = false; pintarDab(); } }
 function dabTVis() { const T = S.dabT; if (!T) return { prods: [], sucs: [] }; const q = norm($("dabTQ").value).trim(), van = $("dabTVan").checked, m = new Map();
   for (const y of T.filas) { if (q && !norm(`${y.c} ${y.n} ${y.l}`).includes(q)) continue; const p = m.get(y.c) || m.set(y.c, { c: y.c, n: y.n, l: y.l, drog: y.drog, s: new Map() }).get(y.c); p.s.set(y.f, y); }
@@ -2770,6 +2784,7 @@ function dabTPintar() { dabTCargar(); dabTOpc(); if (!S.rpClas && !S.dab.clasP) 
   $("dabTabla").innerHTML = `<thead><tr><th>Producto</th><th class="der">Drog.</th>${sucs.map(f => `<th class="q">${esc(corto(f))}</th>`).join("")}<th class="der">Total</th></tr></thead><tbody>` +
     (filas.length ? filas.join("") + `<tr class="tot"><td>Total (${nf(prods.length)} productos)</td><td></td>${sucs.map(f => `<td class="q">${nf(tS.get(f) || 0)}</td>`).join("")}<td class="der">${nf(tt)}</td></tr>` : `<tr class="vacia"><td colspan="${sucs.length + 3}">No hay productos con estos filtros.</td></tr>`) + "</tbody>"; }
 $("dabTOk").addEventListener("click", dabTCalcular);
+$("dabTHist").addEventListener("change", () => { const id = $("dabTHist").value; if (id) dabTAbrir(id).catch(avisar); });
 ["dabTQ", "dabTVan"].forEach(id => $(id).addEventListener("input", () => pintarDab()));
 $("dabTabla").addEventListener("change", e => { const i = e.target.closest("[data-dtf]"); if (!i || !S.dabT) return; const y = S.dabT.filas.find(z => z.f === i.dataset.dtf && z.c === i.dataset.dtc);
   if (S.dabT.cerrado) return toast("🔒 Cuadro cerrado.");
