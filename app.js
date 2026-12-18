@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612181100";
+const VERSION_PROY = "202612181200";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2757,8 +2757,8 @@ function dabTPintar() { dabTCargar(); dabTOpc(); if (!S.rpClas && !S.dab.clasP) 
   const filas = prods.map(p => { let tot = 0; const cel = sucs.map(f => { const y = p.s.get(f); if (!y) { const st = +(S.karStock?.[p.c]?.[f]?.[0] || 0), qm = dabTQ(p, f); tot += qm; tS.set(f, (tS.get(f) || 0) + qm); cos += qm * (+(S.karProd?.[p.c]?.[2]) || 0);
         return `<td class="q${qm > 0 ? " cam" : " vacio"}" title="${esc(corto(f))}: no pidió nada (stock ${nf(Math.round(st * 10) / 10)}). Si quiere enviarle, escriba la cantidad."><input type="number" min="0" step="1" value="${qm || ""}" placeholder="–" data-dtf="${esc(f)}" data-dtc="${esc(p.c)}"><small>st ${nf(Math.round(st * 10) / 10)}${qm > 0 ? " · a mano" : ""}</small></td>`; }
       const q = dabTFin(y), cam = S.dabTd.has(f + "|" + p.c) && q !== (y.sug || 0), du = y.rit > 0 ? Math.round(y.st / y.rit) : null; tot += q; tS.set(f, (tS.get(f) || 0) + q); cos += q * (+(S.karProd?.[p.c]?.[2]) || 0);
-      const tip = [`${corto(f)} · stock ${nf(y.st)}${du != null ? ` (le alcanza ${du} d)` : ""} · vendió ${nf(y.ven)} en ${T.N} d`, `Recomienda ${nf(y.sug || 0)}${y.rec !== y.sug ? ` (pedía ${nf(y.rec)})` : ""} · ${y.de || ""}`, ...y.nt, ...y.pq].join("\n");
-      return `<td class="q${cam ? " cam" : ""}${y.u ? " u" : ""}" title="${esc(tip)}"><input type="number" min="0" step="1" value="${q}" data-dtf="${esc(f)}" data-dtc="${esc(p.c)}"><small>st ${nf(y.st)}${du != null ? ` · ${du} d` : ""}${cam ? ` · rec ${nf(y.sug || 0)}` : ""}${y.u ? " · ⚡" : ""}</small></td>`; });
+      const tip = [`${corto(f)} · stock ${nf(y.st)}${du != null ? ` (le alcanza ${du} d)` : ""}${q > 0 && y.rit > 0 ? ` · con lo que va (${nf(q)}) le alcanza ${nf(Math.round((y.st + q) / y.rit))} d` : ""} · vendió ${nf(y.ven)} en ${T.N} d`, `Recomienda ${nf(y.sug || 0)}${y.rec !== y.sug ? ` (pedía ${nf(y.rec)})` : ""} · ${y.de || ""}`, ...y.nt, ...y.pq].join("\n");
+      return `<td class="q${cam ? " cam" : ""}${y.u ? " u" : ""}" title="${esc(tip)}"><input type="number" min="0" step="1" value="${q}" data-dtf="${esc(f)}" data-dtc="${esc(p.c)}"><small>st ${nf(y.st)}${du != null ? ` · ${du} d` : " · sin venta"}${q > 0 && y.rit > 0 ? ` · <b>con ${nf(q)}: ${nf(Math.round((y.st + q) / y.rit))} d</b>` : ""}${cam ? ` · rec ${nf(y.sug || 0)}` : ""}${y.u ? " · ⚡" : ""}</small></td>`; });
     tt += tot; return `<tr><td class="p"><a href="#" data-fichap="${esc(p.c)}"><b>${esc(p.n)}</b></a><br><small class="muted">${esc(p.c)} · ${esc(p.l)}${auxDe(p.c, p.l) ? " · " + esc(auxTxt(auxDe(p.c, p.l))) : ""}</small></td><td class="der"><b>${nf(p.drog)}</b></td>${cel.join("")}<td class="der"><b>${nf(tot)}</b>${tot > p.drog ? `<br><small class="falta">faltan ${nf(Math.ceil(tot - p.drog))}</small>` : ""}</td></tr>`; });
   $("dabRes").innerHTML = `<div class="ent-card"><b>${nf(prods.length)}</b><span>productos</span></div><div class="ent-card"><b>${nf(tt)}</b><span>unidades a enviar · S/ ${nf(Math.round(cos))}</span></div><div class="ent-card"><b>${nf(sucs.filter(f => tS.get(f) > 0).length)}</b><span>sucursales reciben</span></div>`;
   $("dabTabla").className = "tabla dabt";
