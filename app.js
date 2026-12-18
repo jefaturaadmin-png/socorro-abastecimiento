@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612171200";
+const VERSION_PROY = "202612181000";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2437,12 +2437,16 @@ function dabEscuchar(f) {
 const dabGuardar = () => { clearTimeout(S.dab.tm); $("dabMarca").textContent = "guardando…"; S.dab.guardando = true;
   S.dab.tm = setTimeout(async () => { try { await setDoc(doc(db, "proy_config", dabId(S.dab.suc)), { tipo: "dab", suc: S.dab.suc, snap: S.dab.res?.id || "", tope: dabTopeD(), datos: JSON.stringify([...S.dab.dec]), actualizado: new Date().toISOString() });
     $("dabMarca").textContent = "✓ guardado"; } catch (e) { $("dabMarca").textContent = ""; avisar(e); } finally { setTimeout(() => { S.dab.guardando = false; }, 1500); } }, 700); };
-async function dabCalcular() {
-  const f = $("dabSuc").value; if (!f) return toast("Elija la sucursal.");
-  const ab = (S.dab.lista || []).find(e => !e.cerrada); if (ab && !confirm(`Ya hay una atención ABIERTA calculada el ${dabFh(ab.fecha)}. ¿Calcular de nuevo con los datos de hoy? Se reemplaza lo guardado de esa atención y empieza de cero: los números que usted cambió en ese cálculo NO pasan al nuevo.`)) return;
-  const D = Math.max(1, Math.round(+$("dabDias").value || 30)), N = Math.max(1, Math.round(+$("dabN").value || 30)), est = t => $("dabEst").textContent = t;
+// opt (para «Todas las sucursales»): { f, ctx: {} compartido entre sucursales, filtro: c => bool, noGuardar, est, D, N }
+async function dabCalcular(opt = {}) {
+  if (opt instanceof Event) opt = {};
+  const f = opt.f || $("dabSuc").value; if (!f || f === "*") return toast("Elija la sucursal.");
+  const ab = opt.f ? null : (S.dab.lista || []).find(e => !e.cerrada); if (ab && !confirm(`Ya hay una atención ABIERTA calculada el ${dabFh(ab.fecha)}. ¿Calcular de nuevo con los datos de hoy? Se reemplaza lo guardado de esa atención y empieza de cero: los números que usted cambió en ese cálculo NO pasan al nuevo.`)) return;
+  const D = opt.D || Math.max(1, Math.round(+$("dabDias").value || 30)), N = opt.N || Math.max(1, Math.round(+$("dabN").value || 30)), est = opt.est || (t => $("dabEst").textContent = t);
+  let o = null, w = null, P;
+  if (opt.ctx?.o) ({ o, w, P } = opt.ctx); else {
   const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
-  est("Leyendo el historial de ventas…"); let o = null, w = null;
+  est("Leyendo el historial de ventas…");
   for (let i = 0; i < 240 && !o; i++) { try { w = fr.contentWindow; o = w?.planDatos?.(); } catch {} if (!o) await new Promise(ok => setTimeout(ok, 500)); }
   if (!o) return est("No se pudo leer el historial. Intente de nuevo en unos segundos.");
   S.rpVtasOk = true;
@@ -2454,7 +2458,8 @@ async function dabCalcular() {
   if (!S.sg.env && !S.sg.cargando) sgCargarEnvios().catch(() => {});
   for (let i = 0; i < 360 && !S.sg.env; i++) { est("Leyendo los envíos del kardex… " + ($("sgEst").textContent.match(/\d+ %/)?.[0] || "")); await new Promise(ok => setTimeout(ok, 500)); }
   est("Calculando…"); await new Promise(ok => setTimeout(ok, 30));
-  let P; try { P = plCalcular(o, 0, D); } catch (e) { console.error(e); return est("Error al calcular: " + (e.message || e)); }
+  try { P = plCalcular(o, 0, D); } catch (e) { console.error(e); return est("Error al calcular: " + (e.message || e)); }
+  if (opt.ctx) Object.assign(opt.ctx, { o, w, P }); }
   const pl = new Map(P.filas.filter(x => x.f === f).map(x => [x.c, x])), otros = new Map();
   for (const x of P.filas) if (x.f !== f && x.nec > 0) (otros.get(x.c) || otros.set(x.c, []).get(x.c)).push(x);
   let mod = new Map(); try { mod = new Map((w.atencionSuc?.(f) || []).map(r => [r.c, r])); } catch {}
@@ -2472,7 +2477,8 @@ async function dabCalcular() {
     ...[...mod.values()].filter(r => r.pide > 0).map(r => r.c), ...urg, ...asig.keys()]);
   for (const p of o.p) if (rpNotas(f, p.c).length) cods.add(p.c);
   // NOTAS DE VENTA (Ventas sucursales): lo que vendió sin tener stock en los últimos 90 días
-  escucharVns(); for (let i = 0; i < 20 && !S.vns.l; i++) await new Promise(ok => setTimeout(ok, 250)); const vnsD = vnsDemanda(f); for (const k of vnsD.keys()) cods.add(k);   // con comentario: también (aunque sea 0), para revisarlo
+  escucharVns(); for (let i = 0; i < 20 && !S.vns.l; i++) await new Promise(ok => setTimeout(ok, 250)); const vnsD = vnsDemanda(f); for (const k of vnsD.keys()) cods.add(k);
+  if (opt.filtro) for (const c of [...cods]) if (!opt.filtro(c, prodCat(c)?.n || prod.get(c)?.n || "")) cods.delete(c);   // con comentario: también (aunque sea 0), para revisarlo
   const filas = [];
   for (const c of cods) {
     const x = pl.get(c), p = prod.get(c), pc = prodCat(c), r = rep.get(c), m = mod.get(c), u = urg.has(c) ? urgEst(f, c) : null;
@@ -2526,6 +2532,7 @@ async function dabCalcular() {
     y.nt = rpNotas(f, y.c).map(n => ({ k: n.k, t: n.t, q: n.q || "" }));
     if (y.nota) { const tx = y.nt.some(n => n.k === "ref") ? y.nota.replace(/^🆕 nuevo: se reparte como [^·]*(· )?/, "").trim() : y.nota; if (tx) y.nt.push({ k: "mod", t: "🏪 Módulo de la sucursal: " + tx, q: "" }); } y.pq = [...(y.x ? plPorque(y.x) : []), ...y.por, ...(y.nota ? [`🏪 módulo: ${y.nota}`] : [])];
     y.ue = dabUltEnv(f, y.c); y.fc = y.x?.fc ?? null; y.st = r1(y.st); y.drog = r1(y.drog); y.ven = r1(y.ven); delete y.x; delete y.otras; delete y.por; }
+  if (opt.noGuardar) return { f, D, N, filas, hasta, desde, cubre };
   est("Guardando la atención…");
   try { await dabGuardarSnap({ f, D, N, filas, hasta, desde, cubre }); } catch (e) { avisar(e); est("No se pudo guardar la atención: " + (e.message || e)); return; }
   dabEscuchar(f); dabEstTxt(); pintarDab();
@@ -2560,7 +2567,7 @@ function dabEstTxt() { const R = S.dab.res; if (!R) return; const d = t => (t ||
   $("dabCerrar").hidden = !!R.cerrada; }
 function dabHistPintar() { const l = [...(S.dab.lista || [])].reverse(), R = S.dab.res;
   $("dabHist").innerHTML = l.length ? (R?.id && l.some(e => e.id === R.id) ? "" : `<option value="" selected>Elija una para verla… (${l.length})</option>`) + l.map(e => `<option value="${esc(e.id)}"${R?.id === e.id ? " selected" : ""}>${e.cerrada ? "🔒" : "📝"} ${esc(dabFh(e.fecha))} · ${e.cerrada ? `cerrada · ${nf(e.prods || 0)} prod. · ${nf(e.uds || 0)} u.` : "abierta"}${e.por ? " · " + esc(e.por) : ""}</option>`).join("") : '<option value="">(todavía no hay)</option>'; }
-async function dabAbrirSuc(f) { S.dab.res = null; S.dab.lista = []; $("dabMarca").textContent = ""; $("dabEst").textContent = ""; $("dabCerrar").hidden = true; dabHistPintar(); pintarDab(); if (!f) return;
+async function dabAbrirSuc(f) { if (f === "*") { S.dab.res = null; $("dabMarca").textContent = ""; $("dabEst").textContent = ""; return pintarDab(); } S.dab.res = null; S.dab.lista = []; $("dabMarca").textContent = ""; $("dabEst").textContent = ""; $("dabCerrar").hidden = true; dabHistPintar(); pintarDab(); if (!f) return;
   $("dabEst").textContent = "Buscando las atenciones guardadas…"; try { S.dab.lista = await dabLista(f); } catch (e) { avisar(e); }
   if ($("dabSuc").value !== f) return; dabHistPintar(); const ab = S.dab.lista.find(e => !e.cerrada);
   if (ab) return dabCargar(f, ab).catch(avisar);
@@ -2609,9 +2616,10 @@ function dabVis() { const R = S.dab.res; if (!R) return []; const v = $("dabVer"
     .sort((a, b) => (!!b.u - !!a.u) || (b.rec > 0) - (a.rec > 0) || a.l.localeCompare(b.l, "es") || a.n.localeCompare(b.n, "es")); }
 function pintarDab() {
   if (S.vista !== "vDab") return; escucharLabPol(); labPintar(); if (!S.sg.env && !S.sg.cargando) sgCargarEnvios().catch(() => {}); rpPrepararVentas(); cargarCatalogo(); cargarPedidos(); escucharRpNotas(); escucharAsig(); if (!S.auxMap) cargarAux();
-  if (!$("dabSuc").options.length) $("dabSuc").innerHTML = '<option value="">Elija la sucursal…</option>' + FARMACIAS.filter(f => /^ALMACEN /.test(f)).map(f => `<option value="${esc(f)}">${esc(corto(f))}</option>`).join("");
+  if (!$("dabSuc").options.length) $("dabSuc").innerHTML = '<option value="">Elija la sucursal…</option><option value="*">🏬 Todas las sucursales (por línea / familia)</option>' + FARMACIAS.filter(f => /^ALMACEN /.test(f)).map(f => `<option value="${esc(f)}">${esc(corto(f))}</option>`).join("");
   $("dabDiasB").querySelectorAll("[data-dabd]").forEach(b => b.classList.toggle("act", b.dataset.dabd === $("dabDias").value));
   $("dabNB").querySelectorAll("[data-dabn]").forEach(b => b.classList.toggle("act", b.dataset.dabn === $("dabN").value));
+  const todas = $("dabSuc").value === "*"; $("vDab").classList.toggle("dab-todas", todas); $("dabTodas").hidden = !todas; if (todas) return dabTPintar(); $("dabTabla").className = "tabla";
   const R = S.dab.res; if (!R) { $("dabRes").innerHTML = ""; $("dabTabla").innerHTML = '<tbody><tr class="vacia"><td>Elija la sucursal y presione «Calcular». Todo sale solo: ventas del kardex, lo que pide el módulo de la sucursal, el planificador, urgencias y notas.</td></tr></tbody>'; return; }
   if (escribiendo("dabTabla", pintarDab)) return; dabExtras();
   const all = R.filas, cam = all.filter(y => dabCam(y)), van = all.filter(y => dabFin(y) > 0), uT = van.reduce((a, y) => a + dabFin(y), 0), cos = van.reduce((a, y) => a + dabFin(y) * (+(S.karProd?.[y.c]?.[2]) || 0), 0);
@@ -2683,7 +2691,83 @@ $("dabTabla").addEventListener("click", e => {
   if (e.target.closest(".rp-kpv") && kc) { S.dab.kp.delete(kc); e.target.textContent = ""; return; }
   if (e.target.closest("[data-dkpok]") && kc) { const v = S.dab.kp.get(kc); if (v == null || v === "") return toast("Marque la cantidad con los números."); const y = S.dab.res?.filas.find(z => z.c === kc); dabPoner(kc, +v, +v === (y ? dabSug(y) : null) ? "ok" : "cam"); }
 });
-$("dabOk").addEventListener("click", dabCalcular);
+$("dabOk").addEventListener("click", () => dabCalcular());
+/* ===================== DANIEL · TODAS LAS SUCURSALES (por línea / familia) =====================
+   Calcula cada sucursal como Daniel (mismas reglas) pero SOLO los productos de la línea o familia elegida, y reparte lo que hay
+   en droguería entre todas (primero la que se quedaría sin stock antes). Queda guardado el último cuadro:
+   proy_config/dabT (datos del cuadro, en partes dabT_0, dabT_1…) y proy_config/dabTd (lo que se cambió a mano: «suc|cod» → cantidad). */
+S.dabT = null; S.dabTd = new Map();
+function dabTOpc() { if (S.dabTOp || !S.rpClas || !S.catalogo?.length) return; const t = new Set(), fa = new Set();
+  for (const p of S.catalogo) { const k = rpClasDe(p.n); if (k.t) t.add(k.t); if (k.f) fa.add(k.f); }
+  S.dabTOp = 1; const op = s => [...s].sort((x, y) => x.localeCompare(y, "es")).map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
+  $("dabTLin").innerHTML = '<option value="">Todas</option>' + op(t); $("dabTFam").innerHTML = '<option value="">Todas</option>' + op(fa);
+  if (S.dabT) { $("dabTLin").value = S.dabT.lin || ""; $("dabTFam").value = S.dabT.fam || ""; } }
+async function dabTCargar() { if (S.dabTCargado) return; S.dabTCargado = true;
+  try { const m = await getDoc(doc(db, "proy_config", "dabT")); if (m.exists()) { const x = m.data(); let t = ""; for (let i = 0; i < (x.partes || 0); i++) t += (await getDoc(doc(db, "proy_config", "dabT_" + i))).data()?.d || "";
+      S.dabT = { ...x, filas: JSON.parse(t || "[]") }; }
+    const d = await getDoc(doc(db, "proy_config", "dabTd")); if (d.exists() && d.data().snap === S.dabT?.fecha) S.dabTd = new Map(JSON.parse(d.data().datos || "[]"));
+  } catch (e) { avisar(e); } if ($("dabSuc").value === "*") pintarDab(); }
+const dabTFin = y => { const k = y.f + "|" + y.c; return S.dabTd.has(k) ? +S.dabTd.get(k) || 0 : y.sug || 0; };
+function dabTGuardarDec() { clearTimeout(S.dabTtm); $("dabTMarca").textContent = "guardando…";
+  S.dabTtm = setTimeout(async () => { try { await setDoc(doc(db, "proy_config", "dabTd"), { snap: S.dabT?.fecha || "", datos: JSON.stringify([...S.dabTd]), actualizado: new Date().toISOString() }); $("dabTMarca").textContent = "✓ guardado"; }
+    catch (e) { $("dabTMarca").textContent = ""; avisar(e); } }, 600); }
+async function dabTCalcular() {
+  const li = $("dabTLin").value, fa = $("dabTFam").value; if (!li && !fa) return toast("Elija la línea o la familia (por ejemplo PAÑALES).");
+  if (S.dabT && !confirm(`Se calcula de nuevo con los datos de hoy y se reemplaza el cuadro anterior (${[S.dabT.lin, S.dabT.fam].filter(Boolean).join(" / ")} del ${dabFh(S.dabT.fecha)}), con lo que se cambió a mano. ¿Seguir?`)) return;
+  const sucs = FARMACIAS.filter(f => /^ALMACEN /.test(f)), ctx = {}, est = t => $("dabEst").textContent = t, filas = [], tope = +$("dabTope").value || 0;
+  const filtro = (c, n) => { const k = rpClasDe(n || prodCat(c)?.n || ""); return (!li || k.t === li) && (!fa || k.f === fa); };
+  let D = 30, N = 30; $("dabTOk").disabled = true;
+  try {
+    for (const [i, f] of sucs.entries()) {
+      const r = await dabCalcular({ f, ctx, filtro, noGuardar: true, est: t => est(`${corto(f)} (${i + 1} de ${sucs.length}) · ${t}`) });
+      if (!r) return toast("No se pudo calcular " + corto(f) + ": " + $("dabEst").textContent); D = r.D; N = r.N;
+      for (const y of r.filas) { const rit = y.fc > 0 ? y.fc : y.ven > 0 ? y.ven / N : 0, u = !!(y.u && y.u.est !== "ok"), pq = [...(y.pq || [])]; let rec = y.rec || 0;
+        if (tope && rec > 0 && rit > 0 && y.st / rit > tope && !u && !/asignaci/.test(y.de || "")) { pq.unshift(`⏸️ ya le alcanza ${Math.round(y.st / rit)} días (más de ${tope}): no se atiende (recomendaba ${rec})`); rec = 0; }
+        filas.push({ f, c: y.c, n: y.n, l: y.l, st: y.st, drog: y.drog, ven: y.ven, rit: Math.round(rit * 1000) / 1000, rec, de: y.de, u, pq: pq.slice(0, 14), nt: (y.nt || []).map(n => n.t) }); }
+    }
+    // REPARTO de droguería entre TODAS las sucursales (lo que piden de verdad): primero la que se quedaría sin stock antes
+    const porC = new Map(); for (const y of filas) (porC.get(y.c) || porC.set(y.c, []).get(y.c)).push(y);
+    for (const l of porC.values()) { const d = Math.max(0, Math.floor((l[0].drog || 0) + 1e-9)), pid = l.filter(y => y.rec > 0), tot = pid.reduce((a, y) => a + y.rec, 0);
+      for (const y of l) y.sug = y.rec; if (tot <= d) continue; for (const y of pid) y.sug = 0;
+      let q = d; while (q > 0) { let b = null, bc = Infinity; for (const y of pid) { if (y.sug >= y.rec) continue; const cv = (y.st + y.sug) / Math.max(y.rit, 1e-6); if (cv < bc) { bc = cv; b = y; } } if (!b) break; b.sug++; q--; }
+      for (const y of pid) y.pq.unshift(`⚖️ droguería tiene ${nf(d)} y las sucursales piden ${nf(tot)}: reparto por riesgo → ${nf(y.sug)} de ${nf(y.rec)}`); }
+    est("Guardando el cuadro…");
+    const T = { tipo: "dabT", fecha: new Date().toISOString(), por: dabQuien(), lin: li, fam: fa, D, N, tope }, js = JSON.stringify(filas), n = Math.ceil(js.length / 400000) || 1;
+    for (let i = 0; i < n; i++) await setDoc(doc(db, "proy_config", "dabT_" + i), { d: js.slice(i * 400000, (i + 1) * 400000) });
+    await setDoc(doc(db, "proy_config", "dabT"), { ...T, partes: n });
+    S.dabT = { ...T, partes: n, filas }; S.dabTd = new Map(); await setDoc(doc(db, "proy_config", "dabTd"), { snap: T.fecha, datos: "[]", actualizado: T.fecha });
+    est(""); toast("Cuadro calculado y guardado.");
+  } catch (e) { avisar(e); est("Error: " + (e.message || e)); } finally { $("dabTOk").disabled = false; pintarDab(); } }
+function dabTVis() { const T = S.dabT; if (!T) return { prods: [], sucs: [] }; const q = norm($("dabTQ").value).trim(), van = $("dabTVan").checked, m = new Map();
+  for (const y of T.filas) { if (q && !norm(`${y.c} ${y.n} ${y.l}`).includes(q)) continue; const p = m.get(y.c) || m.set(y.c, { c: y.c, n: y.n, l: y.l, drog: y.drog, s: new Map() }).get(y.c); p.s.set(y.f, y); }
+  let prods = [...m.values()]; if (van) prods = prods.filter(p => [...p.s.values()].some(y => dabTFin(y) > 0));
+  prods.sort((a, b) => a.l.localeCompare(b.l, "es") || a.n.localeCompare(b.n, "es"));
+  return { prods, sucs: FARMACIAS.filter(f => /^ALMACEN /.test(f)) }; }
+function dabTPintar() { dabTCargar(); dabTOpc(); if (!S.rpClas && !S.dab.clasP) S.dab.clasP = window.cargarClasificacion?.().then(c => { S.rpClas = c; if (S.vista === "vDab") pintarDab(); }).catch(() => {});
+  const T = S.dabT; $("dabRes").innerHTML = "";
+  if (!T) { $("dabTabla").innerHTML = '<tbody><tr class="vacia"><td>Elija la <b>línea</b> o la <b>familia</b> (por ejemplo PAÑALES) y presione «Calcular todas las sucursales»: se calcula cada sucursal con las mismas reglas de Daniel, solo esos productos, y lo de droguería se reparte entre todas.</td></tr></tbody>'; return; }
+  if (escribiendo("dabTabla", pintarDab)) return;
+  const { prods, sucs } = dabTVis(), tS = new Map(); let tt = 0, cos = 0;
+  $("dabEst").innerHTML = `🏬 <b>Todas las sucursales · ${esc([T.lin, T.fam].filter(Boolean).join(" / "))}</b> · calculado el ${esc(dabFh(T.fecha))} por ${esc(T.por || "")} · ventas ${T.N} d · atender para ${T.D} d${T.tope ? ` · no atender si le alcanza más de ${T.tope} d` : ""} · escriba la cantidad en la casilla para cambiarla (se guarda sola)`;
+  const filas = prods.map(p => { let tot = 0; const cel = sucs.map(f => { const y = p.s.get(f); if (!y) { const st = +(S.karStock?.[p.c]?.[f]?.[0] || 0); return `<td class="q vacio" title="No pidió nada">–<small>st ${nf(Math.round(st * 10) / 10)}</small></td>`; }
+      const q = dabTFin(y), cam = S.dabTd.has(f + "|" + p.c) && q !== (y.sug || 0), du = y.rit > 0 ? Math.round(y.st / y.rit) : null; tot += q; tS.set(f, (tS.get(f) || 0) + q); cos += q * (+(S.karProd?.[p.c]?.[2]) || 0);
+      const tip = [`${corto(f)} · stock ${nf(y.st)}${du != null ? ` (le alcanza ${du} d)` : ""} · vendió ${nf(y.ven)} en ${T.N} d`, `Recomienda ${nf(y.sug || 0)}${y.rec !== y.sug ? ` (pedía ${nf(y.rec)})` : ""} · ${y.de || ""}`, ...y.nt, ...y.pq].join("\n");
+      return `<td class="q${cam ? " cam" : ""}${y.u ? " u" : ""}" title="${esc(tip)}"><input type="number" min="0" step="1" value="${q}" data-dtf="${esc(f)}" data-dtc="${esc(p.c)}"><small>st ${nf(y.st)}${du != null ? ` · ${du} d` : ""}${cam ? ` · rec ${nf(y.sug || 0)}` : ""}${y.u ? " · ⚡" : ""}</small></td>`; });
+    tt += tot; return `<tr><td class="p"><a href="#" data-fichap="${esc(p.c)}"><b>${esc(p.n)}</b></a><br><small class="muted">${esc(p.c)} · ${esc(p.l)}${auxDe(p.c, p.l) ? " · " + esc(auxTxt(auxDe(p.c, p.l))) : ""}</small></td><td class="der"><b>${nf(p.drog)}</b></td>${cel.join("")}<td class="der"><b>${nf(tot)}</b>${tot > p.drog ? `<br><small class="falta">faltan ${nf(Math.ceil(tot - p.drog))}</small>` : ""}</td></tr>`; });
+  $("dabRes").innerHTML = `<div class="ent-card"><b>${nf(prods.length)}</b><span>productos</span></div><div class="ent-card"><b>${nf(tt)}</b><span>unidades a enviar · S/ ${nf(Math.round(cos))}</span></div><div class="ent-card"><b>${nf(sucs.filter(f => tS.get(f) > 0).length)}</b><span>sucursales reciben</span></div>`;
+  $("dabTabla").className = "tabla dabt";
+  $("dabTabla").innerHTML = `<thead><tr><th>Producto</th><th class="der">Drog.</th>${sucs.map(f => `<th class="q">${esc(corto(f))}</th>`).join("")}<th class="der">Total</th></tr></thead><tbody>` +
+    (filas.length ? filas.join("") + `<tr class="tot"><td>Total (${nf(prods.length)} productos)</td><td></td>${sucs.map(f => `<td class="q">${nf(tS.get(f) || 0)}</td>`).join("")}<td class="der">${nf(tt)}</td></tr>` : `<tr class="vacia"><td colspan="${sucs.length + 3}">No hay productos con estos filtros.</td></tr>`) + "</tbody>"; }
+$("dabTOk").addEventListener("click", dabTCalcular);
+["dabTQ", "dabTVan"].forEach(id => $(id).addEventListener("input", () => pintarDab()));
+$("dabTabla").addEventListener("change", e => { const i = e.target.closest("[data-dtf]"); if (!i || !S.dabT) return; const y = S.dabT.filas.find(z => z.f === i.dataset.dtf && z.c === i.dataset.dtc); if (!y) return;
+  const q = Math.max(0, Math.round(+i.value || 0)), k = y.f + "|" + y.c; if (q === (y.sug || 0)) S.dabTd.delete(k); else S.dabTd.set(k, q); dabTGuardarDec(); pintarDab(); });
+$("dabTabla").addEventListener("keydown", e => { const i = e.target.closest("[data-dtf]"); if (!i || e.key !== "Enter") return; e.preventDefault(); const l = [...$("dabTabla").querySelectorAll("[data-dtf]")], n = l[l.indexOf(i) + 1]; i.blur(); setTimeout(() => { const m = [...$("dabTabla").querySelectorAll("[data-dtf]")][l.indexOf(i) + 1]; m?.focus(); m?.select(); }, 50); });
+$("dabTXlsR").addEventListener("click", () => { const T = S.dabT; if (!T) return toast("Primero calcule."); const { prods, sucs } = dabTVis(), l = [];
+  for (const f of sucs) for (const p of prods) { const y = p.s.get(f); const q = y ? dabTFin(y) : 0; if (q > 0) l.push({ Sucursal: corto(f), "Código": p.c, Producto: p.n, Laboratorio: p.l, Auxiliar: auxTxt(auxDe(p.c, p.l)), Cantidad: q }); }
+  if (!l.length) return toast("No hay nada para enviar."); excelDe(l, "A enviar", "todas_sucursales_" + norm(T.lin || T.fam).replace(/[^A-Z0-9]+/g, "_").toLowerCase()); });
+$("dabTXlsM").addEventListener("click", () => { const T = S.dabT; if (!T) return toast("Primero calcule."); const { prods, sucs } = dabTVis();
+  excelDe(prods.map(p => { const o = { "Código": p.c, Producto: p.n, Laboratorio: p.l, "Droguería": p.drog }; let t = 0; for (const f of sucs) { const y = p.s.get(f), q = y ? dabTFin(y) : 0; t += q; o[corto(f)] = q; o["Stock " + corto(f)] = y ? y.st : +(S.karStock?.[p.c]?.[f]?.[0] || 0); } o.Total = t; return o; }), "Cuadro", "cuadro_" + norm(T.lin || T.fam).replace(/[^A-Z0-9]+/g, "_").toLowerCase()); });
 $("dabSuc").addEventListener("change", () => dabAbrirSuc($("dabSuc").value));
 $("dabHist").addEventListener("change", () => { const f = $("dabSuc").value, e = (S.dab.lista || []).find(x => x.id === $("dabHist").value); if (f && e) { $("dabEst").textContent = "Abriendo la atención guardada…"; dabCargar(f, e).catch(avisar); } });
 $("dabCerrar").addEventListener("click", dabCerrar);

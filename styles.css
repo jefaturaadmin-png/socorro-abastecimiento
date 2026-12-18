@@ -975,3 +975,17 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 #vVns .wrap.ancho { max-width: 100%; padding-inline: clamp(10px, 2vw, 40px) } #vnsTabla td { vertical-align: top; font-size: 12.5px } #vnsTabla textarea { width: 100%; min-width: 180px; font: inherit; font-size: 12px }
 #vnsTabla select { max-width: 280px; font-size: 12px } .vns-it + .vns-it { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #e3e7ee } .vns-seg { margin: 8px 0; font-size: 13px } .vns-top { margin: 6px 0 0 18px; font-size: 12.5px }
 .verde-t { color: #1f7a2e } .btn-link { background: none; border: 0; color: #2a5bd7; cursor: pointer; padding: 0; font: inherit; font-size: 12px }
+
+/* Daniel: todas las sucursales (por línea / familia) */
+#vDab.dab-todas .dab-solo, #vDab.dab-todas #labBox { display: none !important; }
+.dabt td.q { text-align: center; padding: 4px 6px; min-width: 64px; }
+.dabt td.q input { width: 56px; text-align: center; font-weight: 700; padding: 3px 4px; border: 1px solid var(--borde, #d0d5dd); border-radius: 6px; }
+.dabt td.q.cam input { background: #fff4d6; border-color: #e0a800; }
+.dabt td.q.u input { border-color: #d92d20; }
+.dabt td.q small { display: block; color: #667085; font-size: 10.5px; white-space: nowrap; }
+.dabt td.q.vacio { color: #98a2b3; }
+.dabt th.q { text-align: center; font-size: 11px; }
+.dabt tr.tot td { font-weight: 700; background: #f2f4f7; }
+.dabt .falta { color: #d92d20; font-weight: 700; }
+.dab-tvan { display: inline-flex; align-items: center; gap: 6px; align-self: flex-end; padding-bottom: 8px; }
+.dab-tvan input { width: auto !important; height: auto; }
