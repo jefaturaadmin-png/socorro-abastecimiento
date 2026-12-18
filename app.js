@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612181200";
+const VERSION_PROY = "202612181300";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2701,7 +2701,7 @@ function dabTOpc() { if (S.dabTOp || !S.rpClas || !S.catalogo?.length) return; c
   for (const p of S.catalogo) { const k = rpClasDe(p.n); if (k.t) t.add(k.t); if (k.f) fa.add(k.f); }
   S.dabTOp = 1; const op = s => [...s].sort((x, y) => x.localeCompare(y, "es")).map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
   $("dabTLin").innerHTML = '<option value="">Todas</option>' + op(t); $("dabTFam").innerHTML = '<option value="">Todas</option>' + op(fa);
-  if (S.dabT) { $("dabTLin").value = S.dabT.lin || ""; $("dabTFam").value = S.dabT.fam || ""; } }
+  if (S.dabT) { $("dabTLin").value = S.dabT.lin || ""; $("dabTFam").value = S.dabT.fam || ""; $("dabTModo").value = S.dabT.modo || "lin"; } }
 async function dabTCargar() { if (S.dabTCargado) return; S.dabTCargado = true;
   try { const m = await getDoc(doc(db, "proy_config", "dabT")); if (m.exists()) { const x = m.data(); let t = ""; for (let i = 0; i < (x.partes || 0); i++) t += (await getDoc(doc(db, "proy_config", "dabT_" + i))).data()?.d || "";
       S.dabT = { ...x, filas: JSON.parse(t || "[]") }; }
@@ -2712,17 +2712,22 @@ const dabTFin = y => { const k = y.f + "|" + y.c; return S.dabTd.has(k) ? +S.dab
 function dabTGuardarDec() { clearTimeout(S.dabTtm); $("dabTMarca").textContent = "guardando…";
   S.dabTtm = setTimeout(async () => { try { await setDoc(doc(db, "proy_config", "dabTd"), { snap: S.dabT?.fecha || "", datos: JSON.stringify([...S.dabTd]), actualizado: new Date().toISOString() }); $("dabTMarca").textContent = "✓ guardado"; }
     catch (e) { $("dabTMarca").textContent = ""; avisar(e); } }, 600); }
+const dabTNom = T => [T.modo === "cero" ? "🚨 En cero con stock en droguería" : "", T.lin, T.fam].filter(Boolean).join(" · ") || "todo";
 async function dabTCalcular() {
-  const li = $("dabTLin").value, fa = $("dabTFam").value; if (!li && !fa) return toast("Elija la línea o la familia (por ejemplo PAÑALES).");
-  if (S.dabT && !confirm(`Se calcula de nuevo con los datos de hoy y se reemplaza el cuadro anterior (${[S.dabT.lin, S.dabT.fam].filter(Boolean).join(" / ")} del ${dabFh(S.dabT.fecha)}), con lo que se cambió a mano. ¿Seguir?`)) return;
+  const li = $("dabTLin").value, fa = $("dabTFam").value, modo = $("dabTModo").value; if (modo !== "cero" && !li && !fa) return toast("Elija la línea o la familia (por ejemplo PAÑALES).");
+  if (S.dabT && !confirm(`Se calcula de nuevo con los datos de hoy y se reemplaza el cuadro anterior (${dabTNom(S.dabT)} del ${dabFh(S.dabT.fecha)}), con lo que se cambió a mano. ¿Seguir?`)) return;
   const sucs = FARMACIAS.filter(f => /^ALMACEN /.test(f)), ctx = {}, est = t => $("dabEst").textContent = t, filas = [], tope = +$("dabTope").value || 0;
-  const filtro = (c, n) => { const k = rpClasDe(n || prodCat(c)?.n || ""); return (!li || k.t === li) && (!fa || k.f === fa); };
+  const filtro = (c, n) => { if (!li && !fa) return true; const k = rpClasDe(n || prodCat(c)?.n || ""); return (!li || k.t === li) && (!fa || k.f === fa); };
+  // «en cero»: solo lo que la sucursal tiene en 0 y droguería sí tiene
+  const filtroF = f => modo !== "cero" ? filtro : (c, n) => +(S.karStock?.[c]?.[f]?.[0] || 0) < 1 && (rpDrog(c) ?? 0) >= 1 && filtro(c, n);
   let D = 30, N = 30; $("dabTOk").disabled = true;
   try {
     for (const [i, f] of sucs.entries()) {
-      const r = await dabCalcular({ f, ctx, filtro, noGuardar: true, est: t => est(`${corto(f)} (${i + 1} de ${sucs.length}) · ${t}`) });
+      const r = await dabCalcular({ f, ctx, filtro: filtroF(f), noGuardar: true, est: t => est(`${corto(f)} (${i + 1} de ${sucs.length}) · ${t}`) });
       if (!r) return toast("No se pudo calcular " + corto(f) + ": " + $("dabEst").textContent); D = r.D; N = r.N;
       for (const y of r.filas) { const rit = y.fc > 0 ? y.fc : y.ven > 0 ? y.ven / N : 0, u = !!(y.u && y.u.est !== "ok"), pq = [...(y.pq || [])]; let rec = y.rec || 0;
+        if (modo === "cero" && !(rec > 0) && !u && !(y.ven > 0)) continue;   // en cero pero no lo requiere (ni movimiento, ni cálculo, ni urgencia)
+        if (modo === "cero") pq.unshift(`🚨 en cero en ${corto(f)}; droguería tiene ${nf(y.drog)} · ${[rec > 0 ? "lo requiere por cálculo" : "", y.ven > 0 ? `vendió ${nf(y.ven)} en ${N} d` : "", u ? "tiene urgencia" : ""].filter(Boolean).join(" · ")}`);
         if (tope && rec > 0 && rit > 0 && y.st / rit > tope && !u && !/asignaci/.test(y.de || "")) { pq.unshift(`⏸️ ya le alcanza ${Math.round(y.st / rit)} días (más de ${tope}): no se atiende (recomendaba ${rec})`); rec = 0; }
         filas.push({ f, c: y.c, n: y.n, l: y.l, st: y.st, drog: y.drog, ven: y.ven, rit: Math.round(rit * 1000) / 1000, rec, de: y.de, u, pq: pq.slice(0, 14), nt: (y.nt || []).map(n => n.t) }); }
     }
@@ -2733,9 +2738,9 @@ async function dabTCalcular() {
       let q = d; while (q > 0) { let b = null, bc = Infinity; for (const y of pid) { if (y.sug >= y.rec) continue; const cv = (y.st + y.sug) / Math.max(y.rit, 1e-6); if (cv < bc) { bc = cv; b = y; } } if (!b) break; b.sug++; q--; }
       for (const y of pid) y.pq.unshift(`⚖️ droguería tiene ${nf(d)} y las sucursales piden ${nf(tot)}: reparto por riesgo → ${nf(y.sug)} de ${nf(y.rec)}`); }
     // los demás productos de la línea / familia que HAY en droguería aunque ninguna sucursal los pidió (para poder enviarles a mano)
-    const ya = new Set(filas.map(y => y.c)), mas = (S.catalogo || []).filter(p => !ya.has(p.c) && (rpDrog(p.c) ?? 0) >= 1 && filtro(p.c, p.n)).map(p => ({ c: p.c, n: p.n, l: p.ln || "", drog: Math.round((rpDrog(p.c) ?? 0) * 10) / 10 }));
+    const ya = new Set(filas.map(y => y.c)), mas = modo === "cero" ? [] : (S.catalogo || []).filter(p => !ya.has(p.c) && (rpDrog(p.c) ?? 0) >= 1 && filtro(p.c, p.n)).map(p => ({ c: p.c, n: p.n, l: p.ln || "", drog: Math.round((rpDrog(p.c) ?? 0) * 10) / 10 }));
     est("Guardando el cuadro…");
-    const T = { tipo: "dabT", fecha: new Date().toISOString(), por: dabQuien(), lin: li, fam: fa, D, N, tope, mas: JSON.stringify(mas) }, js = JSON.stringify(filas), n = Math.ceil(js.length / 400000) || 1;
+    const T = { tipo: "dabT", fecha: new Date().toISOString(), por: dabQuien(), modo, lin: li, fam: fa, D, N, tope, mas: JSON.stringify(mas) }, js = JSON.stringify(filas), n = Math.ceil(js.length / 400000) || 1;
     for (let i = 0; i < n; i++) await setDoc(doc(db, "proy_config", "dabT_" + i), { d: js.slice(i * 400000, (i + 1) * 400000) });
     await setDoc(doc(db, "proy_config", "dabT"), { ...T, partes: n });
     S.dabT = { ...T, partes: n, filas }; S.dabTd = new Map(); await setDoc(doc(db, "proy_config", "dabTd"), { snap: T.fecha, datos: "[]", actualizado: T.fecha });
@@ -2750,10 +2755,10 @@ function dabTVis() { const T = S.dabT; if (!T) return { prods: [], sucs: [] }; c
   return { prods, sucs: FARMACIAS.filter(f => /^ALMACEN /.test(f)) }; }
 function dabTPintar() { dabTCargar(); dabTOpc(); if (!S.rpClas && !S.dab.clasP) S.dab.clasP = window.cargarClasificacion?.().then(c => { S.rpClas = c; if (S.vista === "vDab") pintarDab(); }).catch(() => {});
   const T = S.dabT; $("dabRes").innerHTML = "";
-  if (!T) { $("dabTabla").innerHTML = '<tbody><tr class="vacia"><td>Elija la <b>línea</b> o la <b>familia</b> (por ejemplo PAÑALES) y presione «Calcular todas las sucursales»: se calcula cada sucursal con las mismas reglas de Daniel, solo esos productos, y lo de droguería se reparte entre todas.</td></tr></tbody>'; return; }
+  if (!T) { $("dabTabla").innerHTML = '<tbody><tr class="vacia"><td>Elija <b>qué calcular</b>: por <b>línea / familia</b> (por ejemplo PAÑALES), o <b>🚨 los que están en cero</b> en la sucursal con stock en droguería y que lo requieren (por movimiento, por cálculo o por urgencia; se puede juntar con una línea). Luego presione «Calcular todas las sucursales»: se calcula cada sucursal con las mismas reglas de Daniel, solo esos productos, y lo de droguería se reparte entre todas.</td></tr></tbody>'; return; }
   if (escribiendo("dabTabla", pintarDab)) return;
   const { prods, sucs } = dabTVis(), tS = new Map(); let tt = 0, cos = 0;
-  $("dabEst").innerHTML = `🏬 <b>Todas las sucursales · ${esc([T.lin, T.fam].filter(Boolean).join(" / "))}</b> · calculado el ${esc(dabFh(T.fecha))} por ${esc(T.por || "")} · ventas ${T.N} d · atender para ${T.D} d${T.tope ? ` · no atender si le alcanza más de ${T.tope} d` : ""} · escriba la cantidad en la casilla para cambiarla (se guarda sola)`;
+  $("dabEst").innerHTML = `🏬 <b>Todas las sucursales · ${esc(dabTNom(T))}</b> · calculado el ${esc(dabFh(T.fecha))} por ${esc(T.por || "")} · ventas ${T.N} d · atender para ${T.D} d${T.tope ? ` · no atender si le alcanza más de ${T.tope} d` : ""} · escriba la cantidad en la casilla para cambiarla (se guarda sola)`;
   const filas = prods.map(p => { let tot = 0; const cel = sucs.map(f => { const y = p.s.get(f); if (!y) { const st = +(S.karStock?.[p.c]?.[f]?.[0] || 0), qm = dabTQ(p, f); tot += qm; tS.set(f, (tS.get(f) || 0) + qm); cos += qm * (+(S.karProd?.[p.c]?.[2]) || 0);
         return `<td class="q${qm > 0 ? " cam" : " vacio"}" title="${esc(corto(f))}: no pidió nada (stock ${nf(Math.round(st * 10) / 10)}). Si quiere enviarle, escriba la cantidad."><input type="number" min="0" step="1" value="${qm || ""}" placeholder="–" data-dtf="${esc(f)}" data-dtc="${esc(p.c)}"><small>st ${nf(Math.round(st * 10) / 10)}${qm > 0 ? " · a mano" : ""}</small></td>`; }
       const q = dabTFin(y), cam = S.dabTd.has(f + "|" + p.c) && q !== (y.sug || 0), du = y.rit > 0 ? Math.round(y.st / y.rit) : null; tot += q; tS.set(f, (tS.get(f) || 0) + q); cos += q * (+(S.karProd?.[p.c]?.[2]) || 0);
@@ -2772,9 +2777,9 @@ $("dabTabla").addEventListener("change", e => { const i = e.target.closest("[dat
 $("dabTabla").addEventListener("keydown", e => { const i = e.target.closest("[data-dtf]"); if (!i || e.key !== "Enter") return; e.preventDefault(); const l = [...$("dabTabla").querySelectorAll("[data-dtf]")], n = l[l.indexOf(i) + 1]; i.blur(); setTimeout(() => { const m = [...$("dabTabla").querySelectorAll("[data-dtf]")][l.indexOf(i) + 1]; m?.focus(); m?.select(); }, 50); });
 $("dabTXlsR").addEventListener("click", () => { const T = S.dabT; if (!T) return toast("Primero calcule."); const { prods, sucs } = dabTVis(), l = [];
   for (const f of sucs) for (const p of prods) { const q = dabTQ(p, f); if (q > 0) l.push({ Sucursal: corto(f), "Código": p.c, Producto: p.n, Laboratorio: p.l, Auxiliar: auxTxt(auxDe(p.c, p.l)), Cantidad: q }); }
-  if (!l.length) return toast("No hay nada para enviar."); excelDe(l, "A enviar", "todas_sucursales_" + norm(T.lin || T.fam).replace(/[^A-Z0-9]+/g, "_").toLowerCase()); });
+  if (!l.length) return toast("No hay nada para enviar."); excelDe(l, "A enviar", "todas_sucursales_" + norm(dabTNom(T)).replace(/[^A-Z0-9]+/g, "_").toLowerCase()); });
 $("dabTXlsM").addEventListener("click", () => { const T = S.dabT; if (!T) return toast("Primero calcule."); const { prods, sucs } = dabTVis();
-  excelDe(prods.map(p => { const o = { "Código": p.c, Producto: p.n, Laboratorio: p.l, "Droguería": p.drog }; let t = 0; for (const f of sucs) { const y = p.s.get(f), q = dabTQ(p, f); t += q; o[corto(f)] = q; o["Stock " + corto(f)] = y ? y.st : +(S.karStock?.[p.c]?.[f]?.[0] || 0); } o.Total = t; return o; }), "Cuadro", "cuadro_" + norm(T.lin || T.fam).replace(/[^A-Z0-9]+/g, "_").toLowerCase()); });
+  excelDe(prods.map(p => { const o = { "Código": p.c, Producto: p.n, Laboratorio: p.l, "Droguería": p.drog }; let t = 0; for (const f of sucs) { const y = p.s.get(f), q = dabTQ(p, f); t += q; o[corto(f)] = q; o["Stock " + corto(f)] = y ? y.st : +(S.karStock?.[p.c]?.[f]?.[0] || 0); } o.Total = t; return o; }), "Cuadro", "cuadro_" + norm(dabTNom(T)).replace(/[^A-Z0-9]+/g, "_").toLowerCase()); });
 $("dabSuc").addEventListener("change", () => dabAbrirSuc($("dabSuc").value));
 $("dabHist").addEventListener("change", () => { const f = $("dabSuc").value, e = (S.dab.lista || []).find(x => x.id === $("dabHist").value); if (f && e) { $("dabEst").textContent = "Abriendo la atención guardada…"; dabCargar(f, e).catch(avisar); } });
 $("dabCerrar").addEventListener("click", dabCerrar);
