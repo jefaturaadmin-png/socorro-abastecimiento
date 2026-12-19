@@ -391,7 +391,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
   <section id="vEnt" hidden>
     <div class="wrap ancho cabeza" id="entCabeza">
       <div><h1>Recepción de pedidos</h1><p class="muted" id="entSub">Lo que droguería le entrega a cada sucursal. Revise cada producto al recibirlo y márquelo.</p></div>
-      <div class="pd-acc" id="entAcc" hidden><label class="btn primario" for="entArch">⬆ Subir listas (Excel)</label><input id="entArch" type="file" accept=".xlsx,.xls" multiple hidden></div>
+      <div class="pd-acc" id="entAcc" hidden><label class="btn primario" for="entArch">⬆ Subir listas (Excel)</label><input id="entArch" type="file" accept=".xlsx,.xls" multiple hidden><label class="btn" for="entArchP" title="Un solo Excel con la columna Sucursal: a cada sucursal le aparece solo lo suyo">⬆ Subir pañales (todas las sucursales)</label><input id="entArchP" type="file" accept=".xlsx,.xls" multiple hidden></div>
     </div>
     <div class="wrap ancho cuerpo">
       <div class="msg" id="entMsg" hidden></div>
@@ -475,7 +475,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
       <div class="botones-fila"><button class="btn primario" type="button" id="rpFeOk">Guardar fechas</button><button class="btn" type="button" data-cerrar-dlg>Cancelar</button></div></div></div></dialog>
   <!-- subir listas de entrega: confirmar sucursal y fecha de cada archivo -->
   <dialog id="entDlg" class="at-info resp-dlg"><div><button type="button" class="ab-x resp-x" data-cerrar-dlg aria-label="Cerrar">✕</button>
-    <div class="resp-c"><h2>⬆ Subir listas de entrega</h2><p class="muted">Revise la sucursal y la fecha de cada archivo (se sacan del nombre, por ejemplo «Huancas_14-11-26»).</p>
+    <div class="resp-c"><h2 id="entDlgTit">⬆ Subir listas de entrega</h2><p class="muted" id="entDlgAyuda">Revise la sucursal y la fecha de cada archivo (se sacan del nombre, por ejemplo «Huancas_14-11-26»).</p>
       <div id="entDlgLista"></div><div class="msg" id="entDlgMsg" hidden></div>
       <div class="botones-fila"><button class="btn primario" type="button" id="entGuardar">Publicar a las sucursales</button><button class="btn" type="button" data-cerrar-dlg>Cancelar</button></div></div></div></dialog>
   <section id="vNue" hidden>

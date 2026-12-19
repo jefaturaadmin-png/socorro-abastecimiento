@@ -3716,7 +3716,7 @@ function pintarEnt() {
   if (!S.ent) { $("entLista").innerHTML = '<p class="muted">Cargando…</p>'; return; }
   const lista = S.ent.filter(e => admin ? (!S.entSuc || e.suc === S.entSuc) : e.suc === miFarm());
   $("entLista").innerHTML = lista.length ? lista.slice(0, 60).map(e => { const r = resumenEnt(e), pct = r.n ? Math.round(r.rev / r.n * 100) : 0;
-    return `<button type="button" class="card ent-card${S.entSel === e.id ? " act" : ""}" data-ent="${esc(e.id)}"><b>${esc(admin ? corto(e.suc) : "Entrega")} · ${fDia(e.fecha)}</b>
+    return `<button type="button" class="card ent-card${S.entSel === e.id ? " act" : ""}" data-ent="${esc(e.id)}"><b>${esc(admin ? corto(e.suc) : (e.tipo || "Entrega"))}${admin && e.tipo ? ` · <span class="tag m-sobre">${esc(e.tipo)}</span>` : ""} · ${fDia(e.fecha)}</b>
       <small>${nf(r.n)} productos · revisados ${nf(r.rev)} (${pct} %)${r.prob ? ` · <span class="rojo-t">${nf(r.prob)} con observación</span>` : ""}</small>
       <span class="ent-barra"><i style="width:${pct}%"></i></span></button>`; }).join("")
     : `<p class="muted">${admin ? "Todavía no hay listas. Súbalas con «⬆ Subir listas (Excel)»." : "Todavía no hay entregas para su sucursal."}</p>`;
@@ -3741,7 +3741,7 @@ function pintarEntDet(e) {
     return !fv || (fv === "obs" ? x && x.estado !== "ok" : fv === "ok" ? x?.estado === "ok" : fv === "sin" ? !x : x?.estado === fv); });
   // otras observaciones: lo que llegó sin estar en la lista u observaciones generales
   const otras = [...S.entResp.entries()].filter(([, d]) => d.ent === e.id && d.x && !d.anulado).sort((a, b) => (a[1].fecha || "").localeCompare(b[1].fecha || ""));
-  box.innerHTML = `<div class="ent-cab"><h2>${esc(corto(e.suc))} · entrega del ${fDia(e.fecha)}</h2>
+  box.innerHTML = `<div class="ent-cab"><h2>${esc(corto(e.suc))}${e.tipo ? ` · <span class="tag m-sobre">${esc(e.tipo)}</span>` : ""} · entrega del ${fDia(e.fecha)}</h2>
       <div class="ent-prog"><small>${nf(r.rev)} de ${nf(r.n)} revisados${r.prob ? ` · <b class="rojo-t">${nf(r.prob)} con observación</b>` : ""}</small><span class="ent-barra"><i style="width:${pct}%"></i></span></div>
       ${admin ? `<label class="filtro ent-ver">Mostrar <select id="entVer">${[["", "Todos"], ["obs", "Con observación (no conformes)"], ["ok", "Conformes"], ["sin", "Sin revisar"], ...ENT_EST.slice(1)].map(([v, t]) => `<option value="${v}" ${fv === v ? "selected" : ""}>${v && v !== "obs" && v !== "ok" && v !== "sin" ? "· " : ""}${esc(t)}</option>`).join("")}</select></label>` : puede && r.rev < r.n ? `<div class="ent-conf"><button class="btn primario" type="button" id="entConfResto">✔ Dar conformidad al resto</button><small>Da conformidad a todos los productos que <b>no</b> fueron observados (${nf(r.n - r.rev)} pendientes).</small></div>` : ""}
       ${admin && r.rev ? `<button class="btn" type="button" id="entBorrarRev">↺ Borrar las revisiones</button>` : ""}<button class="btn" type="button" id="entXlsLista">⬇ Excel</button>${admin ? `<button class="btn" type="button" id="entBorrar">🗑 Quitar esta lista</button>` : ""}</div>
@@ -3842,29 +3842,48 @@ const sucDeNombre = t => { const k = norm(t).replace(/\.XLSX?$/, "").replace(/[^
     const cand = [corto(f), f.replace(/^ALMACEN /, ""), ...norm(corto(f)).split(/[^A-Z]+/).filter(w => w.length >= 4)].map(x => norm(x).replace(/[^A-Z]/g, ""));
     for (const c of cand) if (c && k.includes(c) && c.length > largo) { mejor = f; largo = c.length; } }
   return mejor; };
-const fechaDeNombre = t => { const m = String(t).match(/(\d{1,2})[-_.](\d{1,2})[-_.](\d{2,4})/); if (!m) return hoyISO(); const a = m[3].length === 2 ? "20" + m[3] : m[3]; return `${a}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`; };
-$("entArch").addEventListener("change", async ev => {
-  const archivos = [...ev.target.files]; ev.target.value = ""; if (!archivos.length) return;
-  try { XLSX ??= await import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm"); } catch { return toast("No se pudo leer el Excel. Revisa tu internet."); }
-  S.entNuevas = [];
+const fechaDeNombre = t => { const m = String(t).match(/(\d{1,2})[-_.](\d{1,2})[-_.](\d{2,4})/);
+  if (!m) { const d = String(t).match(/(?:^|\D)(\d{1,2})[-_.](\d{1,2})(?!\d)/); // «Pañales_19-12»: día y mes, año actual
+    return d && +d[2] >= 1 && +d[2] <= 12 && +d[1] >= 1 && +d[1] <= 31 ? `${hoyISO().slice(0, 4)}-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}` : hoyISO(); } const a = m[3].length === 2 ? "20" + m[3] : m[3]; return `${a}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`; };
+// una lista puede traer la columna «Sucursal» (p. ej. pañales: todas las sucursales en un solo Excel): se parte en una lista por sucursal
+async function leerListasEnt(archivos, tipo) {
+  try { XLSX ??= await import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm"); } catch { toast("No se pudo leer el Excel. Revisa tu internet."); return null; }
+  const out = [];
   for (const a of archivos) {
     try {
       const wb = XLSX.read(await a.arrayBuffer()), ws = wb.Sheets[wb.SheetNames[0]], filas = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false });
-      const iCab = filas.findIndex(f => f.some(v => /^C[OÓ]DIGO$/i.test(String(v).trim()))); if (iCab < 0) { S.entNuevas.push({ archivo: a.name, error: "no tiene la columna «Código»" }); continue; }
-      const cab = filas[iCab].map(v => norm(String(v))), col = re => cab.findIndex(h => re.test(h));
-      const iC = col(/^CODIGO$/), iN = col(/MEDICAMENTO|PRODUCTO|DESCRIPCION/), iL = col(/^LABORATORIO$/), iQ = col(/SE ATENDERA|CANTIDAD|ENVIAR|PEDIR/);
-      if (iQ < 0) { S.entNuevas.push({ archivo: a.name, error: "no tiene la columna «Se atenderá» o «Cantidad»" }); continue; }
-      const items = filas.slice(iCab + 1).map(f => ({ c: String(f[iC] ?? "").trim(), n: String(f[iN] ?? "").trim(), l: iL >= 0 ? String(f[iL] ?? "").trim() : "", q: +String(f[iQ] ?? "").replace(",", ".") || 0 }))
+      const iCab = filas.findIndex(f => f.some(v => /^C[OÓ]DIGO$/i.test(String(v).trim()))); if (iCab < 0) { out.push({ archivo: a.name, error: "no tiene la columna «Código»" }); continue; }
+      const cab = filas[iCab].map(v => norm(String(v).trim())), col = re => cab.findIndex(h => re.test(h));
+      const iC = col(/^CODIGO$/), iN = col(/MEDICAMENTO|PRODUCTO|DESCRIPCION/), iL = col(/^LABORATORIO$/), iQ = col(/SE ATENDERA|CANTIDAD|ENVIAR|PEDIR/), iS = col(/^(SUCURSAL|FARMACIA|ALMACEN)$/);
+      if (iQ < 0) { out.push({ archivo: a.name, error: "no tiene la columna «Se atenderá» o «Cantidad»" }); continue; }
+      if (tipo && iS < 0) { out.push({ archivo: a.name, error: "no tiene la columna «Sucursal» (para pañales el Excel trae todas las sucursales juntas)" }); continue; }
+      const items = filas.slice(iCab + 1).map(f => ({ c: String(f[iC] ?? "").trim(), n: String(f[iN] ?? "").trim(), l: iL >= 0 ? String(f[iL] ?? "").trim() : "", q: +String(f[iQ] ?? "").replace(",", ".") || 0, s: iS >= 0 ? String(f[iS] ?? "").trim() : "" }))
         .filter(x => /^\d+$/.test(x.c) && x.q > 0).map(x => ({ ...x, c: x.c.padStart(5, "0") }));
-      S.entNuevas.push({ archivo: a.name, suc: sucDeNombre(a.name) || sucDeNombre(wb.SheetNames[0]), fecha: fechaDeNombre(a.name), items: unirItems(items) });
-    } catch (x) { S.entNuevas.push({ archivo: a.name, error: "no se pudo leer (" + (x.message || x) + ")" }); }
+      const fecha = fechaDeNombre(a.name);
+      if (iS < 0) { out.push({ archivo: a.name, suc: sucDeNombre(a.name) || sucDeNombre(wb.SheetNames[0]), fecha, tipo, items: unirItems(items.map(({ s, ...x }) => x)) }); continue; }
+      // una lista por cada sucursal del Excel (en el orden en que aparecen)
+      const grupos = new Map();
+      for (const { s, ...x } of items) { if (!grupos.has(s)) grupos.set(s, []); grupos.get(s).push(x); }
+      for (const [s, l] of grupos) out.push({ archivo: a.name, origen: s || "(sin sucursal)", suc: s ? sucDeNombre(s) : "", fecha, tipo, items: unirItems(l) });
+    } catch (x) { out.push({ archivo: a.name, error: "no se pudo leer (" + (x.message || x) + ")" }); }
   }
+  return out;
+}
+async function subirListasEnt(ev, tipo) {
+  const archivos = [...ev.target.files]; ev.target.value = ""; if (!archivos.length) return;
+  const l = await leerListasEnt(archivos, tipo); if (!l) return;
+  S.entNuevas = l;
   const ops = FARMACIAS.filter(f => /^ALMACEN /.test(f)).map(f => `<option value="${esc(f)}">${esc(corto(f))}</option>`).join("");
+  $("entDlgTit").textContent = tipo ? `⬆ Subir ${tipo.toLowerCase()} (todas las sucursales)` : "⬆ Subir listas de entrega";
+  $("entDlgAyuda").textContent = tipo ? `Cada sucursal del Excel se publica como una lista aparte de ${tipo.toLowerCase()}: a cada una le aparece solo lo suyo. Revise la sucursal y la fecha (la fecha se saca del nombre, por ejemplo «Pañales_19-12»).`
+    : "Revise la sucursal y la fecha de cada archivo (se sacan del nombre, por ejemplo «Huancas_14-11-26»). Si el Excel trae la columna «Sucursal», sale una lista por cada sucursal.";
   $("entDlgLista").innerHTML = S.entNuevas.map((x, k) => x.error ? `<p class="rojo-t">✘ ${esc(x.archivo)}: ${esc(x.error)}</p>`
-    : `<div class="ent-sube"><b>${esc(x.archivo)}</b> · ${nf(x.items.length)} productos<div class="filtros"><label class="filtro">Sucursal <select data-entsuc="${k}"><option value="">Elija…</option>${ops}</select></label><label class="filtro">Fecha de entrega <input type="date" min="2020-01-01" max="2100-12-31" value="${x.fecha}" data-entfe="${k}"></label></div></div>`).join("");
+    : `<div class="ent-sube"><b>${x.origen != null ? esc(x.origen) + ` <small class="muted">(${esc(x.archivo)})</small>` : esc(x.archivo)}</b>${x.tipo ? ` · <span class="tag m-sobre">${esc(x.tipo)}</span>` : ""} · ${nf(x.items.length)} productos · ${nf(x.items.reduce((t, i) => t + (+i.q || 0), 0))} unidades${x.origen != null && !x.suc ? ` · <span class="rojo-t">elija la sucursal</span>` : ""}<div class="filtros"><label class="filtro">Sucursal <select data-entsuc="${k}"><option value="">Elija…</option>${ops}</select></label><label class="filtro">Fecha de entrega <input type="date" min="2020-01-01" max="2100-12-31" value="${x.fecha}" data-entfe="${k}"></label></div></div>`).join("");
   S.entNuevas.forEach((x, k) => { const s = $("entDlgLista").querySelector(`[data-entsuc="${k}"]`); if (s) s.value = x.suc || ""; });
   msg("entDlgMsg", ""); $("entDlg").showModal();
-});
+}
+$("entArch").addEventListener("change", ev => subirListasEnt(ev, ""));
+$("entArchP").addEventListener("change", ev => subirListasEnt(ev, "Pañales"));
 $("entDlg").addEventListener("change", ev => { const s = ev.target.closest("[data-entsuc]"), f = ev.target.closest("[data-entfe]");
   if (s) S.entNuevas[+s.dataset.entsuc].suc = s.value; if (f) S.entNuevas[+f.dataset.entfe].fecha = f.value; });
 $("entDlg").addEventListener("click", async ev => {
@@ -3873,9 +3892,12 @@ $("entDlg").addEventListener("click", async ev => {
   const ok = (S.entNuevas || []).filter(x => !x.error && x.items.length);
   if (!ok.length) return msg("entDlgMsg", "No hay listas válidas para publicar.", true);
   if (ok.some(x => !x.suc || !/^\d{4}-\d{2}-\d{2}$/.test(x.fecha || ""))) return msg("entDlgMsg", "Elija la sucursal y la fecha de cada archivo.", true);
+  // dos listas del mismo Excel a la misma sucursal y fecha: se juntan en una sola
+  const jun = new Map(); for (const x of ok) { const k = x.suc + "|" + x.fecha + "|" + (x.tipo || "") + "|" + x.archivo, y = jun.get(k); if (y) y.items = unirItems([...y.items, ...x.items]); else jun.set(k, { ...x, items: [...x.items] }); }
+  ok.length = 0; ok.push(...jun.values());
   try {
-    for (const x of ok) { const id = `${x.suc.replace(/\W+/g, "_")}__${x.fecha}__${Date.now().toString(36)}`;
-      await setDoc(doc(db, "entregas", id), { suc: x.suc, fecha: x.fecha, items: x.items, archivo: x.archivo, porNombre: S.perfil.nombre || S.perfil.usuario, creado: new Date().toISOString() }); }
+    for (const x of ok) { const id = `${x.suc.replace(/\W+/g, "_")}__${x.fecha}${x.tipo ? "__" + norm(x.tipo).replace(/\W+/g, "") : ""}__${Date.now().toString(36)}`;
+      await setDoc(doc(db, "entregas", id), { suc: x.suc, fecha: x.fecha, items: x.items, archivo: x.archivo, ...(x.tipo ? { tipo: x.tipo } : {}), porNombre: S.perfil.nombre || S.perfil.usuario, creado: new Date().toISOString() }); }
     $("entDlg").close(); toast(`Publicadas ${ok.length} lista${ok.length === 1 ? "" : "s"} a las sucursales`);
   } catch (x) { msg("entDlgMsg", textoError(x), true); }
 });
