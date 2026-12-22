@@ -362,7 +362,7 @@ body.solo-ficha [data-volver] { display: none }
 .km-info { display: flex; flex-wrap: wrap; gap: 6px 28px; padding: 12px 16px; margin-bottom: 12px; font-size: 13px } .km-info b { font-weight: 700 } .km-info span { color: #667 }
 .km-scroll { max-height: 70vh } .km-sep { flex-basis: 100%; height: 0 }
 .rb-pct { padding: 10px 16px; margin-bottom: 12px } .rb-pct summary { cursor: pointer } .rb-pct .scroll { max-height: 300px; margin-top: 8px }
-.rb-ncok { color: #2b8a3e; font-weight: 700 } .rb-ncdif { color: #e8590c; font-weight: 700 } .rb-ncfal { color: #c92a2a; font-weight: 700 } .rb-ncde { font-size: 11px; white-space: nowrap } .rb-nc { align-items: center; gap: 10px; flex-wrap: wrap }
+.rb-ncok { color: #2b8a3e; font-weight: 700 } .rb-ncdif { color: #e8590c; font-weight: 700 } .rb-ncfal { color: #c92a2a; font-weight: 700 } .rb-ncde { display: inline-block; font-size: 11px; max-width: 210px; white-space: normal; line-height: 1.25 } .rb-nc { align-items: center; gap: 10px; flex-wrap: wrap }
 .rb-in { width: 70px; padding: 2px 6px; text-align: right; font: inherit } .rb-in.propio { border-color: #e8590c; background: #fff4e6 }
 .rb-cmp { padding: 12px 16px; margin-top: 16px } .rb-cmph { margin-bottom: 4px }
 .rb-chip { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; font-weight: 700 } .rb-chip.ok { background: #e6f6ec; color: #1f7a3e } .rb-chip.dif { background: #fff1e0; color: #b45309 } .rb-chip.solo { background: #fde8e8; color: #b42318 }
@@ -1608,16 +1608,22 @@ function rbConNc(filas) { const A = rbAsignar(); if (!A) return filas;
 const rbNcCelda = f => { if (!S.rb.nc || !f.ncDe) return '<td class="note">–</td>';
   const t = f.ncDe.map(d => `S/ ${rbS(d.v)} de la N/C ${d.id} (${d.fecha}, total S/ ${rbS(d.total)})${d.bloque ? ` — N/C en bloque: dice afectar a ${d.ref}` : ''}`)
       .concat(f.ncOtras.map(n => `No cuenta como rebate: ${n.id} ${n.motivo} S/ ${rbS(n.total)}`)).join('\n');
-  const blq = f.ncDe.some(d => d.bloque) ? ' 🧩' : '', con = f.ncDe.length ? `<br><span class="note rb-ncde">${[...new Set(f.ncDe.map(d => d.id + (d.bloque ? ` (bloque de ${d.ref})` : '')))].join(', ')}</span>` : '';
+  const blq = f.ncDe.some(d => d.bloque) ? ' 🧩' : '', ids = [...new Set(f.ncDe.map(d => d.id + (d.bloque ? ` (de ${d.ref})` : '')))], con = ids.length ? `<br><span class="note rb-ncde">${esc(ids.slice(0, 2).join(', '))}${ids.length > 2 ? ` +${ids.length - 2}` : ''}</span>` : '';
   const txt = f.ncEst === 'ok' ? `<span class="rb-ncok">✓ S/ ${rbS(f.ncT)}${blq}</span>` : f.ncEst === 'dif' ? `<span class="rb-ncdif">◐ S/ ${rbS(f.ncT)}${blq}</span><br><span class="note">falta S/ ${rbS(f.ncFalta)}</span>` : f.ncEst === 'falta' ? '<span class="rb-ncfal">✗ falta</span>' : '<span class="note">–</span>';
   return `<td class="r" title="${esc(t || 'Sin nota de crédito de rebate')}">${txt}${f.ncEst === 'falta' ? '' : con}</td>`; };
 // resumen por trimestre (de la fecha de la factura) del distribuidor: rebate calculado, N/C asignadas, falta; y las N/C que sobran
 function rbNcTri(dist) { const A = rbAsignar(); if (!A) return '';
   const T = new Map(); for (const x of A.F.values()) { if (dist && x.dist !== dist) continue; const t = rbTri(x.fecha), y = T.get(t) || T.set(t, { reb: 0, asig: 0 }).get(t); y.reb += x.reb; y.asig += x.asig; }
   const ncs = A.ncs.filter(n => !dist || n.dist === dist), rec = ncs.reduce((a, n) => a + n.total, 0), sob = ncs.filter(n => n.resto > RB_TOL);
+  // POR QUÉ SOBRA: por laboratorio de la factura que dice afectar (o porque esa factura no está en el kardex)
+  const G = new Map(); for (const n of sob) { const k = n.labs.size ? [...n.labs].sort().join(' + ') : '(la factura que dice afectar no está en el kardex)';
+    const g = G.get(k) || G.set(k, { k, n: 0, s: 0, ids: [], pct: n.labs.size ? [...n.labs].map(l => (S.rb.pct.def[l + '|' + n.dist] ?? rbTabla(l, n.dist) ?? 0) + ' %').join(' / ') : '' }).get(k); g.n++; g.s += n.resto; g.ids.push(`${n.id} (afecta ${n.refClave}, sobra ${rbS(n.resto)})`); }
+  const tSob = sob.length ? `<p class="note" style="margin-top:10px"><b>Por qué sobra</b>: N/C de rebate cuyo monto es mayor que el rebate pendiente de las facturas de su laboratorio. Si un laboratorio tiene 0 % o un % bajo en el sistema y aquí sobra, su % real es mayor: corríjalo en «% de rebate por laboratorio y distribuidor».</p>
+    <table class="cells km-tabla"><thead><tr><th>Laboratorio de la factura que dice afectar</th><th class="r">% en el sistema</th><th class="r">N/C</th><th class="r">Sobra (S/)</th><th>N/C (pase el mouse)</th></tr></thead><tbody>` +
+    [...G.values()].sort((a, b) => b.s - a.s).map(g => `<tr><td>${esc(g.k)}</td><td class="r">${esc(g.pct)}</td><td class="r">${g.n}</td><td class="r"><b>${rbS(g.s)}</b></td><td class="note" title="${esc(g.ids.join('\n'))}">${esc(g.ids.slice(0, 2).join(', '))}${g.ids.length > 2 ? ' …' : ''}</td></tr>`).join('') + '</tbody></table>' : '';
   return `<table class="cells km-tabla" style="margin-top:8px"><thead><tr><th>Trimestre</th><th class="r">Rebate calculado</th><th class="r">N/C asignadas</th><th class="r">Falta recibir</th></tr></thead><tbody>` +
     [...T].sort().map(([t, y]) => `<tr><td>${t}</td><td class="r">${rbS(y.reb)}</td><td class="r">${rbS(y.asig)}</td><td class="r ${y.reb - y.asig > RB_TOL ? 'rb-ncfal' : 'rb-ncok'}">${rbS(Math.max(0, y.reb - y.asig))}</td></tr>`).join('') + '</tbody></table>' +
-    `<p class="note">N/C de rebate recibidas: <b>S/ ${rbS(rec)}</b> (${ncs.length}).` + (sob.length ? ` <b class="rb-ncdif">Sobran S/ ${rbS(sob.reduce((a, n) => a + n.resto, 0))}</b> de ${sob.length} N/C que no alcanzaron factura pendiente (el % del sistema puede ser menor al real o faltan facturas en el kardex): ${sob.slice(0, 8).map(n => `${esc(n.id)} S/ ${rbS(n.resto)}`).join(', ')}${sob.length > 8 ? '…' : ''}.` : '') + '</p>'; }
+    `<p class="note">N/C de rebate recibidas: <b>S/ ${rbS(rec)}</b> (${ncs.length}).` + (sob.length ? ` <b class="rb-ncdif">Sobran S/ ${rbS(sob.reduce((a, n) => a + n.resto, 0))}</b> de ${sob.length} N/C que no alcanzaron factura pendiente (el % del sistema puede ser menor al real o faltan facturas en el kardex): ${sob.slice(0, 8).map(n => `${esc(n.id)} S/ ${rbS(n.resto)}`).join(', ')}${sob.length > 8 ? '…' : ''}.` : '') + '</p>' + tSob; }
 async function rbGuardarPct() { try { await S.db.doc('config/rebates').set({ def: S.rb.pct.def, fac: S.rb.pct.fac, acu: S.rb.pct.acu || {}, actualizado: new Date().toISOString() }); } catch (e) { alert('No se pudo guardar el %: ' + (e.message || e)); } }
 // buscador de factura: por serie y número («F160-301256»), solo el número («301256») o parte de él
 const rbPasaQ = f => { const q = ($('rbQ')?.value || '').trim().toUpperCase().replace(/\s+/g, ''); if (!q) return true;
