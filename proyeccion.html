@@ -777,8 +777,9 @@ body.solo-ficha [data-volver] { display: none }
       <span id="rbNcLogin" hidden><input id="rbNcU" placeholder="Usuario de Observaciones" autocomplete="username" style="width:170px"> <input id="rbNcC" type="password" placeholder="Clave" autocomplete="current-password" style="width:120px"> <button type="button" class="btn" id="rbNcEntrar">Conectar</button></span>
       <button type="button" class="btn" id="rbNcCon" hidden>🔗 Conectar con Observaciones</button>
       <button type="button" class="btn" id="rbNcAct" hidden>↻ Volver a leer las N/C</button>
-      <label class="field"><span>Ver facturas</span><select id="rbNcVer"><option value="">Todas</option><option value="ok">✓ Con su N/C conforme</option><option value="dif">⚠ N/C con diferencia</option><option value="falta">✗ Falta la N/C</option><option value="sinreb">N/C sin rebate calculado</option></select></label>
+      <label class="field"><span>Ver facturas</span><select id="rbNcVer"><option value="">Todas</option><option value="ok">✓ Con su N/C conforme</option><option value="dif">◐ Cubierta en parte</option><option value="falta">✗ Falta la N/C</option></select></label>
       <span class="note" id="rbNcEst"></span>
+      <details style="flex-basis:100%"><summary class="note">Por trimestre y cómo se reparten las N/C en bloque</summary><p class="note">Cada N/C cubre primero el rebate de la factura que dice afectar; lo que le sobra se reparte entre las facturas pendientes del mismo distribuidor, anteriores a la N/C (primero las de los mismos laboratorios, luego las del mismo trimestre, luego las más antiguas). 🧩 = cubierta por una N/C en bloque (pase el mouse para ver cuál).</p><div id="rbNcTri"></div></details>
     </div>
     <details class="card rb-pct" id="rbPctBox"><summary><b>% de rebate por laboratorio y distribuidor</b> <span class="note">(se usa en todas sus facturas; en cada factura se puede poner otro)</span></summary><div class="scroll"><table class="cells km-tabla" id="rbPct"></table></div></details>
     <div class="card"><div class="scroll km-scroll"><table class="cells km-tabla" id="rbTabla"></table></div></div>
@@ -1514,9 +1515,9 @@ const RB_DIMEXA = [[/DEUCH|DEUTSCHE/, 2], [/LUKOLL/, 2], [/HALEON/, 2], [/PHARME
   [/TECNOFARMA|ADIUM/, 2], [/MAGNESOL/, 0], [/VITAL/, 2]];   // TECNOFARMA (línea de DIMEXA) = ADIUM PERU en la plataforma
 const rbTabla = (lab, dist) => { if (!/DIMEXA/i.test(dist || '')) return null; const L = String(lab).toUpperCase(); for (const [re, v] of RB_DIMEXA) if (re.test(L)) return v; return null; };
 // facturas: una fila por factura y laboratorio (el laboratorio de cada producto)
-function rbFilas() {
+function rbFilas(sinFechas) {
   const G = new Map();
-  const de = $('rbDe').value, ha = $('rbHa').value;   // todas las compras se leen una vez; las fechas solo filtran
+  const de = sinFechas ? '' : $('rbDe').value, ha = sinFechas ? '' : $('rbHa').value;   // todas las compras se leen una vez; las fechas solo filtran
   for (const c of S.rb.compras || []) { if ((de && c.fecha.slice(0, 10) < de) || (ha && c.fecha.slice(0, 10) > ha)) continue; const lab = labDe(c.cod) || '(sin laboratorio)', k = c.doc + '|' + lab;
     const fr = (S.idx?.get(c.cod)?.fr > 0 ? +S.idx.get(c.cod).fr : 1), q = c.iE + c.iM / fr;
     const g = G.get(k) || G.set(k, { k, doc: c.doc, lab, dist: c.cli, fecha: c.fecha, monto: 0, prods: [] }).get(k);
@@ -1572,18 +1573,50 @@ async function rbNcLeer() {
   rbNcUI(); pintarReb(); }
 function rbNcUI() { const u = rbObsP && S.rb.obsU; $('rbNcCon').hidden = !!u || !$('rbNcLogin').hidden; $('rbNcAct').hidden = !u;
   if (u && !S.rb.nc) $('rbNcEst').textContent = 'Conectado a Observaciones.'; if (!u && !S.rb.nc && $('rbNcLogin').hidden) $('rbNcEst').textContent = 'Conéctese para ver si cada factura ya tiene su nota de crédito de rebate.'; }
-// N/C de cada factura (por serie y número; si hay de otro emisor con el mismo número, solo las del distribuidor)
-function rbConNc(filas) { if (!S.rb.nc) return filas;
-  const porDoc = new Map(); for (const f of filas) porDoc.set(f.doc, (porDoc.get(f.doc) || 0) + f.rebate);
-  return filas.map(f => { let l = S.rb.nc.get(rbNcClave(f.serie, f.numero)) || []; const pal = String(f.dist).toUpperCase().split(/[^A-Z0-9]+/).filter(w => w.length > 3 && !/^(DISTRIBUIDORA|DROGUERIA|DROGUERÍA|LABORATORIOS?|CORPORACION|PERU)$/.test(w));
-    if (pal.length && l.some(n => pal.some(w => n.emisor.toUpperCase().includes(w)))) l = l.filter(n => pal.some(w => n.emisor.toUpperCase().includes(w)));
-    const reb = l.filter(n => n.reb), nc = reb.reduce((a, n) => a + n.total, 0), rf = porDoc.get(f.doc) || 0, d = nc - rf;
-    const est = !reb.length ? (rf > RB_TOL ? 'falta' : '') : rf <= RB_TOL ? 'sinreb' : Math.abs(d) <= RB_TOL ? 'ok' : 'dif';
-    return { ...f, ncL: reb, ncOtras: l.filter(n => !n.reb), ncT: nc, rebFac: rf, ncDif: d, ncEst: est }; }); }
-const rbNcCelda = f => { if (!S.rb.nc) return '<td class="note">–</td>';
-  const t = f.ncL.map(n => `${n.id} (${n.fecha}) S/ ${rbS(n.total)}${n.lin ? ' · ' + n.lin : ''}`).concat(f.ncOtras.map(n => `No cuenta: ${n.id} ${n.motivo} S/ ${rbS(n.total)}`)).join('\n'), multi = f.rebFac - f.rebate > 0.005 ? `\nRebate de toda la factura (todos sus laboratorios): S/ ${rbS(f.rebFac)}` : '';
-  const txt = f.ncEst === 'ok' ? `<span class="rb-ncok">✓ S/ ${rbS(f.ncT)}</span>` : f.ncEst === 'dif' ? `<span class="rb-ncdif">⚠ S/ ${rbS(f.ncT)} (${f.ncDif > 0 ? '+' : ''}${rbS(f.ncDif)})</span>` : f.ncEst === 'falta' ? '<span class="rb-ncfal">✗ falta</span>' : f.ncEst === 'sinreb' ? `<span class="rb-ncdif">S/ ${rbS(f.ncT)} sin rebate</span>` : '<span class="note">–</span>';
-  return `<td class="r" title="${esc((t || 'Sin nota de crédito de rebate') + multi)}">${txt}${f.ncL.length > 1 ? `<br><span class="note">${f.ncL.length} N/C</span>` : ''}</td>`; };
+// ASIGNACIÓN de las N/C de rebate a las facturas (ALFARO las emite en bloques: una N/C dice afectar a una factura pero cubre otras,
+// a veces todo un trimestre o semestre). 1.º cada N/C cubre el rebate de la factura que dice afectar; 2.º lo que le sobra se reparte
+// (de la N/C más antigua a la más nueva) entre las facturas del mismo distribuidor que siguen pendientes y son anteriores a la N/C:
+// primero las de los mismos laboratorios que la factura que dice afectar, luego las del mismo trimestre, luego las más antiguas.
+// Se hace con TODAS las compras (sin el filtro de fechas), para que el resultado no cambie al cambiar las fechas.
+const rbTri = f => { const [y, m] = String(f).slice(0, 7).split('-'); return `${y}-T${Math.ceil(+m / 3)}`; };
+const rbPal = d => String(d).toUpperCase().split(/[^A-Z0-9]+/).filter(w => w.length > 3 && !/^(DISTRIBUIDORA|DROGUERIA|DROGUERÍA|LABORATORIOS?|CORPORACION|PERU)$/.test(w));
+function rbAsignar() {
+  if (!S.rb.nc) return null; if (S.rb.asig?.nc === S.rb.nc && S.rb.asig.pct === JSON.stringify(S.rb.pct.def) + JSON.stringify(S.rb.pct.fac) && S.rb.asig.n === (S.rb.compras || []).length) return S.rb.asig;
+  const F = new Map(); for (const f of rbFilas(true)) { const k = rbNcClave(f.serie, f.numero) + '|' + f.dist;
+    const x = F.get(k) || F.set(k, { k, doc: f.doc, dist: f.dist, fecha: f.fecha.slice(0, 10), clave: rbNcClave(f.serie, f.numero), labs: new Set(), reb: 0, asig: 0, de: [] }).get(k); x.labs.add(f.lab); x.reb += f.rebate; }
+  const porClave = new Map(); for (const x of F.values()) (porClave.get(x.clave) || porClave.set(x.clave, []).get(x.clave)).push(x);
+  const dists = [...new Set([...F.values()].map(x => x.dist))], ncs = [], otras = new Map();
+  for (const [clave, l] of S.rb.nc) for (const n of l) {
+    const cand = porClave.get(clave) || [], fa = cand.find(x => rbPal(x.dist).some(w => n.emisor.toUpperCase().includes(w))) || (cand.length === 1 ? cand[0] : null);
+    const dist = fa?.dist || dists.find(d => rbPal(d).some(w => n.emisor.toUpperCase().includes(w))) || '';
+    if (!n.reb) { if (fa) (otras.get(fa.k) || otras.set(fa.k, []).get(fa.k)).push(n); continue; }
+    ncs.push({ ...n, dist, fa, refClave: clave, resto: n.total, usos: [] }); }
+  ncs.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id.localeCompare(b.id));
+  const dar = (n, x, v, bloque) => { if (v <= 0.004) return; x.asig += v; n.resto -= v; x.de.push({ id: n.id, fecha: n.fecha, v, bloque, ref: n.refClave, total: n.total }); n.usos.push({ doc: x.doc, v }); };
+  for (const n of ncs) if (n.fa) dar(n, n.fa, Math.min(n.resto, n.fa.reb - n.fa.asig), false);
+  for (const n of ncs) { if (n.resto <= RB_TOL || !n.dist) continue;
+    const labs = n.fa?.labs || new Set(), tri = n.fa ? rbTri(n.fa.fecha) : '';
+    const c = [...F.values()].filter(x => x.dist === n.dist && x.fecha <= n.fecha && x.reb - x.asig > RB_TOL)   // no se usa para tapar céntimos de redondeo
+      .sort((a, b) => ([...b.labs].some(l => labs.has(l)) - [...a.labs].some(l => labs.has(l))) || ((rbTri(b.fecha) === tri) - (rbTri(a.fecha) === tri)) || a.fecha.localeCompare(b.fecha));
+    for (const x of c) { if (n.resto <= 0.004) break; dar(n, x, Math.min(n.resto, x.reb - x.asig), true); } }
+  return S.rb.asig = { nc: S.rb.nc, pct: JSON.stringify(S.rb.pct.def) + JSON.stringify(S.rb.pct.fac), n: (S.rb.compras || []).length, F, ncs, otras }; }
+function rbConNc(filas) { const A = rbAsignar(); if (!A) return filas;
+  return filas.map(f => { const x = A.F.get(rbNcClave(f.serie, f.numero) + '|' + f.dist); if (!x) return f;
+    const est = x.reb <= RB_TOL ? '' : x.reb - x.asig <= RB_TOL ? 'ok' : x.asig > RB_TOL ? 'dif' : 'falta';
+    return { ...f, ncDe: x.de, ncOtras: A.otras.get(x.k) || [], ncT: x.asig, rebFac: x.reb, ncFalta: est === 'ok' || !est ? 0 : Math.max(0, x.reb - x.asig), ncEst: est }; }); }
+const rbNcCelda = f => { if (!S.rb.nc || !f.ncDe) return '<td class="note">–</td>';
+  const t = f.ncDe.map(d => `S/ ${rbS(d.v)} de la N/C ${d.id} (${d.fecha}, total S/ ${rbS(d.total)})${d.bloque ? ` — N/C en bloque: dice afectar a ${d.ref}` : ''}`)
+      .concat(f.ncOtras.map(n => `No cuenta como rebate: ${n.id} ${n.motivo} S/ ${rbS(n.total)}`)).join('\n') + (f.rebFac - f.rebate > 0.005 ? `\nRebate de toda la factura (todos sus laboratorios): S/ ${rbS(f.rebFac)}` : '');
+  const blq = f.ncDe.some(d => d.bloque) ? ' 🧩' : '';
+  const txt = f.ncEst === 'ok' ? `<span class="rb-ncok">✓ S/ ${rbS(f.ncT)}${blq}</span>` : f.ncEst === 'dif' ? `<span class="rb-ncdif">◐ S/ ${rbS(f.ncT)}${blq}</span><br><span class="note">falta S/ ${rbS(f.ncFalta)}</span>` : f.ncEst === 'falta' ? '<span class="rb-ncfal">✗ falta</span>' : '<span class="note">–</span>';
+  return `<td class="r" title="${esc(t || 'Sin nota de crédito de rebate')}">${txt}</td>`; };
+// resumen por trimestre (de la fecha de la factura) del distribuidor: rebate calculado, N/C asignadas, falta; y las N/C que sobran
+function rbNcTri(dist) { const A = rbAsignar(); if (!A) return '';
+  const T = new Map(); for (const x of A.F.values()) { if (dist && x.dist !== dist) continue; const t = rbTri(x.fecha), y = T.get(t) || T.set(t, { reb: 0, asig: 0 }).get(t); y.reb += x.reb; y.asig += x.asig; }
+  const ncs = A.ncs.filter(n => !dist || n.dist === dist), rec = ncs.reduce((a, n) => a + n.total, 0), sob = ncs.filter(n => n.resto > RB_TOL);
+  return `<table class="cells km-tabla" style="margin-top:8px"><thead><tr><th>Trimestre</th><th class="r">Rebate calculado</th><th class="r">N/C asignadas</th><th class="r">Falta recibir</th></tr></thead><tbody>` +
+    [...T].sort().map(([t, y]) => `<tr><td>${t}</td><td class="r">${rbS(y.reb)}</td><td class="r">${rbS(y.asig)}</td><td class="r ${y.reb - y.asig > RB_TOL ? 'rb-ncfal' : 'rb-ncok'}">${rbS(Math.max(0, y.reb - y.asig))}</td></tr>`).join('') + '</tbody></table>' +
+    `<p class="note">N/C de rebate recibidas: <b>S/ ${rbS(rec)}</b> (${ncs.length}).` + (sob.length ? ` <b class="rb-ncdif">Sobran S/ ${rbS(sob.reduce((a, n) => a + n.resto, 0))}</b> de ${sob.length} N/C que no alcanzaron factura pendiente (el % del sistema puede ser menor al real o faltan facturas en el kardex): ${sob.slice(0, 8).map(n => `${esc(n.id)} S/ ${rbS(n.resto)}`).join(', ')}${sob.length > 8 ? '…' : ''}.` : '') + '</p>'; }
 async function rbGuardarPct() { try { await S.db.doc('config/rebates').set({ def: S.rb.pct.def, fac: S.rb.pct.fac, acu: S.rb.pct.acu || {}, actualizado: new Date().toISOString() }); } catch (e) { alert('No se pudo guardar el %: ' + (e.message || e)); } }
 // buscador de factura: por serie y número («F160-301256»), solo el número («301256») o parte de él
 const rbPasaQ = f => { const q = ($('rbQ')?.value || '').trim().toUpperCase().replace(/\s+/g, ''); if (!q) return true;
@@ -1600,7 +1633,8 @@ function pintarReb() {
   const tM = l.reduce((a, f) => a + f.monto, 0), tR = l.reduce((a, f) => a + f.rebate, 0), facs = new Set(l.map(f => f.doc)).size;
   $('rbRes').innerHTML = `<div><span>Facturas:</span> <b>${facs}</b></div><div><span>Monto comprado (con IGV):</span> <b>S/ ${rbS(tM)}</b></div><div><span>Rebate total:</span> <b>S/ ${rbS(tR)}</b></div>` +
     (S.rb.nc ? (() => { const D = new Map(); for (const f of l) D.set(f.doc, f); const v = [...D.values()], n = e => v.filter(f => f.ncEst === e).length, tN = v.reduce((a, f) => a + f.ncT, 0);
-      return `<div><span>N/C de rebate recibidas:</span> <b>S/ ${rbS(tN)}</b></div><div><span>Conformidad:</span> <b class="rb-ncok">✓ ${n('ok')} conformes</b> · <b class="rb-ncdif">⚠ ${n('dif')} con diferencia</b> · <b class="rb-ncfal">✗ ${n('falta')} sin N/C</b></div><div><span>Falta recibir:</span> <b>S/ ${rbS(v.filter(f => f.ncEst === 'falta').reduce((a, f) => a + f.rebFac, 0))}</b></div>`; })() : '');
+      return `<div><span>N/C asignadas:</span> <b>S/ ${rbS(tN)}</b></div><div><span>Conformidad:</span> <b class="rb-ncok">✓ ${n('ok')} cubiertas</b> · <b class="rb-ncdif">◐ ${n('dif')} en parte</b> · <b class="rb-ncfal">✗ ${n('falta')} sin N/C</b></div><div><span>Falta recibir:</span> <b>S/ ${rbS(v.reduce((a, f) => a + (f.ncFalta || 0), 0))}</b></div>`; })() : '');
+  $('rbNcTri').innerHTML = S.rb.nc ? rbNcTri(dist) : '';
   // % por laboratorio y distribuidor (los que aparecen)
   const combos = [...new Map(l.map(f => [f.lab + '|' + f.dist, f])).values()].sort((a, b) => a.dist.localeCompare(b.dist) || a.lab.localeCompare(b.lab));
   $('rbPct').innerHTML = '<thead><tr><th>Distribuidor</th><th>Laboratorio</th><th>% rebate</th><th>De dónde sale</th></tr></thead><tbody>' + combos.map(f => `<tr><td>${esc(f.dist)}</td><td>${esc(f.lab)}</td><td><input class="rb-in" type="number" min="0" step="0.01" data-rbdef="${esc(f.lab + '|' + f.dist)}" value="${S.rb.pct.def[f.lab + '|' + f.dist] ?? rbTabla(f.lab, f.dist) ?? ''}" placeholder="0"></td><td class="note">${rbAcu(f.dist)?.labs?.[f.lab] ? (x => `acuerdo comercial${x.labAc ? ' (' + esc(x.labAc) + ')' : ''}${x.fin ? ' · financ. ' + esc(x.fin) : ''}${x.dias ? ' · ' + esc(x.dias) + ' días' : ''}${S.rb.pct.def[f.lab + '|' + f.dist] !== x.reb ? ' · <b>cambiado a mano</b>' : ''}`)(rbAcu(f.dist).labs[f.lab]) : S.rb.pct.def[f.lab + '|' + f.dist] != null ? 'puesto a mano' : rbTabla(f.lab, f.dist) != null ? 'tabla de DIMEXA' : '<b style="color:#c92a2a">falta</b>'}</td></tr>`).join('') + '</tbody>';
@@ -1705,7 +1739,7 @@ $('rbNcEntrar').addEventListener('click', rbNcEntrar); $('rbNcC').addEventListen
 // si ya se conectó antes en este navegador, se leen solas (al abrir Rebates)
 const rbNcIni = () => rbObs().then(O => { if (O.auth.currentUser) { S.rb.obsU = O.auth.currentUser.email; rbNcLeer(); } else rbNcUI(); }).catch(() => { $('rbNcEst').textContent = 'No se pudo cargar la conexión con Observaciones.'; });
 $('rbXls').addEventListener('click', () => { const dist = $('rbDist').value, lab = $('rbLab').value, ncv = $('rbNcVer').value, l = rbConNc(rbFilas()).filter(f => (!dist || f.dist === dist) && (!lab || f.lab === lab) && rbPasaQ(f) && (!ncv || f.ncEst === ncv)); if (!l.length) return;
-  const filas = l.map(f => ({ Fecha: kmFecha(f.fecha).slice(0, 10), Tipo: f.td, Serie: f.serie, "Número": f.numero, Distribuidor: f.dist, Laboratorio: f.lab, "Monto (con IGV)": rbNum(f.monto), "% rebate": f.pct, Rebate: rbNum(f.rebate), ...(S.rb.nc ? { "Rebate de toda la factura": rbNum(f.rebFac), "N/C de rebate": f.ncL.map(n => n.id).join(', '), "Monto N/C (con IGV)": rbNum(f.ncT), "Diferencia N/C − rebate": f.ncL.length ? rbNum(f.ncDif) : '', Conformidad: { ok: 'Conforme', dif: 'Con diferencia', falta: 'Falta N/C', sinreb: 'N/C sin rebate calculado' }[f.ncEst] || '' } : {}) }));
+  const filas = l.map(f => ({ Fecha: kmFecha(f.fecha).slice(0, 10), Tipo: f.td, Serie: f.serie, "Número": f.numero, Distribuidor: f.dist, Laboratorio: f.lab, "Monto (con IGV)": rbNum(f.monto), "% rebate": f.pct, Rebate: rbNum(f.rebate), ...(S.rb.nc ? { "Rebate de toda la factura": rbNum(f.rebFac), "N/C asignadas": (f.ncDe || []).map(d => `${d.id} (S/ ${rbNum(d.v)}${d.bloque ? ', en bloque' : ''})`).join(', '), "Monto asignado (con IGV)": rbNum(f.ncT || 0), "Falta recibir": rbNum(f.ncFalta || 0), Conformidad: { ok: 'Cubierta', dif: 'Cubierta en parte', falta: 'Falta N/C' }[f.ncEst] || '' } : {}) }));
   libEstilo().then(X => { const ws = X.utils.json_to_sheet(filas), wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Rebates'); X.writeFile(wb, `rebates_${(dist || 'todos').replace(/\W+/g, '_').toLowerCase()}.xlsx`); }).catch(e => alert('No se pudo armar el Excel: ' + (e.message || e))); });
 // desde otro módulo (la ventana de la ficha): cambiar de producto sin recargar
 window.verFichaP = (c, f = '') => { S.fpDesde = ''; S.cur = String(c); S.origen = 'pron'; S.fpFarm = f || ''; S.vista = 'fichaP'; render();
