@@ -871,7 +871,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
       </div>
       <div class="filtros sg-fil dab-solo">
         <div class="seg pd-seg" id="dabModo"><button type="button" data-dabm="rev" class="act">🔎 Revisar todo</button><button type="button" data-dabm="env">📦 A enviar (lista final)</button></div>
-        <label class="filtro">Ver <select id="dabVer"><option value="">Todos</option><option value="van">Los que se atienden (van)</option><option value="pend">Se atienden como recomienda</option><option value="dec">Cambiados por usted</option><option value="urg">Con urgencia</option><option value="nota">Con notas o comentarios</option><option value="rec">Recomienda enviar</option><option value="cero">Recomienda 0 (para revisar)</option><option value="dif">Reporte, módulo y planificador no coinciden</option><option value="falta">Droguería no alcanza</option><option value="qb">Se quedaron en 0 desde la última atención</option></select></label>
+        <label class="filtro">Ver <select id="dabVer"><option value="">Todos</option><option value="van">Los que se atienden (van)</option><option value="pend">Se atienden como recomienda</option><option value="dec">Cambiados por usted</option><option value="urg">Con urgencia</option><option value="nota">Con notas o comentarios</option><option value="rec">Recomienda enviar</option><option value="cero">Recomienda 0 (para revisar)</option><option value="dif">Reporte, módulo y planificador no coinciden</option><option value="falta">Droguería no alcanza</option><option value="qb">Sin stock o se acaba en ≤ 7 días (falló el pronóstico)</option></select></label>
         <label class="filtro">Laboratorio <select id="dabLabF"><option value="">Todos</option><option value="historico">📊 Por histórico</option><option value="demanda">🛒 Por demanda</option><option value="rm">👔 Con RM</option><option value="todos">🏪 Se envía a todas</option><option value="solicitud">✋ A solicitud</option><option value="no">⛔ No atender</option><option value="COM">⭐ Comisionables</option><option value="sin">Sin política</option></select></label>
         <label class="filtro">Línea <select id="dabLin"><option value="">Todas</option></select></label>
         <label class="filtro">Familia <select id="dabFam"><option value="">Todas</option></select></label>
@@ -999,6 +999,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612222330"></script>
+<script type="module" src="app.js?v=202612230000"></script>
 </body>
 </html>

@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612222330";
+const VERSION_PROY = "202612230000";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2449,7 +2449,7 @@ async function dabPrevia(f) { const l = (await dabLista(f)).filter(e => e.cerrad
   const K = dabK(f), ds = await Promise.all(Array.from({ length: e.partes || 1 }, (_, i) => getDoc(doc(db, "proy_config", `dabs_${K}_${e.id}_${i}`)))), dd = await getDoc(doc(db, "proy_config", `dabd_${K}_${e.id}`));
   const filas = ds.flatMap(d => { try { return JSON.parse(d.data()?.datos || "[]"); } catch { return []; } }); let dec = new Map(); try { dec = new Map(JSON.parse(dd.data()?.datos || "[]")); } catch {}
   const M = new Map(); for (const y of filas) { const d = dec.get(y.c), ok = d && (d.fecha || "") >= e.fecha && d.de !== "ok";
-    M.set(y.c, { st: +y.st || 0, ven: +y.ven || 0, q: ok ? (d.de === "no" ? 0 : +d.q || 0) : +y.sug || 0 }); }
+    M.set(y.c, { st: +y.st || 0, ven: +y.ven || 0, fc: +y.fc || 0, q: ok ? (d.de === "no" ? 0 : +d.q || 0) : +y.sug || 0, cam: !!ok, sug: +y.sug || 0 }); }
   return { e, M, hasta: e.hasta, N: +e.N || 30 }; }
 // espera el reporte de lotes (si no se puede leer o no hay, sigue sin él)
 async function lotListo() { try { escucharLot(); for (let i = 0; i < 40 && !S.lot; i++) await new Promise(r => setTimeout(r, 100)); } catch {} }
@@ -2537,28 +2537,33 @@ async function dabCalcular(opt = {}) {
         if (md !== "no" && fal > rec) { rec = fal; de += " + notas de venta"; } }
       // QUIEBRE: en la última atención cerrada tenía stock y hoy está en 0 → por qué (¿subió la demanda?) y se aprende (se envía con el ritmo nuevo)
       const pv = prev?.M.get(c);
-      if (pv && pv.st > 0 && stk(c) <= 0.01 && md !== "no") { const r = v => nf(Math.round(v * 10) / 10), fe = String(prev.hasta || prev.e.fecha).slice(0, 10).split("-").reverse().join("/");
-        const dd = Math.max(1, Math.round((new Date(hasta + "T12:00:00") - new Date(String(prev.hasta || prev.e.fecha).slice(0, 10) + "T12:00:00")) / 864e5));
-        let vd = null; try { vd = w.ventaDesde(c, f, String(prev.hasta || prev.e.fecha).slice(0, 10))?.q ?? null; } catch {}
+      // también lo que AÚN tiene pero, al ritmo de ahora, se le acaba en una semana o menos (el pronóstico decía mucho más)
+      if (pv && pv.st > 0 && md !== "no") { const r = v => nf(Math.round(v * 10) / 10), fP = String(prev.hasta || prev.e.fecha).slice(0, 10), fe = fP.split("-").reverse().join("/");
+        const dd = Math.max(1, Math.round((new Date(hasta + "T12:00:00") - new Date(fP + "T12:00:00")) / 864e5));
+        let vd = null; try { vd = w.ventaDesde(c, f, fP)?.q ?? null; } catch {}
         // lo que de verdad LLEGÓ desde esa atención (envíos del kardex), no lo que se decidió
-        const fP = String(prev.hasta || prev.e.fecha).slice(0, 10), envs = (S.sg?.env?.get(f + "|" + c) || []).filter(e => String(e.fecha).slice(0, 10) > fP), lleg = envs.reduce((a, e) => a + (+e.q || 0), 0);
-        const ritA = pv.ven / prev.N, esp = ritA * dd, alc = ritA > 0 ? Math.round(pv.st / ritA) : null, ritN = vd != null && dd >= 3 ? vd / dd : null;
-        // nota corta, una idea por línea
-        const fd = d => String(d).slice(0, 10).split("-").reverse().slice(0, 2).join("/"), ue0 = (S.sg?.env?.get(f + "|" + c) || []).reduce((a, e) => String(e.fecha).slice(0, 10) > a ? String(e.fecha).slice(0, 10) : a, "");
-        const causa = [];
-        if (pv.q > 0 && S.sg?.env && !(lleg > 0)) causa.push(`se decidió enviarle ${r(pv.q)} y no se envió`);
-        if (vd != null && vd > esp * 1.3 + 0.5) causa.push("vendió más de lo normal");
-        else if (vd != null && vd < pv.st + lleg - 0.5) causa.push("no se acabó por ventas: revise traslados, mermas o ajustes");
-        else if (vd != null && !causa.length) causa.push("vendió lo normal y lo que tenía no alcanzaba");
-        qb = `🕳️ SE QUEDÓ SIN STOCK\n` +
-          `• El ${fe} (última atención) tenía: ${r(pv.st)}\n` +
-          `• Se decidió enviar: ${pv.q > 0 ? r(pv.q) : "nada"}\n` +
-          (S.sg?.env ? `• Le llegó: ${lleg > 0 ? `${r(lleg)} (${envs.map(e => fd(e.fecha)).join(", ")})` : `nada${ue0 ? ` (el último envío fue el ${fd(ue0)})` : ""}`}\n` : "") +
-          (vd != null ? `• Vendió en ${dd} día${dd === 1 ? "" : "s"}: ${r(vd)} (lo normal: ${r(esp)})\n` : "") +
-          (causa.length ? `➜ Por qué: ${causa.join(" y ")}` : "");
-        por.push(qb);
-        if (ritN && ritN > ritA) { const nr = Math.ceil(ritN * D - 1e-9); if (nr > rec) { por.push(`🔁 se aprende del quiebre: con lo que vende ahora (${r(ritN * 30)} al mes) para ${D} d necesita ${nr} (daba ${rec})`); rec = nr; de += " + quiebre"; } }
-        else if (!(rec > 0) && ritA > 0) { rec = Math.max(1, Math.ceil(ritA * D - 1e-9)); de += " + quiebre"; por.push(`🔁 está en 0 y vende ${r(ritA * 30)} al mes: se repone para ${D} d (${rec})`); } }
+        const envs = (S.sg?.env?.get(f + "|" + c) || []).filter(e => String(e.fecha).slice(0, 10) > fP), lleg = envs.reduce((a, e) => a + (+e.q || 0), 0);
+        const ritA = pv.fc > 0 ? pv.fc : pv.ven / prev.N, esp = ritA * dd, ritN = vd != null && dd >= 3 ? vd / dd : null, st = stk(c);
+        const alcP = ritA > 0 ? Math.round((pv.st + pv.q) / ritA) : null, quedan = ritN > 0 ? st / ritN : null;
+        const cero = st <= 0.01, pronto = !cero && quedan != null && quedan <= 7 && vd > esp * 1.3 + 0.5;
+        if (cero || pronto) {
+          const fd = d => String(d).slice(0, 10).split("-").reverse().slice(0, 2).join("/"), ue0 = (S.sg?.env?.get(f + "|" + c) || []).reduce((a, e) => String(e.fecha).slice(0, 10) > a ? String(e.fecha).slice(0, 10) : a, "");
+          const causa = [];
+          if (pv.q > 0 && S.sg?.env && !(lleg > 0)) causa.push(`se decidió enviarle ${r(pv.q)} y no se envió`);
+          if (vd != null && vd > esp * 1.3 + 0.5) causa.push(`vende más de lo normal${esp > 0.05 ? ` (×${(vd / esp).toFixed(1)})` : ""}`);
+          else if (cero && vd != null && vd < pv.st + lleg - 0.5) causa.push("no se acabó por ventas: revise traslados, mermas o ajustes");
+          else if (vd != null && !causa.length) causa.push("vendió lo normal y lo que tenía no alcanzaba");
+          qb = (cero ? "🕳️ SE QUEDÓ SIN STOCK\n" : "⏳ SE VA A QUEDAR SIN STOCK\n") +
+            `• El ${fe} (última atención) tenía: ${r(pv.st)}\n` +
+            `• Se decidió enviar: ${pv.q > 0 ? r(pv.q) : "nada"}${pv.cam ? ` (cambiado por usted; recomendaba ${r(pv.sug)})` : " (lo recomendado)"}${alcP != null ? ` → el pronóstico decía que le alcanzaba ${alcP} días` : ""}\n` +
+            (S.sg?.env ? `• Le llegó: ${lleg > 0 ? `${r(lleg)} (${envs.map(e => fd(e.fecha)).join(", ")})` : `nada${ue0 ? ` (el último envío fue el ${fd(ue0)})` : ""}`}\n` : "") +
+            (vd != null ? `• Vendió en ${dd} día${dd === 1 ? "" : "s"}: ${r(vd)} (lo normal: ${r(esp)})\n` : "") +
+            (pronto ? `• Hoy tiene: ${r(st)} → al ritmo de ahora le dura ${quedan < 1 ? "menos de 1 día" : `${Math.round(quedan)} día${Math.round(quedan) === 1 ? "" : "s"}`}\n` : "") +
+            (causa.length ? `➜ Por qué: ${causa.join(" y ")}` : "");
+          por.push(qb);
+          // SE APRENDE: con el ritmo de ahora, lo que necesita para los días que se atiende (menos lo que tiene)
+          if (ritN && ritN > ritA) { const nr = Math.ceil(ritN * D - st - 1e-9); if (nr > rec) { por.push(`🔁 se aprende: con lo que vende ahora (${r(ritN * 30)} al mes) para ${D} d necesita ${nr} más (daba ${rec})`); rec = nr; de += cero ? " + quiebre" : " + se acaba"; } }
+          else if (cero && !(rec > 0) && ritA > 0) { rec = Math.max(1, Math.ceil(ritA * D - 1e-9)); de += " + quiebre"; por.push(`🔁 está en 0 y vende ${r(ritA * 30)} al mes: se repone para ${D} d (${rec})`); } } }
       if (u && u.est !== "ok" && u.pend > rec) { rec = u.pend; de += " + urgencia"; por.push(`⚡ urgencia pendiente: falta ${u.pend}`); }
       if (asig.get(c) > rec) { rec = asig.get(c); de += " + asignación"; por.push(`🚚 asignado para reparto: falta ${asig.get(c)}`); }
     }
@@ -2674,7 +2679,7 @@ function pintarDab() {
   $("dabRes").innerHTML = [[nf(all.length), "productos en la lista", "", ""], [nf(van.length), "productos que se atienden", "verde", "van"], [nf(cam.length), "cambiados por usted", cam.length ? "amb" : "", "dec"],
     [nf(uT), `unidades a enviar · S/ ${nf(Math.round(cos))}`, "verde", "van"], [nf(all.filter(y => y.u).length), "con urgencia (van sí o sí)", "rojo", "urg"],
     [nf(all.filter(y => y.nt?.some(n => n.k !== "lot")).length), "con notas o comentarios", "azul", "nota"], [nf(all.filter(y => y.puede < y.rec).length), "droguería no alcanza", "rojo", "falta"],
-    ...(all.some(y => y.qb) ? [[nf(all.filter(y => y.qb).length), "se quedaron en 0 desde la última atención (falló el pronóstico)", "rojo", "qb"]] : [])]
+    ...(all.some(y => y.qb) ? [[nf(all.filter(y => y.qb).length), "sin stock o se acaba en ≤ 7 días (falló el pronóstico)", "rojo", "qb"]] : [])]
     .map(([b, t, k, v], i) => `<button type="button" class="card ent-card${vv === v && (i !== 3) ? " act" : ""}" data-dabv="${v}" title="Ver solo estos en la lista"><b>${b}</b><small>${k ? `<span class="chip ${k}">${esc(t)}</span>` : esc(t)}</small></button>`).join("");
   if (!S.rpClas && !S.dab.clasP) S.dab.clasP = window.cargarClasificacion?.().then(c => { S.rpClas = c; if (S.vista === "vDab") pintarDab(); }).catch(() => {});
   dabOpcClas();
