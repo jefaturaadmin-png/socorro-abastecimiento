@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612181400";
+const VERSION_PROY = "202612221000";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2468,20 +2468,22 @@ async function dabCalcular(opt = {}) {
   const prod = new Map(o.p.map(p => [p.c, p])), stk = c => +(S.karStock?.[c]?.[f]?.[0] || 0), rep = new Map(); let cubre = true;
   for (const p of o.p) { let v = null; try { v = w.ventaDesde(p.c, f, desde); } catch {} if (!v) continue; if (v.cubre === false) cubre = false; if (v.q > 0) rep.set(p.c, { v: v.q, q: redPed(v.q - stk(p.c)) }); }
   // URGENCIAS de la sucursal (los días de Atención) y ASIGNACIONES de reparto pendientes: van sí o sí
-  const desdeU = Date.now() - (S.rpUrgDias || 14) * 864e5, urg = new Set();
-  for (const d of S.ped?.datos || []) if (d.suc === f && d.cod && d.f && +d.f >= desdeU) urg.add(d.cod);
+  // (Daniel: las de los últimos 60 días que SIGUEN pendientes: no las atendidas, ni las parciales que no vendieron lo que llegó, ni las que ya tienen stock)
+  const UO = URG_DAB(), desdeU = Date.now() - UO.dias * 864e5, urg = new Map();
+  for (const d of S.ped?.datos || []) if (d.suc === f && d.cod && d.f && +d.f >= desdeU && !urg.has(d.cod)) { const ue = urgEst(f, d.cod, UO); urg.set(d.cod, ue && (ue.est === "falta" || ue.est === "parcial") && ue.pend > 0 ? ue : null); }
+  for (const [c, ue] of [...urg]) if (!ue) urg.delete(c);
   const asig = new Map(), d60 = fLoc(new Date(Date.now() - 60 * 864e5)).slice(0, 10);
   for (const a of S.asig || []) { if (a.suc !== f || !a.cod || !a.fecha || a.fecha < d60) continue;
     const llego = (S.sg.env?.get(f + "|" + a.cod) || []).filter(e => e.fecha >= a.fecha).reduce((s2, e) => s2 + e.q, 0), pend = Math.max(0, Math.ceil((+a.q || 1) - llego - 1e-9)); if (pend > 0) asig.set(a.cod, Math.max(asig.get(a.cod) || 0, pend)); }
   const cods = new Set([...[...pl.values()].filter(x => x.nec > 0 || x.regla?.length).map(x => x.c), ...[...rep].filter(([, r]) => r.q > 0).map(([c]) => c),
-    ...[...mod.values()].filter(r => r.pide > 0).map(r => r.c), ...urg, ...asig.keys()]);
-  for (const p of o.p) if (rpNotas(f, p.c).length) cods.add(p.c);
+    ...[...mod.values()].filter(r => r.pide > 0).map(r => r.c), ...urg.keys(), ...asig.keys()]);
+  for (const p of o.p) if (rpNotas(f, p.c, UO).some(n => n.k !== "urg urg-ok")) cods.add(p.c);   // una urgencia ya resuelta sola no lo trae a la lista
   // NOTAS DE VENTA (Ventas sucursales): lo que vendió sin tener stock en los últimos 90 días
   escucharVns(); for (let i = 0; i < 20 && !S.vns.l; i++) await new Promise(ok => setTimeout(ok, 250)); const vnsD = vnsDemanda(f); for (const k of vnsD.keys()) cods.add(k);
   if (opt.filtro) for (const c of [...cods]) if (!opt.filtro(c, prodCat(c)?.n || prod.get(c)?.n || "")) cods.delete(c);   // con comentario: también (aunque sea 0), para revisarlo
   const filas = [];
   for (const c of cods) {
-    const x = pl.get(c), p = prod.get(c), pc = prodCat(c), r = rep.get(c), m = mod.get(c), u = urg.has(c) ? urgEst(f, c) : null;
+    const x = pl.get(c), p = prod.get(c), pc = prodCat(c), r = rep.get(c), m = mod.get(c), u = urg.get(c) || null;
     const qP = x ? x.nec : 0, qR = r ? r.q : 0, qM = m ? m.pide : 0, por = [];
     let rec = qP, de = "Planificador";
     const noNota = x?.regla?.some(t => /no se pide/.test(t));
@@ -2529,7 +2531,7 @@ async function dabCalcular(opt = {}) {
   for (const y of filas) { y.sug = Math.min(y.rec, y.puede);
     // se CONGELA todo lo que se evaluó (ventas, notas, por qué): lo guardado no cambia después
     try { y.vt = w.ventasRes(y.c, f) || null; } catch { y.vt = null; }
-    y.nt = rpNotas(f, y.c).map(n => ({ k: n.k, t: n.t, q: n.q || "" }));
+    y.nt = rpNotas(f, y.c, UO).map(n => ({ k: n.k, t: n.t, q: n.q || "" }));
     if (y.nota) { const tx = y.nt.some(n => n.k === "ref") ? y.nota.replace(/^🆕 nuevo: se reparte como [^·]*(· )?/, "").trim() : y.nota; if (tx) y.nt.push({ k: "mod", t: "🏪 Módulo de la sucursal: " + tx, q: "" }); } y.pq = [...(y.x ? plPorque(y.x) : []), ...y.por, ...(y.nota ? [`🏪 módulo: ${y.nota}`] : [])];
     y.ue = dabUltEnv(f, y.c); y.fc = y.x?.fc ?? null; y.st = r1(y.st); y.drog = r1(y.drog); y.ven = r1(y.ven); delete y.x; delete y.otras; delete y.por; }
   if (opt.noGuardar) return { f, D, N, filas, hasta, desde, cubre };
@@ -4204,14 +4206,25 @@ async function rpLeerMiExcel(a) {
 // URGENCIA de una sucursal y producto con su ESTADO, igual que en «Seguimiento de urgencias»: la última urgencia (días del criterio de
 // Atención) y lo que le llegó (CARGO ENVIO del kardex) desde ese pedido → atendida (llegó todo), parcial (llegó algo) o falta atender.
 // est null: todavía no se leyeron los envíos. null si no hay urgencia
-function urgEst(suc, c) {
-  if (!suc || !c) return null; const desde = Date.now() - (S.rpUrgDias || 14) * 864e5; let u = null, n = 0;
+// o (Daniel Abastecimiento): { dias: 60, rot: true → parcial que NO vendió lo que llegó ya no se completa, cob: N → si su stock ya cubre lo que falta
+// o le alcanza N días con su venta, ya no se fuerza }
+function urgEst(suc, c, o = {}) {
+  if (!suc || !c) return null; const desde = Date.now() - (o.dias || S.rpUrgDias || 14) * 864e5; let u = null, n = 0;
   for (const d of S.ped?.datos || []) if (d.suc === suc && d.cod === c && d.f && +d.f >= desde) { n++; if (!u || d.f > u.f) u = d; }
   if (!u) return null; const q = Math.max(1, Math.round(+u.q || 1));
   if (!S.sg.env) return { d: u, q, n, est: null, llego: 0, pend: q };
   const env = (S.sg.env.get(suc + "|" + c) || []).filter(e => e.fecha >= fLoc(u.f)), llego = Math.round(env.reduce((a, e) => a + e.q, 0) * 100) / 100;
-  return { d: u, q, n, llego, envF: env[0]?.fecha || null, est: llego >= q - 1e-6 ? "ok" : llego > 0 ? "parcial" : "falta", pend: Math.max(0, Math.ceil(q - llego - 1e-9)) };
+  const r = { d: u, q, n, llego, envF: env[0]?.fecha || null, est: llego >= q - 1e-6 ? "ok" : llego > 0 ? "parcial" : "falta", pend: Math.max(0, Math.ceil(q - llego - 1e-9)) };
+  let w = null; try { w = $("fichaFrame").contentWindow; } catch {}
+  if (o.rot && r.est === "parcial" && r.envF && w?.ventaDesde) { let vd = null; try { vd = w.ventaDesde(c, suc, r.envF)?.q ?? null; } catch {}
+    if (vd != null && vd < r.llego * .5) { r.est = "norota"; r.vd = Math.round(vd * 10) / 10; r.pend = 0; } }
+  if (o.cob && (r.est === "falta" || r.est === "parcial") && r.pend > 0) { const st = +(S.karStock?.[c]?.[suc]?.[0] || 0); let v30 = null;
+    try { const dd = new Date(); dd.setDate(dd.getDate() - 30); v30 = w?.ventaDesde?.(c, suc, fLoc(dd).slice(0, 10))?.q ?? null; } catch {}
+    const rit = v30 > 0 ? v30 / 30 : 0, dias = rit > 0 ? Math.round(st / rit) : null;
+    if (st >= 1 && (st >= r.pend || (dias != null && dias >= o.cob))) { r.est = "cubre"; r.st = Math.round(st * 10) / 10; r.dias = dias; r.pend = 0; } }
+  return r;
 }
+const URG_DAB = () => ({ dias: Math.max(60, S.rpUrgDias || 14), rot: true, cob: Math.max(1, Math.round(+$("dabDias")?.value || 30)) });
 // lo que sale del reporte (vendió − stock) sin elecciones: base de la comparación
 function rpBase(r) { const frDe = rpFracc([r]), out = [];
   for (const it of r.items) { const fr = frDe(it.c, it.n), venta = it.ce + (fr ? it.cf / fr : 0), stock = it.se + (fr ? it.sf / fr : 0), q = redPed(venta - stock);
@@ -4295,7 +4308,7 @@ function escucharRpNotas() {
 }
 const quienFecha = d => { const f = d?.fecha?.toDate ? d.fecha.toDate() : d?.fecha ? new Date(d.fecha) : null;
   return [d?.porNombre || "", f && !isNaN(f) ? f.toLocaleString("es-PE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""].filter(Boolean).join(" · "); };
-function rpNotas(suc, c) {
+function rpNotas(suc, c, uo) {
   const N = S.rpN || {}, l = [];
   const g = N.gest?.get(c); if (g) l.push({ t: "📢 " + (g.nota || "Comunicado de droguería"), q: quienFecha(g), k: "gest" });
   const r = suc && N.resp?.get(suc + "__" + c);
@@ -4309,10 +4322,11 @@ function rpNotas(suc, c) {
   const cf = suc && S.rpCfgProd?.[suc]?.[c];
   if (cf?.q != null) l.push({ t: `✋ Cantidad fija (Kardex): ${nf(cf.q)}`, q: cf.fecha ? "desde " + String(cf.fecha).slice(0, 10).split("-").reverse().join("/") : "", k: "fija" });
   // urgencia de esa sucursal en los últimos días, con su estado de «Seguimiento de urgencias»: 🟢 atendida · 🟡 parcial · 🔴 falta atender
-  const ue = urgEst(suc, c);
+  const ue = urgEst(suc, c, uo);
   if (ue) l.push({ t: `⚡ Urgencia del ${ue.d.f.toLocaleDateString("es-PE")} · pidió ${nf(ue.q)}${ue.n > 1 ? ` (${ue.n} pedidos)` : ""}` +
-      (ue.est === "ok" ? ` · 🟢 atendida (llegó ${nf(ue.llego)})` : ue.est === "parcial" ? ` · 🟡 parcial: llegó ${nf(ue.llego)}, falta ${nf(ue.pend)}` : ue.est === "falta" ? " · 🔴 falta atender" : ""),
-    q: ue.d.quien || "", k: "urg" + (ue.est === "ok" ? " urg-ok" : ue.est === "parcial" ? " urg-par" : "") });
+      (ue.est === "ok" ? ` · 🟢 atendida (llegó ${nf(ue.llego)})` : ue.est === "parcial" ? ` · 🟡 parcial: llegó ${nf(ue.llego)}, falta ${nf(ue.pend)}` : ue.est === "falta" ? " · 🔴 falta atender"
+      : ue.est === "norota" ? ` · 🟡 parcial: llegó ${nf(ue.llego)} y no lo vendió (vendió ${nf(ue.vd)}): no se completa` : ue.est === "cubre" ? ` · ✅ ya tiene stock (${nf(ue.st)}${ue.dias != null ? `, le alcanza ${ue.dias} d` : ""}): no se fuerza` : ""),
+    q: ue.d.quien || "", k: "urg" + (ue.est === "ok" || ue.est === "norota" || ue.est === "cubre" ? " urg-ok" : ue.est === "parcial" ? " urg-par" : "") });
   // ASIGNADO PARA REPARTO (Seguimiento de urgencias) en los últimos 60 días, con su estado según el kardex (si ya se leyó)
   for (const a of (S.asig || []).filter(a => a.suc === suc && a.cod === c && a.fecha >= fLoc(new Date(Date.now() - 60 * 864e5)).slice(0, 10))) {
     const env = (S.sg.env?.get(suc + "|" + c) || []).filter(e => e.fecha >= a.fecha), llego = Math.round(env.reduce((s2, e) => s2 + e.q, 0) * 100) / 100;
