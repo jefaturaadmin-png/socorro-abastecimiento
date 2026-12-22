@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612222200";
+const VERSION_PROY = "202612222300";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2498,7 +2498,7 @@ async function dabCalcular(opt = {}) {
   escucharVns(); for (let i = 0; i < 20 && !S.vns.l; i++) await new Promise(ok => setTimeout(ok, 250)); const vnsD = vnsDemanda(f); for (const k of vnsD.keys()) cods.add(k);
   // lo que en la última atención cerrada TENÍA stock y hoy está en 0: se revisa siempre (el pronóstico falló)
   let prev = null; if (!opt.noGuardar) { est("Revisando la última atención cerrada…"); try { prev = await dabPrevia(f); } catch {} }
-  if (prev) for (const [c, pv] of prev.M) if (pv.st > 0 && stk(c) < 1) cods.add(c);
+  if (prev) for (const [c, pv] of prev.M) if (pv.st > 0 && stk(c) <= 0.01) cods.add(c);
   if (opt.filtro) for (const c of [...cods]) if (!opt.filtro(c, prodCat(c)?.n || prod.get(c)?.n || "")) cods.delete(c);   // con comentario: también (aunque sea 0), para revisarlo
   const filas = [];
   for (const c of cods) {
@@ -2537,12 +2537,16 @@ async function dabCalcular(opt = {}) {
         if (md !== "no" && fal > rec) { rec = fal; de += " + notas de venta"; } }
       // QUIEBRE: en la última atención cerrada tenía stock y hoy está en 0 → por qué (¿subió la demanda?) y se aprende (se envía con el ritmo nuevo)
       const pv = prev?.M.get(c);
-      if (pv && pv.st > 0 && stk(c) < 1 && md !== "no") { const r = v => nf(Math.round(v * 10) / 10), fe = String(prev.hasta || prev.e.fecha).slice(0, 10).split("-").reverse().join("/");
+      if (pv && pv.st > 0 && stk(c) <= 0.01 && md !== "no") { const r = v => nf(Math.round(v * 10) / 10), fe = String(prev.hasta || prev.e.fecha).slice(0, 10).split("-").reverse().join("/");
         const dd = Math.max(1, Math.round((new Date(hasta + "T12:00:00") - new Date(String(prev.hasta || prev.e.fecha).slice(0, 10) + "T12:00:00")) / 864e5));
         let vd = null; try { vd = w.ventaDesde(c, f, String(prev.hasta || prev.e.fecha).slice(0, 10))?.q ?? null; } catch {}
-        const ritA = pv.ven / prev.N, esp = ritA * dd, alc = ritA > 0 ? Math.round((pv.st + pv.q) / ritA) : null, ritN = vd != null && dd >= 3 ? vd / dd : null;
-        qb = `🕳️ Se quedó en 0: en la atención del ${fe} tenía ${r(pv.st)} y se le envió ${r(pv.q)}${alc != null ? ` (el pronóstico decía que le alcanzaba ${alc} d)` : ""}`;
-        if (vd != null) qb += `; en ${dd} d vendió ${r(vd)} (se esperaba ~${r(esp)})` + (vd > esp * 1.3 + 0.5 ? ` → la demanda subió${esp > 0.05 ? ` ×${(vd / esp).toFixed(1)}` : ""}` : vd < pv.st + pv.q - 0.5 ? " → la venta no lo explica: revise si lo enviado no llegó, traslados, mermas o ajustes en el kardex" : " → vendió lo esperado: lo enviado no alcanzaba");
+        // lo que de verdad LLEGÓ desde esa atención (envíos del kardex), no lo que se decidió
+        const fP = String(prev.hasta || prev.e.fecha).slice(0, 10), envs = (S.sg?.env?.get(f + "|" + c) || []).filter(e => String(e.fecha).slice(0, 10) > fP), lleg = envs.reduce((a, e) => a + (+e.q || 0), 0);
+        const ritA = pv.ven / prev.N, esp = ritA * dd, alc = ritA > 0 ? Math.round(pv.st / ritA) : null, ritN = vd != null && dd >= 3 ? vd / dd : null;
+        qb = `🕳️ Se quedó en 0. El ${fe} (atención cerrada) tenía ${r(pv.st)} en la sucursal${alc != null ? `, que según lo que vendía le alcanzaba ${alc} días` : ""}. ` +
+          (pv.q > 0 ? `Ese día se decidió enviarle ${r(pv.q)}; ` : "Ese día se decidió no enviarle; ") +
+          (S.sg?.env ? (lleg > 0 ? `desde entonces le llegaron ${r(lleg)} (${envs.map(e => String(e.fecha).slice(0, 10).split("-").reverse().slice(0, 2).join("/")).join(", ")}).` : pv.q > 0 ? "pero en el kardex no figura ningún envío desde entonces." : "y no le llegó nada desde entonces.") : "") +
+          (vd != null ? ` En ${dd} día${dd === 1 ? "" : "s"} vendió ${r(vd)}; se esperaba ~${r(esp)}` + (vd > esp * 1.3 + 0.5 ? ` → vendió más de lo normal${esp > 0.05 ? ` (×${(vd / esp).toFixed(1)})` : ""}.` : vd < pv.st + lleg - 0.5 ? " → la venta no explica que se acabe: revise traslados, mermas o ajustes en el kardex." : " → vendió lo normal: lo que tenía no alcanzaba.") : "");
         por.push(qb);
         if (ritN && ritN > ritA) { const nr = Math.ceil(ritN * D - 1e-9); if (nr > rec) { por.push(`🔁 se aprende del quiebre: con lo que vende ahora (${r(ritN * 30)} al mes) para ${D} d necesita ${nr} (daba ${rec})`); rec = nr; de += " + quiebre"; } }
         else if (!(rec > 0) && ritA > 0) { rec = Math.max(1, Math.ceil(ritA * D - 1e-9)); de += " + quiebre"; por.push(`🔁 está en 0 y vende ${r(ritA * 30)} al mes: se repone para ${D} d (${rec})`); } }
