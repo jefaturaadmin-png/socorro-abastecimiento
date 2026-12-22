@@ -1563,7 +1563,7 @@ const rbEsReb = x => { const t = [x.motivo, ...(x.lineas || []).map(l => l.desc)
 async function rbNcLeer() {
   const O = await rbObs(); if (!O.auth.currentUser) { rbNcUI(); return; }
   $('rbNcEst').textContent = 'Leyendo las notas de crédito…';
-  try { const s = await O.FS.getDocs(O.FS.query(O.FS.collection(O.db, 'xmlf'), O.FS.where('cod', '==', '07'))), M = new Map();
+  try { const s = await O.FS.getDocs(O.FS.query(O.FS.collection(O.db, 'xmlf'), O.FS.where('tipo', '==', 'NOTA DE CRÉDITO'))), M = new Map();
     s.forEach(d => { const x = d.data(); if (!x.ref) return; const [se, nu] = String(x.ref).split('-'); const k = rbNcClave(se, nu);
       (M.get(k) || M.set(k, []).get(k)).push({ id: x.id, fecha: x.fecha, total: +x.total || 0, base: +x.base || 0, motivo: x.motivo || '', emisor: x.emisor?.nom || '', reb: rbEsReb(x), lin: (x.lineas || []).map(l => l.desc).filter(Boolean).slice(0, 3).join(', ') }); });
     S.rb.nc = M; S.rb.ncF = new Date(); $('rbNcEst').textContent = `${s.size} notas de crédito leídas.`;
