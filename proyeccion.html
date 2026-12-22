@@ -1548,7 +1548,7 @@ async function rbAcuDeEnlace() { const m = /#acu=([A-Za-z0-9_-]+)/.exec(location
   } catch (e) { alert('No se pudo guardar el acuerdo: ' + (e.message || e)); } }
 /* ---------- NOTAS DE CRÉDITO del Lector de XML (página de Observaciones, otra base de datos): conformidad del rebate ----------
    Se entra con el usuario y la clave de Observaciones (solo lectura de «xmlf»). Una N/C cuenta como rebate si su detalle o su motivo dicen
-   REBATE o es un DESCUENTO GLOBAL (no las devoluciones, anulaciones ni el descuento financiero). Se junta por la factura que afecta. */
+   REBATE o es un DESCUENTO GLOBAL (también el «descuento financiero adicional»; no las devoluciones, anulaciones ni el descuento financiero solo). Se junta por la factura que afecta. */
 const RB_OBS = { apiKey: "AIzaSyBpWaXWJ1S7AEd9H44v6BYxz3nJLw0MoaA", authDomain: "socorro-19056.firebaseapp.com", projectId: "socorro-19056", appId: "1:20439347200:web:601fc69db543cb4d02e8e5" };
 const RB_TOL = 0.5;   // S/ de diferencia que se acepta entre la N/C y el rebate calculado (redondeos)
 let rbObsP = null;
@@ -1559,7 +1559,8 @@ const rbObs = () => rbObsP ??= (async () => { const V = 'https://www.gstatic.com
   return { A, FS, auth, db: FS.getFirestore(app) }; })();
 const rbNcClave = (serie, num) => String(serie || '').toUpperCase().replace(/\s+/g, '') + '-' + (String(num || '').replace(/\D/g, '').replace(/^0+/, '') || '0');
 const rbEsReb = x => { const t = [x.motivo, ...(x.lineas || []).map(l => l.desc)].join(' ').toUpperCase();
-  return /REBATE/.test(t) || (/DESCUENTO GLOBAL|DSCTO GLOBAL/.test(t) && !/DEVOLU|ANULA|FINANC|CANJE|VENCID/.test(t)); };
+  // el «DESCUENTO FINANCIERO ADICIONAL» también es el rebate (así lo emite ALFARO); el descuento financiero solo, no
+  return /REBATE/.test(t) || (/DESCUENTO GLOBAL|DSCTO GLOBAL/.test(t) && !/DEVOLU|ANULA|CANJE|VENCID/.test(t) && (!/FINANC/.test(t) || /FINANC\S*\s+ADICIONAL/.test(t))); };
 async function rbNcLeer() {
   const O = await rbObs(); if (!O.auth.currentUser) { rbNcUI(); return; }
   $('rbNcEst').textContent = 'Leyendo las notas de crédito…';
