@@ -815,6 +815,9 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
         <button class="btn" type="button" id="ltXls"><svg width="18" height="18"><use href="#i-bajar"/></svg>Excel por auxiliar</button>
       </div>
       <div class="ent-lista" id="ltRes"></div>
+      <details class="card" id="auxLabBox" style="padding:10px 14px;margin-bottom:12px"><summary><b>⚙ Auxiliar por laboratorio</b> <span class="muted">(para laboratorios nuevos o para cambiar quién los despacha; se usa en todos los módulos)</span> <span class="muted" id="auxLabRes"></span></summary>
+        <div class="filtros" style="margin:8px 0"><label class="filtro">Buscar laboratorio <input id="auxLabQ" type="search" placeholder="Ej. GABLAN"></label></div>
+        <div class="tabla-wrap" style="max-height:420px;overflow:auto"><table class="tabla" id="auxLabT"></table></div></details>
       <section class="card lista"><div class="tabla-wrap sg-wrap"><table class="tabla" id="ltTabla"></table></div></section>
     </div>
   </section>
@@ -999,6 +1002,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612230000"></script>
+<script type="module" src="app.js?v=202612230200"></script>
 </body>
 </html>

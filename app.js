@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612230000";
+const VERSION_PROY = "202612230200";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -1972,7 +1972,10 @@ async function excelHojas(hojas, nombre) {
 // AUXILIAR de cada producto (quién lo atiende en el almacén): del conteo por laboratorio y persona; en los laboratorios
 // que contaron dos personas, por producto (el que contó cada uno). planos/auxiliares.json = { lab: {laboratorio: n}, prod: {código: n} }
 S.auxMap = null;
-const cargarAux = () => S.auxCarga ??= fetch("planos/auxiliares.json?v=202612011400").then(r => r.json()).then(m => { S.auxMap = m; S.auxLabN = new Map(Object.entries(m.lab || {}).map(([k, v]) => [norm(k).replace(/[^A-Z0-9]/g, ""), v])); if (S.vista === "vRep") pintarRep(); }).catch(() => { S.auxMap = { lab: {}, prod: {} }; });
+// + los laboratorios puestos a mano (Lotes y vencimientos → «Auxiliar por laboratorio»): proy_config/auxlab = { lab: {LABORATORIO: n} } (mandan sobre el archivo)
+const auxIndexar = () => { const m = S.auxMap; S.auxLabN = new Map(Object.entries({ ...(m.lab || {}), ...(S.auxMan || {}) }).filter(([, v]) => +v > 0).map(([k, v]) => [norm(k).replace(/[^A-Z0-9]/g, ""), +v])); };
+const cargarAux = () => S.auxCarga ??= Promise.all([fetch("planos/auxiliares.json?v=202612230200").then(r => r.json()), getDoc(doc(db, "proy_config", "auxlab")).then(d => d.data()?.lab || {}).catch(() => ({}))])
+  .then(([m, man]) => { S.auxMap = m; S.auxMan = man; auxIndexar(); if (S.vista === "vRep") pintarRep(); }).catch(() => { S.auxMap = { lab: {}, prod: {} }; S.auxMan = {}; auxIndexar(); });
 const auxDe = (c, lab) => { const m = S.auxMap; if (!m) return null; const k = String(c || "").trim(), p = m.prod[k] ?? m.prod[k.padStart(5, "0")];
   if (p != null) return p; const l = norm(lab || "").replace(/[^A-Z0-9]/g, ""); if (!l) return null;
   if (S.auxLabN.has(l)) return S.auxLabN.get(l); for (const [k2, v] of S.auxLabN) if (k2.length > 5 && (l.startsWith(k2) || k2.startsWith(l))) return v; return null; };
@@ -3020,6 +3023,19 @@ async function leerLotes(a) {
   return out;
 }
 const ltDias = fv => fv ? Math.round((new Date(fv + "T12:00:00") - new Date(fLoc(new Date()).slice(0, 10) + "T12:00:00")) / 864e5) : null;
+// AUXILIAR POR LABORATORIO (a mano): los del catálogo y del reporte de lotes; primero los que no tienen
+function auxLabPintar() { if (!S.auxMap) { cargarAux().then(auxLabPintar); return; }
+  const q = norm($("auxLabQ").value || ""), labs = [...new Set([...S.catalogo.map(p => String(p.ln || "").trim()), ...(S.lot?.filas || []).map(r => String(r[2] || "").trim())].filter(Boolean))];
+  const n = l => { const k = norm(l).replace(/[^A-Z0-9]/g, ""); return S.auxMan?.[l] ?? S.auxLabN.get(k) ?? auxDe("", l) ?? 0; };
+  const l = labs.filter(x => !q || norm(x).includes(q)).map(x => ({ x, a: n(x), man: S.auxMan?.[x] != null })).sort((a, b) => (!!a.a - !!b.a) || a.x.localeCompare(b.x, "es"));
+  $("auxLabT").innerHTML = `<thead><tr><th>Laboratorio</th><th>Auxiliar</th><th></th></tr></thead><tbody>` + l.slice(0, 400).map(y => `<tr><td>${esc(y.x)}</td><td><select data-auxlab="${esc(y.x)}">${[0, 1, 2, 3, 4, 5, 6].map(v => `<option value="${v}"${+y.a === v ? " selected" : ""}>${v ? "Auxiliar " + v : "— sin auxiliar"}</option>`).join("")}</select></td><td class="muted">${y.man ? "puesto a mano" : y.a ? "" : "<b class='rojo-t'>falta</b>"}</td></tr>`).join("") + "</tbody>";
+  $("auxLabRes").textContent = `· ${labs.filter(x => !n(x)).length} laboratorios sin auxiliar`; }
+async function auxLabGuardar(lab, v) { S.auxMan = { ...(S.auxMan || {}) }; if (v > 0) S.auxMan[lab] = v; else S.auxMan[lab] = 0; auxIndexar();
+  try { await setDoc(doc(db, "proy_config", "auxlab"), { lab: S.auxMan, actualizado: new Date().toISOString(), por: S.perfil?.nombre || S.perfil?.usuario || "" }); toast(`✓ ${lab}: ${v ? "Auxiliar " + v : "sin auxiliar"}`); }
+  catch (e) { avisar(e); } auxLabPintar(); if (S.vista === "vLot") pintarLot(); }
+$("auxLabBox").addEventListener("toggle", e => { if (e.target.open) auxLabPintar(); });
+$("auxLabQ").addEventListener("input", () => auxLabPintar());
+$("auxLabT").addEventListener("change", e => { const s = e.target.closest("[data-auxlab]"); if (s) auxLabGuardar(s.dataset.auxlab, +s.value); });
 const ltFilas = () => (S.lot?.filas || []).map(([c, n, lab, lote, fv, e, fr]) => ({ c, n, lab, lote, fv, e, fr, a: auxDe(c, lab) || 0, d: ltDias(fv) }))
   .sort((x, y) => (x.a || 99) - (y.a || 99) || x.lab.localeCompare(y.lab, "es") || x.n.localeCompare(y.n, "es") || (x.fv || "9").localeCompare(y.fv || "9"));
 function ltFiltradas() { const au = $("ltAux").value, lab = $("ltLab").value, ven = $("ltVen").value, q = norm($("ltQ").value).trim();

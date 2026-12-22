@@ -99,7 +99,7 @@ service cloud.firestore {
       || (exists(/databases/$(database)/documents/proy_config/clasificacion) && get(/databases/$(database)/documents/proy_config/clasificacion).data.asset == id)); }
     match /proy_config/{id} {
       allow read: if leeProy() || (id in ['maestro', 'clasificacion'] && conPerfil());
-      allow write: if verProy() || (id == 'rebates' && tieneVista('rebates')) || (id == 'lotes' && tieneVista('lotes'));
+      allow write: if verProy() || (id == 'rebates' && tieneVista('rebates')) || (id in ['lotes', 'auxlab'] && tieneVista('lotes'));
     }
     match /proy_meses/{id} { allow read: if leeProy(); allow write: if verProy(); }
     match /proy_elecciones/{id} { allow read: if leeProy(); allow write: if verProy(); }
