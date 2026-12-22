@@ -362,7 +362,7 @@ body.solo-ficha [data-volver] { display: none }
 .km-info { display: flex; flex-wrap: wrap; gap: 6px 28px; padding: 12px 16px; margin-bottom: 12px; font-size: 13px } .km-info b { font-weight: 700 } .km-info span { color: #667 }
 .km-scroll { max-height: 70vh } .km-sep { flex-basis: 100%; height: 0 }
 .rb-pct { padding: 10px 16px; margin-bottom: 12px } .rb-pct summary { cursor: pointer } .rb-pct .scroll { max-height: 300px; margin-top: 8px }
-.rb-ncok { color: #2b8a3e; font-weight: 700 } .rb-ncdif { color: #e8590c; font-weight: 700 } .rb-ncfal { color: #c92a2a; font-weight: 700 } .rb-nc { align-items: center; gap: 10px; flex-wrap: wrap }
+.rb-ncok { color: #2b8a3e; font-weight: 700 } .rb-ncdif { color: #e8590c; font-weight: 700 } .rb-ncfal { color: #c92a2a; font-weight: 700 } .rb-ncde { font-size: 11px; white-space: nowrap } .rb-nc { align-items: center; gap: 10px; flex-wrap: wrap }
 .rb-in { width: 70px; padding: 2px 6px; text-align: right; font: inherit } .rb-in.propio { border-color: #e8590c; background: #fff4e6 }
 .rb-cmp { padding: 12px 16px; margin-top: 16px } .rb-cmph { margin-bottom: 4px }
 .rb-chip { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; font-weight: 700 } .rb-chip.ok { background: #e6f6ec; color: #1f7a3e } .rb-chip.dif { background: #fff1e0; color: #b45309 } .rb-chip.solo { background: #fde8e8; color: #b42318 }
@@ -1583,7 +1583,7 @@ const rbTri = f => { const [y, m] = String(f).slice(0, 7).split('-'); return `${
 const rbPal = d => String(d).toUpperCase().split(/[^A-Z0-9]+/).filter(w => w.length > 3 && !/^(DISTRIBUIDORA|DROGUERIA|DROGUERÍA|LABORATORIOS?|CORPORACION|PERU)$/.test(w));
 function rbAsignar() {
   if (!S.rb.nc) return null; if (S.rb.asig?.nc === S.rb.nc && S.rb.asig.pct === JSON.stringify(S.rb.pct.def) + JSON.stringify(S.rb.pct.fac) && S.rb.asig.n === (S.rb.compras || []).length) return S.rb.asig;
-  const F = new Map(); for (const f of rbFilas(true)) { const k = rbNcClave(f.serie, f.numero) + '|' + f.dist + '|' + f.lab;
+  const F = new Map(); for (const f of rbFilas(true)) { const k = f.k;
     const x = F.get(k) || F.set(k, { k, doc: f.doc, dist: f.dist, lab: f.lab, fecha: f.fecha.slice(0, 10), clave: rbNcClave(f.serie, f.numero), reb: 0, asig: 0, de: [] }).get(k); x.reb += f.rebate; }
   const porClave = new Map(); for (const x of F.values()) (porClave.get(x.clave) || porClave.set(x.clave, []).get(x.clave)).push(x);
   const dists = [...new Set([...F.values()].map(x => x.dist))], ncs = [], otras = new Map();
@@ -1602,15 +1602,15 @@ function rbAsignar() {
     for (const x of c) { if (n.resto <= 0.004) break; dar(n, x, Math.min(n.resto, x.reb - x.asig), true); } }
   return S.rb.asig = { nc: S.rb.nc, pct: JSON.stringify(S.rb.pct.def) + JSON.stringify(S.rb.pct.fac), n: (S.rb.compras || []).length, F, ncs, otras }; }
 function rbConNc(filas) { const A = rbAsignar(); if (!A) return filas;
-  return filas.map(f => { const x = A.F.get(rbNcClave(f.serie, f.numero) + '|' + f.dist + '|' + f.lab); if (!x) return f;
+  return filas.map(f => { const x = A.F.get(f.k); if (!x) return f;
     const est = x.reb <= RB_TOL ? '' : x.reb - x.asig <= RB_TOL ? 'ok' : x.asig > RB_TOL ? 'dif' : 'falta';
     return { ...f, ncDe: x.de, ncOtras: A.otras.get(x.k) || [], ncT: x.asig, rebFac: x.reb, ncFalta: est === 'ok' || !est ? 0 : Math.max(0, x.reb - x.asig), ncEst: est }; }); }
 const rbNcCelda = f => { if (!S.rb.nc || !f.ncDe) return '<td class="note">–</td>';
   const t = f.ncDe.map(d => `S/ ${rbS(d.v)} de la N/C ${d.id} (${d.fecha}, total S/ ${rbS(d.total)})${d.bloque ? ` — N/C en bloque: dice afectar a ${d.ref}` : ''}`)
       .concat(f.ncOtras.map(n => `No cuenta como rebate: ${n.id} ${n.motivo} S/ ${rbS(n.total)}`)).join('\n');
-  const blq = f.ncDe.some(d => d.bloque) ? ' 🧩' : '';
+  const blq = f.ncDe.some(d => d.bloque) ? ' 🧩' : '', con = f.ncDe.length ? `<br><span class="note rb-ncde">${[...new Set(f.ncDe.map(d => d.id + (d.bloque ? ` (bloque de ${d.ref})` : '')))].join(', ')}</span>` : '';
   const txt = f.ncEst === 'ok' ? `<span class="rb-ncok">✓ S/ ${rbS(f.ncT)}${blq}</span>` : f.ncEst === 'dif' ? `<span class="rb-ncdif">◐ S/ ${rbS(f.ncT)}${blq}</span><br><span class="note">falta S/ ${rbS(f.ncFalta)}</span>` : f.ncEst === 'falta' ? '<span class="rb-ncfal">✗ falta</span>' : '<span class="note">–</span>';
-  return `<td class="r" title="${esc(t || 'Sin nota de crédito de rebate')}">${txt}</td>`; };
+  return `<td class="r" title="${esc(t || 'Sin nota de crédito de rebate')}">${txt}${f.ncEst === 'falta' ? '' : con}</td>`; };
 // resumen por trimestre (de la fecha de la factura) del distribuidor: rebate calculado, N/C asignadas, falta; y las N/C que sobran
 function rbNcTri(dist) { const A = rbAsignar(); if (!A) return '';
   const T = new Map(); for (const x of A.F.values()) { if (dist && x.dist !== dist) continue; const t = rbTri(x.fecha), y = T.get(t) || T.set(t, { reb: 0, asig: 0 }).get(t); y.reb += x.reb; y.asig += x.asig; }
@@ -1634,7 +1634,8 @@ function pintarReb() {
   const tM = l.reduce((a, f) => a + f.monto, 0), tR = l.reduce((a, f) => a + f.rebate, 0), facs = new Set(l.map(f => f.doc)).size;
   $('rbRes').innerHTML = `<div><span>Facturas:</span> <b>${facs}</b></div><div><span>Monto comprado (con IGV):</span> <b>S/ ${rbS(tM)}</b></div><div><span>Rebate total:</span> <b>S/ ${rbS(tR)}</b></div>` +
     (S.rb.nc ? (() => { const v = l.filter(f => f.ncEst), n = e => v.filter(f => f.ncEst === e).length, tN = v.reduce((a, f) => a + f.ncT, 0);
-      return `<div><span>N/C asignadas:</span> <b>S/ ${rbS(tN)}</b></div><div><span>Conformidad:</span> <span class="note">(por factura y laboratorio)</span> <b class="rb-ncok">✓ ${n('ok')} cubiertas</b> · <b class="rb-ncdif">◐ ${n('dif')} en parte</b> · <b class="rb-ncfal">✗ ${n('falta')} sin N/C</b></div><div><span>Falta recibir:</span> <b>S/ ${rbS(v.reduce((a, f) => a + (f.ncFalta || 0), 0))}</b></div>`; })() : '');
+      return `<div><span>N/C asignadas:</span> <b>S/ ${rbS(tN)}</b></div><div><span>Conformidad:</span> <span class="note">(por factura y laboratorio)</span> <b class="rb-ncok">✓ ${n('ok')} cubiertas</b> · <b class="rb-ncdif">◐ ${n('dif')} en parte</b> · <b class="rb-ncfal">✗ ${n('falta')} sin N/C</b></div><div><span>Falta recibir:</span> <b>S/ ${rbS(v.reduce((a, f) => a + (f.ncFalta || 0), 0))}</b></div>` +
+        (s => `<div><span>Sobra de N/C (no se pudo empatar):</span> <b class="${s > RB_TOL ? 'rb-ncdif' : 'rb-ncok'}">S/ ${rbS(s)}</b></div>`)(rbAsignar().ncs.filter(n => !dist || n.dist === dist).reduce((a, n) => a + Math.max(0, n.resto), 0)); })() : '');
   $('rbNcTri').innerHTML = S.rb.nc ? rbNcTri(dist) : '';
   // % por laboratorio y distribuidor (los que aparecen)
   const combos = [...new Map(l.map(f => [f.lab + '|' + f.dist, f])).values()].sort((a, b) => a.dist.localeCompare(b.dist) || a.lab.localeCompare(b.lab));
