@@ -770,6 +770,7 @@ body.solo-ficha [data-volver] { display: none }
       <span class="note" id="rbEst"></span>
     </div>
     <div class="card km-info" id="rbRes"></div>
+    <div class="card km-info" id="rbAcuRes" hidden></div>
     <details class="card rb-pct" id="rbPctBox"><summary><b>% de rebate por laboratorio y distribuidor</b> <span class="note">(se usa en todas sus facturas; en cada factura se puede poner otro)</span></summary><div class="scroll"><table class="cells km-tabla" id="rbPct"></table></div></details>
     <div class="card"><div class="scroll km-scroll"><table class="cells km-tabla" id="rbTabla"></table></div></div>
     <p class="note" id="rbNota"></p>
@@ -1480,16 +1481,17 @@ $('kmXls').addEventListener('click', () => { const c = S.km.cod; if (!c || !S.km
     return { Item: i + 1, "Almacén": m.alm, Secuencia: m.nk, "S-Movimiento": m.inv, "Ti-Movimiento": m.tipo, Documento: m.doc, Fecha: kmFecha(m.fecha), "StkA-E": a[0], "StkA-F": a[1], "Cant-E": ing ? m.iE : m.sE, "Cant-F": ing ? m.iM : m.sM, "Stk-E": m.d?.[0] ?? m.stE, "Stk-F": m.d?.[1] ?? m.stM, Costo: m.cos, Responsable: m.usu, "Cliente / proveedor": m.cli }; });
   libEstilo().then(X => { const ws = X.utils.json_to_sheet(filas), wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "Kardex " + c); X.writeFile(wb, `kardex_${c}.xlsx`); }).catch(e => alert("No se pudo armar el Excel: " + (e.message || e))); });
 /* ---------- REBATES POR FACTURA: lo comprado de cada laboratorio en cada factura (CARGO COMPRA del kardex) × su % de rebate ---------- */
-S.rb = { compras: null, cargando: false, pct: { def: {}, fac: {} }, abiertas: new Set() };
+S.rb = { compras: null, cargando: false, pct: { def: {}, fac: {}, acu: {} }, abiertas: new Set() };
 { const hoy = new Date(), iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   $('rbHa').value = iso(hoy); $('rbDe').value = `${hoy.getFullYear()}-01-01`; }
 const rbNum = v => Math.round(v * 100) / 100 || 0, rbS = v => rbNum(v).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+if (/#acu=/.test(location.hash)) setTimeout(rbAcuDeEnlace, 0);
 async function rbCargar() {
   if (S.rb.cargando) return; S.rb.cargando = true; $('rbEst').textContent = 'Leyendo las compras del kardex…';
   try {
     if (!window.kardexCompras) { await new Promise(r => setTimeout(r, 800)); }
     await kmCargarMaestro().catch(() => {});   // nombres de los productos (para el detalle de cada factura)
-    try { const d = await S.db.doc('config/rebates').get(); if (d.exists) { const x = d.data(); S.rb.pct = { def: x.def || {}, fac: x.fac || {} }; } } catch {}
+    try { const d = await S.db.doc('config/rebates').get(); if (d.exists) { const x = d.data(); S.rb.pct = { def: x.def || {}, fac: x.fac || {}, acu: x.acu || {} }; } } catch {}
     const r = await window.kardexCompras('', '', (n, t) => { $('rbEst').textContent = `Leyendo las compras del kardex… ${Math.round(n / t * 100)} %`; });
     S.rb.compras = r.compras; S.rb.meses = r.meses; $('rbEst').textContent = '';
   } catch (e) { $('rbEst').textContent = 'No se pudieron leer las compras: ' + (e.message || e); S.rb.compras = []; }
@@ -1513,9 +1515,29 @@ function rbFilas() {
   const P = S.rb.pct;
   return [...G.values()].map(g => { const [td, num] = [g.doc.split(' ')[0], g.doc.split(' ').slice(1).join(' ')], [serie, numero] = (num || g.doc).split('-');
     const propio = P.fac[g.k], pct = propio ?? P.def[g.lab + '|' + g.dist] ?? rbTabla(g.lab, g.dist) ?? 0;
-    return { ...g, td, serie: serie || '', numero: numero || '', pct, propio: propio != null, rebate: g.monto * pct / 100 }; }).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.doc.localeCompare(b.doc));
+    // productos que el acuerdo del distribuidor NO incluye (vacunas, oncológicos…): no suman al rebate
+    const ex = rbExcl(g.dist), exc = ex ? g.prods.filter(p => ex.test(String(kmProd(p.cod)?.n || '').toUpperCase())).reduce((a, p) => a + p.q * p.cos, 0) : 0;
+    return { ...g, td, serie: serie || '', numero: numero || '', pct, propio: propio != null, exc, rebate: (g.monto - exc) * pct / 100 }; }).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.doc.localeCompare(b.doc));
 }
-async function rbGuardarPct() { try { await S.db.doc('config/rebates').set({ def: S.rb.pct.def, fac: S.rb.pct.fac, actualizado: new Date().toISOString() }); } catch (e) { alert('No se pudo guardar el %: ' + (e.message || e)); } }
+// ACUERDO COMERCIAL importado por distribuidor: S.rb.pct.acu[dist] = { fecha, por, compromiso, desde, hasta, excl: [palabras], labs: { lab: { reb, fin, dias, labAc, cod } } }
+const rbAcu = dist => S.rb.pct.acu?.[dist] || null;
+const rbExcl = dist => { const a = rbAcu(dist); if (!a?.excl?.length) return null; try { return new RegExp(a.excl.map(w => String(w).toUpperCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')); } catch { return null; } };
+// el acuerdo llega UNA vez por un enlace privado (proyeccion.html?solo=reb#acu=…): no queda en el código (es confidencial), solo en la base de datos
+async function rbAplicarAcuerdo(A) {
+  const ds = [...new Set((S.rb.compras || []).map(c => c.cli))], re = new RegExp(A.buscar || '^$', 'i'), dist = ds.find(x => re.test(x)) || A.dist;
+  const labs = {}; for (const x of A.labs) { const p = labs[x.lab]; if (!p || x.reb > p.reb) labs[x.lab] = { reb: x.reb, fin: x.fin, dias: x.dias, labAc: x.labAc, cod: x.cod }; }
+  S.rb.pct.acu = { ...(S.rb.pct.acu || {}), [dist]: { fecha: new Date().toISOString(), por: window.PERFIL?.nombre || '', compromiso: A.compromiso || 0, desde: A.desde || '', hasta: A.hasta || '', excl: A.excl || [], labs } };
+  for (const [lab, x] of Object.entries(labs)) S.rb.pct.def[lab + '|' + dist] = x.reb;
+  await S.db.doc('config/rebates').set({ def: S.rb.pct.def, fac: S.rb.pct.fac, acu: S.rb.pct.acu, actualizado: new Date().toISOString() });
+  return { dist, n: Object.keys(labs).length, hallado: ds.includes(dist) }; }
+async function rbAcuDeEnlace() { const m = /#acu=([A-Za-z0-9_-]+)/.exec(location.hash); if (!m) return;
+  try { const b = atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), u = Uint8Array.from(b, ch => ch.charCodeAt(0));
+    const A = JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+    for (let i = 0; i < 600 && (!S.rb.compras || S.rb.cargando); i++) await new Promise(r => setTimeout(r, 500));
+    const r = await rbAplicarAcuerdo(A); history.replaceState(null, '', location.pathname + location.search);
+    alert(`✓ Acuerdo comercial guardado para ${r.dist}: ${r.n} laboratorios con su % de rebate.` + (r.hallado ? '' : '\n(Ojo: todavía no hay compras con ese nombre de distribuidor en el kardex.)')); $('rbDist').value = r.dist; pintarReb();
+  } catch (e) { alert('No se pudo guardar el acuerdo: ' + (e.message || e)); } }
+async function rbGuardarPct() { try { await S.db.doc('config/rebates').set({ def: S.rb.pct.def, fac: S.rb.pct.fac, acu: S.rb.pct.acu || {}, actualizado: new Date().toISOString() }); } catch (e) { alert('No se pudo guardar el %: ' + (e.message || e)); } }
 // buscador de factura: por serie y número («F160-301256»), solo el número («301256») o parte de él
 const rbPasaQ = f => { const q = ($('rbQ')?.value || '').trim().toUpperCase().replace(/\s+/g, ''); if (!q) return true;
   const n = (f.serie + '-' + f.numero).toUpperCase(); return n.includes(q) || f.numero.replace(/^0+/, '').includes(q.replace(/^0+/, '')) || f.doc.toUpperCase().replace(/\s+/g, '').includes(q); };
@@ -1531,13 +1553,19 @@ function pintarReb() {
   $('rbRes').innerHTML = `<div><span>Facturas:</span> <b>${facs}</b></div><div><span>Monto comprado (con IGV):</span> <b>S/ ${rbS(tM)}</b></div><div><span>Rebate total:</span> <b>S/ ${rbS(tR)}</b></div>`;
   // % por laboratorio y distribuidor (los que aparecen)
   const combos = [...new Map(l.map(f => [f.lab + '|' + f.dist, f])).values()].sort((a, b) => a.dist.localeCompare(b.dist) || a.lab.localeCompare(b.lab));
-  $('rbPct').innerHTML = '<thead><tr><th>Distribuidor</th><th>Laboratorio</th><th>% rebate</th><th>De dónde sale</th></tr></thead><tbody>' + combos.map(f => `<tr><td>${esc(f.dist)}</td><td>${esc(f.lab)}</td><td><input class="rb-in" type="number" min="0" step="0.01" data-rbdef="${esc(f.lab + '|' + f.dist)}" value="${S.rb.pct.def[f.lab + '|' + f.dist] ?? rbTabla(f.lab, f.dist) ?? ''}" placeholder="0"></td><td class="note">${S.rb.pct.def[f.lab + '|' + f.dist] != null ? 'puesto a mano' : rbTabla(f.lab, f.dist) != null ? 'tabla de DIMEXA' : '<b style="color:#c92a2a">falta</b>'}</td></tr>`).join('') + '</tbody>';
+  $('rbPct').innerHTML = '<thead><tr><th>Distribuidor</th><th>Laboratorio</th><th>% rebate</th><th>De dónde sale</th></tr></thead><tbody>' + combos.map(f => `<tr><td>${esc(f.dist)}</td><td>${esc(f.lab)}</td><td><input class="rb-in" type="number" min="0" step="0.01" data-rbdef="${esc(f.lab + '|' + f.dist)}" value="${S.rb.pct.def[f.lab + '|' + f.dist] ?? rbTabla(f.lab, f.dist) ?? ''}" placeholder="0"></td><td class="note">${rbAcu(f.dist)?.labs?.[f.lab] ? (x => `acuerdo comercial${x.labAc ? ' (' + esc(x.labAc) + ')' : ''}${x.fin ? ' · financ. ' + esc(x.fin) : ''}${x.dias ? ' · ' + esc(x.dias) + ' días' : ''}${S.rb.pct.def[f.lab + '|' + f.dist] !== x.reb ? ' · <b>cambiado a mano</b>' : ''}`)(rbAcu(f.dist).labs[f.lab]) : S.rb.pct.def[f.lab + '|' + f.dist] != null ? 'puesto a mano' : rbTabla(f.lab, f.dist) != null ? 'tabla de DIMEXA' : '<b style="color:#c92a2a">falta</b>'}</td></tr>`).join('') + '</tbody>';
   $('rbTabla').innerHTML = `<thead><tr><th>Fecha</th><th>Tipo</th><th>Serie</th><th>Número</th><th>Distribuidor</th><th>Laboratorio</th><th class="r">Productos</th><th class="r">Monto (con IGV)</th><th class="r">% rebate</th><th class="r">Rebate</th></tr></thead><tbody>` +
     (l.length ? l.map(f => `<tr class="rb-f" data-rbk="${esc(f.k)}"><td>${kmFecha(f.fecha).slice(0, 10)}</td><td>${esc(f.td)}</td><td><b>${esc(f.serie)}</b></td><td><b>${esc(f.numero)}</b></td><td>${esc(f.dist)}</td><td><b>${esc(f.lab)}</b></td><td class="r">${f.prods.length} ${S.rb.abiertas.has(f.k) ? '▾' : '▸'}</td><td class="r"><b>${rbS(f.monto)}</b></td>
         <td class="r"><input class="rb-in${f.propio ? ' propio' : ''}" type="number" min="0" step="0.01" data-rbfac="${esc(f.k)}" value="${f.pct || ''}" placeholder="0" title="${f.propio ? 'Porcentaje propio de esta factura (bórrelo para usar el del laboratorio y distribuidor)' : 'Porcentaje del laboratorio y distribuidor; escriba otro solo para esta factura'}"></td><td class="r"><b>${rbS(f.rebate)}</b></td></tr>` +
       (S.rb.abiertas.has(f.k) ? f.prods.map(p => `<tr class="rb-det"><td></td><td colspan="4">${esc(p.cod)} · ${esc(kmProd(p.cod)?.n || '')}</td><td></td><td class="r">${rbNum(p.q)} × ${rbS(p.cos)}</td><td class="r">${rbS(p.q * p.cos)}</td><td></td><td></td></tr>`).join('') : '')).join('')
       : `<tr><td colspan="10" style="padding:16px">${(S.rb.compras || []).length ? 'No hay facturas con estos filtros.' : 'No hay compras guardadas en esas fechas. Las compras salen del kardex que se sube (módulo Kardex).'}</td></tr>`) +
     `</tbody>${l.length ? `<tfoot><tr><td colspan="7">Total (${facs} facturas)</td><td class="r">${rbS(tM)}</td><td></td><td class="r">${rbS(tR)}</td></tr></tfoot>` : ''}`;
+  // ACUERDO del distribuidor elegido: compromiso anual vs lo comprado (sin IGV) en su vigencia
+  { const A = dist && rbAcu(dist); $('rbAcuRes').hidden = !A;
+    if (A) { const en = rbFilas().filter(f => f.dist === dist && (!A.desde || f.fecha.slice(0, 10) >= A.desde) && (!A.hasta || f.fecha.slice(0, 10) <= A.hasta)), m = en.reduce((s, f) => s + f.monto, 0) / 1.18, r = en.reduce((s, f) => s + f.rebate, 0) / 1.18, ex = en.reduce((s, f) => s + (f.exc || 0), 0) / 1.18;
+      $('rbAcuRes').innerHTML = `<div><span>Acuerdo comercial ${esc(dist)}${A.desde || A.hasta ? ` (${esc(A.desde)} a ${esc(A.hasta)})` : ''}:</span> <b>${Object.keys(A.labs || {}).length} laboratorios</b></div>` +
+        (A.compromiso ? `<div><span>Compromiso anual:</span> <b>S/ ${rbS(A.compromiso)}</b></div><div><span>Comprado sin IGV:</span> <b>S/ ${rbS(m)} (${rbNum(m / A.compromiso * 100)} %)</b></div>` : `<div><span>Comprado sin IGV:</span> <b>S/ ${rbS(m)}</b></div>`) +
+        `<div><span>Rebate (sin IGV):</span> <b>S/ ${rbS(r)}</b></div>${ex ? `<div><span>No entra al acuerdo (${esc(A.excl.join(', '))}):</span> <b>S/ ${rbS(ex)}</b></div>` : ''}`; } }
   pintarRebCmp();
   const ms = S.rb.meses || [];
   $('rbNota').textContent = `Monto = cantidad que ingresó × costo del kardex (con IGV). Clic en una factura para ver sus productos. ${ms.length ? `Hay compras guardadas de ${ms[0]} a ${ms[ms.length - 1]}.` : ''}`;
