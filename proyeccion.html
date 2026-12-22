@@ -362,6 +362,7 @@ body.solo-ficha [data-volver] { display: none }
 .km-info { display: flex; flex-wrap: wrap; gap: 6px 28px; padding: 12px 16px; margin-bottom: 12px; font-size: 13px } .km-info b { font-weight: 700 } .km-info span { color: #667 }
 .km-scroll { max-height: 70vh } .km-sep { flex-basis: 100%; height: 0 }
 .rb-pct { padding: 10px 16px; margin-bottom: 12px } .rb-pct summary { cursor: pointer } .rb-pct .scroll { max-height: 300px; margin-top: 8px }
+.rb-ncok { color: #2b8a3e; font-weight: 700 } .rb-ncdif { color: #e8590c; font-weight: 700 } .rb-ncfal { color: #c92a2a; font-weight: 700 } .rb-nc { align-items: center; gap: 10px; flex-wrap: wrap }
 .rb-in { width: 70px; padding: 2px 6px; text-align: right; font: inherit } .rb-in.propio { border-color: #e8590c; background: #fff4e6 }
 .rb-cmp { padding: 12px 16px; margin-top: 16px } .rb-cmph { margin-bottom: 4px }
 .rb-chip { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; font-weight: 700 } .rb-chip.ok { background: #e6f6ec; color: #1f7a3e } .rb-chip.dif { background: #fff1e0; color: #b45309 } .rb-chip.solo { background: #fde8e8; color: #b42318 }
@@ -771,6 +772,14 @@ body.solo-ficha [data-volver] { display: none }
     </div>
     <div class="card km-info" id="rbRes"></div>
     <div class="card km-info" id="rbAcuRes" hidden></div>
+    <div class="card km-filtros rb-nc" id="rbNcBox">
+      <b>Notas de crédito (del Lector de XML de Observaciones)</b>
+      <span id="rbNcLogin" hidden><input id="rbNcU" placeholder="Usuario de Observaciones" autocomplete="username" style="width:170px"> <input id="rbNcC" type="password" placeholder="Clave" autocomplete="current-password" style="width:120px"> <button type="button" class="btn" id="rbNcEntrar">Conectar</button></span>
+      <button type="button" class="btn" id="rbNcCon" hidden>🔗 Conectar con Observaciones</button>
+      <button type="button" class="btn" id="rbNcAct" hidden>↻ Volver a leer las N/C</button>
+      <label class="field"><span>Ver facturas</span><select id="rbNcVer"><option value="">Todas</option><option value="ok">✓ Con su N/C conforme</option><option value="dif">⚠ N/C con diferencia</option><option value="falta">✗ Falta la N/C</option><option value="sinreb">N/C sin rebate calculado</option></select></label>
+      <span class="note" id="rbNcEst"></span>
+    </div>
     <details class="card rb-pct" id="rbPctBox"><summary><b>% de rebate por laboratorio y distribuidor</b> <span class="note">(se usa en todas sus facturas; en cada factura se puede poner otro)</span></summary><div class="scroll"><table class="cells km-tabla" id="rbPct"></table></div></details>
     <div class="card"><div class="scroll km-scroll"><table class="cells km-tabla" id="rbTabla"></table></div></div>
     <p class="note" id="rbNota"></p>
@@ -1537,29 +1546,69 @@ async function rbAcuDeEnlace() { const m = /#acu=([A-Za-z0-9_-]+)/.exec(location
     const r = await rbAplicarAcuerdo(A); history.replaceState(null, '', location.pathname + location.search);
     alert(`✓ Acuerdo comercial guardado para ${r.dist}: ${r.n} laboratorios con su % de rebate.` + (r.hallado ? '' : '\n(Ojo: todavía no hay compras con ese nombre de distribuidor en el kardex.)')); $('rbDist').value = r.dist; pintarReb();
   } catch (e) { alert('No se pudo guardar el acuerdo: ' + (e.message || e)); } }
+/* ---------- NOTAS DE CRÉDITO del Lector de XML (página de Observaciones, otra base de datos): conformidad del rebate ----------
+   Se entra con el usuario y la clave de Observaciones (solo lectura de «xmlf»). Una N/C cuenta como rebate si su detalle o su motivo dicen
+   REBATE o es un DESCUENTO GLOBAL (no las devoluciones, anulaciones ni el descuento financiero). Se junta por la factura que afecta. */
+const RB_OBS = { apiKey: "AIzaSyBpWaXWJ1S7AEd9H44v6BYxz3nJLw0MoaA", authDomain: "socorro-19056.firebaseapp.com", projectId: "socorro-19056", appId: "1:20439347200:web:601fc69db543cb4d02e8e5" };
+const RB_TOL = 0.5;   // S/ de diferencia que se acepta entre la N/C y el rebate calculado (redondeos)
+let rbObsP = null;
+const rbObs = () => rbObsP ??= (async () => { const V = 'https://www.gstatic.com/firebasejs/13.0.0/';
+  const [{ initializeApp }, A, FS] = await Promise.all([import(V + 'firebase-app.js'), import(V + 'firebase-auth.js'), import(V + 'firebase-firestore.js')]);
+  const app = initializeApp(RB_OBS, 'observados'), auth = A.getAuth(app);
+  await new Promise(r => { const u = A.onAuthStateChanged(auth, () => { u(); r(); }); });
+  return { A, FS, auth, db: FS.getFirestore(app) }; })();
+const rbNcClave = (serie, num) => String(serie || '').toUpperCase().replace(/\s+/g, '') + '-' + (String(num || '').replace(/\D/g, '').replace(/^0+/, '') || '0');
+const rbEsReb = x => { const t = [x.motivo, ...(x.lineas || []).map(l => l.desc)].join(' ').toUpperCase();
+  return /REBATE/.test(t) || (/DESCUENTO GLOBAL|DSCTO GLOBAL/.test(t) && !/DEVOLU|ANULA|FINANC|CANJE|VENCID/.test(t)); };
+async function rbNcLeer() {
+  const O = await rbObs(); if (!O.auth.currentUser) { rbNcUI(); return; }
+  $('rbNcEst').textContent = 'Leyendo las notas de crédito…';
+  try { const s = await O.FS.getDocs(O.FS.query(O.FS.collection(O.db, 'xmlf'), O.FS.where('cod', '==', '07'))), M = new Map();
+    s.forEach(d => { const x = d.data(); if (!x.ref) return; const [se, nu] = String(x.ref).split('-'); const k = rbNcClave(se, nu);
+      (M.get(k) || M.set(k, []).get(k)).push({ id: x.id, fecha: x.fecha, total: +x.total || 0, base: +x.base || 0, motivo: x.motivo || '', emisor: x.emisor?.nom || '', reb: rbEsReb(x), lin: (x.lineas || []).map(l => l.desc).filter(Boolean).slice(0, 3).join(', ') }); });
+    S.rb.nc = M; S.rb.ncF = new Date(); $('rbNcEst').textContent = `${s.size} notas de crédito leídas.`;
+  } catch (e) { $('rbNcEst').textContent = 'No se pudieron leer las N/C: ' + (/permission/i.test(e.code || e.message) ? 'su usuario de Observaciones no tiene permiso para ver el Lector de XML.' : (e.message || e)); }
+  rbNcUI(); pintarReb(); }
+function rbNcUI() { const u = rbObsP && S.rb.obsU; $('rbNcCon').hidden = !!u || !$('rbNcLogin').hidden; $('rbNcAct').hidden = !u;
+  if (u && !S.rb.nc) $('rbNcEst').textContent = 'Conectado a Observaciones.'; if (!u && !S.rb.nc && $('rbNcLogin').hidden) $('rbNcEst').textContent = 'Conéctese para ver si cada factura ya tiene su nota de crédito de rebate.'; }
+// N/C de cada factura (por serie y número; si hay de otro emisor con el mismo número, solo las del distribuidor)
+function rbConNc(filas) { if (!S.rb.nc) return filas;
+  const porDoc = new Map(); for (const f of filas) porDoc.set(f.doc, (porDoc.get(f.doc) || 0) + f.rebate);
+  return filas.map(f => { let l = S.rb.nc.get(rbNcClave(f.serie, f.numero)) || []; const pal = String(f.dist).toUpperCase().split(/[^A-Z0-9]+/).filter(w => w.length > 3 && !/^(DISTRIBUIDORA|DROGUERIA|DROGUERÍA|LABORATORIOS?|CORPORACION|PERU)$/.test(w));
+    if (pal.length && l.some(n => pal.some(w => n.emisor.toUpperCase().includes(w)))) l = l.filter(n => pal.some(w => n.emisor.toUpperCase().includes(w)));
+    const reb = l.filter(n => n.reb), nc = reb.reduce((a, n) => a + n.total, 0), rf = porDoc.get(f.doc) || 0, d = nc - rf;
+    const est = !reb.length ? (rf > RB_TOL ? 'falta' : '') : rf <= RB_TOL ? 'sinreb' : Math.abs(d) <= RB_TOL ? 'ok' : 'dif';
+    return { ...f, ncL: reb, ncOtras: l.filter(n => !n.reb), ncT: nc, rebFac: rf, ncDif: d, ncEst: est }; }); }
+const rbNcCelda = f => { if (!S.rb.nc) return '<td class="note">–</td>';
+  const t = f.ncL.map(n => `${n.id} (${n.fecha}) S/ ${rbS(n.total)}${n.lin ? ' · ' + n.lin : ''}`).concat(f.ncOtras.map(n => `No cuenta: ${n.id} ${n.motivo} S/ ${rbS(n.total)}`)).join('\n'), multi = f.rebFac - f.rebate > 0.005 ? `\nRebate de toda la factura (todos sus laboratorios): S/ ${rbS(f.rebFac)}` : '';
+  const txt = f.ncEst === 'ok' ? `<span class="rb-ncok">✓ S/ ${rbS(f.ncT)}</span>` : f.ncEst === 'dif' ? `<span class="rb-ncdif">⚠ S/ ${rbS(f.ncT)} (${f.ncDif > 0 ? '+' : ''}${rbS(f.ncDif)})</span>` : f.ncEst === 'falta' ? '<span class="rb-ncfal">✗ falta</span>' : f.ncEst === 'sinreb' ? `<span class="rb-ncdif">S/ ${rbS(f.ncT)} sin rebate</span>` : '<span class="note">–</span>';
+  return `<td class="r" title="${esc((t || 'Sin nota de crédito de rebate') + multi)}">${txt}${f.ncL.length > 1 ? `<br><span class="note">${f.ncL.length} N/C</span>` : ''}</td>`; };
 async function rbGuardarPct() { try { await S.db.doc('config/rebates').set({ def: S.rb.pct.def, fac: S.rb.pct.fac, acu: S.rb.pct.acu || {}, actualizado: new Date().toISOString() }); } catch (e) { alert('No se pudo guardar el %: ' + (e.message || e)); } }
 // buscador de factura: por serie y número («F160-301256»), solo el número («301256») o parte de él
 const rbPasaQ = f => { const q = ($('rbQ')?.value || '').trim().toUpperCase().replace(/\s+/g, ''); if (!q) return true;
   const n = (f.serie + '-' + f.numero).toUpperCase(); return n.includes(q) || f.numero.replace(/^0+/, '').includes(q.replace(/^0+/, '')) || f.doc.toUpperCase().replace(/\s+/g, '').includes(q); };
 function pintarReb() {
+  if (!S.rb.ncIni) { S.rb.ncIni = 1; rbNcIni(); }
   if (!S.rb.compras && !S.rb.cargando) { rbCargar(); return; }
   if (S.rb.cargando) return;
-  const todas = rbFilas();
+  const todas = rbConNc(rbFilas());
   const opc = (id, vals, pref) => { const v = $(id).value || (pref && vals.find(x => pref.test(x))) || ''; $(id).innerHTML = '<option value="">Todos</option>' + [...new Set(vals)].sort().map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join(''); };
   opc('rbDist', todas.map(f => f.dist), S.rb.yaDist ? null : /DIMEXA/i); S.rb.yaDist = true;
   const dist = $('rbDist').value; opc('rbLab', todas.filter(f => !dist || f.dist === dist).map(f => f.lab));
-  const lab = $('rbLab').value, l = todas.filter(f => (!dist || f.dist === dist) && (!lab || f.lab === lab) && rbPasaQ(f));
+  const lab = $('rbLab').value, ncv = $('rbNcVer').value, l = todas.filter(f => (!dist || f.dist === dist) && (!lab || f.lab === lab) && rbPasaQ(f) && (!ncv || f.ncEst === ncv));
   const tM = l.reduce((a, f) => a + f.monto, 0), tR = l.reduce((a, f) => a + f.rebate, 0), facs = new Set(l.map(f => f.doc)).size;
-  $('rbRes').innerHTML = `<div><span>Facturas:</span> <b>${facs}</b></div><div><span>Monto comprado (con IGV):</span> <b>S/ ${rbS(tM)}</b></div><div><span>Rebate total:</span> <b>S/ ${rbS(tR)}</b></div>`;
+  $('rbRes').innerHTML = `<div><span>Facturas:</span> <b>${facs}</b></div><div><span>Monto comprado (con IGV):</span> <b>S/ ${rbS(tM)}</b></div><div><span>Rebate total:</span> <b>S/ ${rbS(tR)}</b></div>` +
+    (S.rb.nc ? (() => { const D = new Map(); for (const f of l) D.set(f.doc, f); const v = [...D.values()], n = e => v.filter(f => f.ncEst === e).length, tN = v.reduce((a, f) => a + f.ncT, 0);
+      return `<div><span>N/C de rebate recibidas:</span> <b>S/ ${rbS(tN)}</b></div><div><span>Conformidad:</span> <b class="rb-ncok">✓ ${n('ok')} conformes</b> · <b class="rb-ncdif">⚠ ${n('dif')} con diferencia</b> · <b class="rb-ncfal">✗ ${n('falta')} sin N/C</b></div><div><span>Falta recibir:</span> <b>S/ ${rbS(v.filter(f => f.ncEst === 'falta').reduce((a, f) => a + f.rebFac, 0))}</b></div>`; })() : '');
   // % por laboratorio y distribuidor (los que aparecen)
   const combos = [...new Map(l.map(f => [f.lab + '|' + f.dist, f])).values()].sort((a, b) => a.dist.localeCompare(b.dist) || a.lab.localeCompare(b.lab));
   $('rbPct').innerHTML = '<thead><tr><th>Distribuidor</th><th>Laboratorio</th><th>% rebate</th><th>De dónde sale</th></tr></thead><tbody>' + combos.map(f => `<tr><td>${esc(f.dist)}</td><td>${esc(f.lab)}</td><td><input class="rb-in" type="number" min="0" step="0.01" data-rbdef="${esc(f.lab + '|' + f.dist)}" value="${S.rb.pct.def[f.lab + '|' + f.dist] ?? rbTabla(f.lab, f.dist) ?? ''}" placeholder="0"></td><td class="note">${rbAcu(f.dist)?.labs?.[f.lab] ? (x => `acuerdo comercial${x.labAc ? ' (' + esc(x.labAc) + ')' : ''}${x.fin ? ' · financ. ' + esc(x.fin) : ''}${x.dias ? ' · ' + esc(x.dias) + ' días' : ''}${S.rb.pct.def[f.lab + '|' + f.dist] !== x.reb ? ' · <b>cambiado a mano</b>' : ''}`)(rbAcu(f.dist).labs[f.lab]) : S.rb.pct.def[f.lab + '|' + f.dist] != null ? 'puesto a mano' : rbTabla(f.lab, f.dist) != null ? 'tabla de DIMEXA' : '<b style="color:#c92a2a">falta</b>'}</td></tr>`).join('') + '</tbody>';
-  $('rbTabla').innerHTML = `<thead><tr><th>Fecha</th><th>Tipo</th><th>Serie</th><th>Número</th><th>Distribuidor</th><th>Laboratorio</th><th class="r">Productos</th><th class="r">Monto (con IGV)</th><th class="r">% rebate</th><th class="r">Rebate</th></tr></thead><tbody>` +
+  $('rbTabla').innerHTML = `<thead><tr><th>Fecha</th><th>Tipo</th><th>Serie</th><th>Número</th><th>Distribuidor</th><th>Laboratorio</th><th class="r">Productos</th><th class="r">Monto (con IGV)</th><th class="r">% rebate</th><th class="r">Rebate</th><th class="r">N/C de rebate</th></tr></thead><tbody>` +
     (l.length ? l.map(f => `<tr class="rb-f" data-rbk="${esc(f.k)}"><td>${kmFecha(f.fecha).slice(0, 10)}</td><td>${esc(f.td)}</td><td><b>${esc(f.serie)}</b></td><td><b>${esc(f.numero)}</b></td><td>${esc(f.dist)}</td><td><b>${esc(f.lab)}</b></td><td class="r">${f.prods.length} ${S.rb.abiertas.has(f.k) ? '▾' : '▸'}</td><td class="r"><b>${rbS(f.monto)}</b></td>
-        <td class="r"><input class="rb-in${f.propio ? ' propio' : ''}" type="number" min="0" step="0.01" data-rbfac="${esc(f.k)}" value="${f.pct || ''}" placeholder="0" title="${f.propio ? 'Porcentaje propio de esta factura (bórrelo para usar el del laboratorio y distribuidor)' : 'Porcentaje del laboratorio y distribuidor; escriba otro solo para esta factura'}"></td><td class="r"><b>${rbS(f.rebate)}</b></td></tr>` +
-      (S.rb.abiertas.has(f.k) ? f.prods.map(p => `<tr class="rb-det"><td></td><td colspan="4">${esc(p.cod)} · ${esc(kmProd(p.cod)?.n || '')}</td><td></td><td class="r">${rbNum(p.q)} × ${rbS(p.cos)}</td><td class="r">${rbS(p.q * p.cos)}</td><td></td><td></td></tr>`).join('') : '')).join('')
-      : `<tr><td colspan="10" style="padding:16px">${(S.rb.compras || []).length ? 'No hay facturas con estos filtros.' : 'No hay compras guardadas en esas fechas. Las compras salen del kardex que se sube (módulo Kardex).'}</td></tr>`) +
-    `</tbody>${l.length ? `<tfoot><tr><td colspan="7">Total (${facs} facturas)</td><td class="r">${rbS(tM)}</td><td></td><td class="r">${rbS(tR)}</td></tr></tfoot>` : ''}`;
+        <td class="r"><input class="rb-in${f.propio ? ' propio' : ''}" type="number" min="0" step="0.01" data-rbfac="${esc(f.k)}" value="${f.pct || ''}" placeholder="0" title="${f.propio ? 'Porcentaje propio de esta factura (bórrelo para usar el del laboratorio y distribuidor)' : 'Porcentaje del laboratorio y distribuidor; escriba otro solo para esta factura'}"></td><td class="r"><b>${rbS(f.rebate)}</b></td>${rbNcCelda(f)}</tr>` +
+      (S.rb.abiertas.has(f.k) ? f.prods.map(p => `<tr class="rb-det"><td></td><td colspan="4">${esc(p.cod)} · ${esc(kmProd(p.cod)?.n || '')}</td><td></td><td class="r">${rbNum(p.q)} × ${rbS(p.cos)}</td><td class="r">${rbS(p.q * p.cos)}</td><td></td><td></td><td></td></tr>`).join('') : '')).join('')
+      : `<tr><td colspan="11" style="padding:16px">${(S.rb.compras || []).length ? 'No hay facturas con estos filtros.' : 'No hay compras guardadas en esas fechas. Las compras salen del kardex que se sube (módulo Kardex).'}</td></tr>`) +
+    `</tbody>${l.length ? `<tfoot><tr><td colspan="7">Total (${facs} facturas)</td><td class="r">${rbS(tM)}</td><td></td><td class="r">${rbS(tR)}</td><td></td></tr></tfoot>` : ''}`;
   // ACUERDO del distribuidor elegido: compromiso anual vs lo comprado (sin IGV) en su vigencia
   { const A = dist && rbAcu(dist); $('rbAcuRes').hidden = !A;
     if (A) { const en = rbFilas().filter(f => f.dist === dist && (!A.desde || f.fecha.slice(0, 10) >= A.desde) && (!A.hasta || f.fecha.slice(0, 10) <= A.hasta)), m = en.reduce((s, f) => s + f.monto, 0) / 1.18, r = en.reduce((s, f) => s + f.rebate, 0) / 1.18, ex = en.reduce((s, f) => s + (f.exc || 0), 0) / 1.18;
@@ -1645,8 +1694,17 @@ $('rbPct').addEventListener('change', e => { const i = e.target.closest('[data-r
   if (i.value === '') delete S.rb.pct.def[k]; else S.rb.pct.def[k] = Math.max(0, +i.value || 0); pintarReb(); rbGuardarPct(); });
 ['rbDist', 'rbLab', 'rbDe', 'rbHa'].forEach(id => $(id).addEventListener('change', () => { if (id === 'rbDist') $('rbLab').value = ''; pintarReb(); }));
 $('rbQ').addEventListener('input', () => pintarReb());
-$('rbXls').addEventListener('click', () => { const dist = $('rbDist').value, lab = $('rbLab').value, l = rbFilas().filter(f => (!dist || f.dist === dist) && (!lab || f.lab === lab) && rbPasaQ(f)); if (!l.length) return;
-  const filas = l.map(f => ({ Fecha: kmFecha(f.fecha).slice(0, 10), Tipo: f.td, Serie: f.serie, "Número": f.numero, Distribuidor: f.dist, Laboratorio: f.lab, "Monto (con IGV)": rbNum(f.monto), "% rebate": f.pct, Rebate: rbNum(f.rebate) }));
+$('rbNcVer').addEventListener('change', () => pintarReb());
+$('rbNcCon').addEventListener('click', () => { $('rbNcLogin').hidden = false; $('rbNcCon').hidden = true; $('rbNcEst').textContent = ''; $('rbNcU').focus(); });
+$('rbNcAct').addEventListener('click', () => rbNcLeer());
+const rbNcEntrar = async () => { const u = $('rbNcU').value.trim().toLowerCase(), c = $('rbNcC').value; if (!u || !c) return; $('rbNcEst').textContent = 'Conectando…';
+  try { const O = await rbObs(); await O.A.signInWithEmailAndPassword(O.auth, u.slice(0, 30) + '@observados.example.com', c); S.rb.obsU = u; $('rbNcC').value = ''; $('rbNcLogin').hidden = true; await rbNcLeer(); }
+  catch (e) { $('rbNcEst').textContent = /invalid|wrong|not-found|credential/i.test(e.code || e.message) ? 'Usuario o clave de Observaciones incorrectos.' : 'No se pudo conectar: ' + (e.message || e); } };
+$('rbNcEntrar').addEventListener('click', rbNcEntrar); $('rbNcC').addEventListener('keydown', e => { if (e.key === 'Enter') rbNcEntrar(); });
+// si ya se conectó antes en este navegador, se leen solas (al abrir Rebates)
+const rbNcIni = () => rbObs().then(O => { if (O.auth.currentUser) { S.rb.obsU = O.auth.currentUser.email; rbNcLeer(); } else rbNcUI(); }).catch(() => { $('rbNcEst').textContent = 'No se pudo cargar la conexión con Observaciones.'; });
+$('rbXls').addEventListener('click', () => { const dist = $('rbDist').value, lab = $('rbLab').value, ncv = $('rbNcVer').value, l = rbConNc(rbFilas()).filter(f => (!dist || f.dist === dist) && (!lab || f.lab === lab) && rbPasaQ(f) && (!ncv || f.ncEst === ncv)); if (!l.length) return;
+  const filas = l.map(f => ({ Fecha: kmFecha(f.fecha).slice(0, 10), Tipo: f.td, Serie: f.serie, "Número": f.numero, Distribuidor: f.dist, Laboratorio: f.lab, "Monto (con IGV)": rbNum(f.monto), "% rebate": f.pct, Rebate: rbNum(f.rebate), ...(S.rb.nc ? { "Rebate de toda la factura": rbNum(f.rebFac), "N/C de rebate": f.ncL.map(n => n.id).join(', '), "Monto N/C (con IGV)": rbNum(f.ncT), "Diferencia N/C − rebate": f.ncL.length ? rbNum(f.ncDif) : '', Conformidad: { ok: 'Conforme', dif: 'Con diferencia', falta: 'Falta N/C', sinreb: 'N/C sin rebate calculado' }[f.ncEst] || '' } : {}) }));
   libEstilo().then(X => { const ws = X.utils.json_to_sheet(filas), wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Rebates'); X.writeFile(wb, `rebates_${(dist || 'todos').replace(/\W+/g, '_').toLowerCase()}.xlsx`); }).catch(e => alert('No se pudo armar el Excel: ' + (e.message || e))); });
 // desde otro módulo (la ventana de la ficha): cambiar de producto sin recargar
 window.verFichaP = (c, f = '') => { S.fpDesde = ''; S.cur = String(c); S.origen = 'pron'; S.fpFarm = f || ''; S.vista = 'fichaP'; render();
