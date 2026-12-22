@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612222100";
+const VERSION_PROY = "202612222200";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2444,6 +2444,13 @@ function lotNota(c) { const l = lotesDe(c); if (!l.length) return null; const ho
   const t = l.slice(0, 6).map(r => { const fv = String(r[4] || ""), d = /^\d{4}-\d{2}-\d{2}$/.test(fv) ? Math.round((new Date(fv) - new Date(hoy)) / 864e5) : null;
     return `${d != null && d < 0 ? "❌ vencido " : d != null && d <= 90 ? "⚠ " : ""}${fv ? fv.split("-").reverse().join("/") : "sin fecha"} (lote ${r[3]}: ${nf(+r[5] || 0)}${+r[6] ? " + " + nf(+r[6]) + " fr" : ""})`; }).join(" · ");
   return { k: "lot", t: "📅 Vencimientos en droguería: " + t + (l.length > 6 ? ` · y ${l.length - 6} lotes más` : ""), q: "" }; }
+// ÚLTIMA ATENCIÓN CERRADA de la sucursal: por producto, lo que tenía, lo que vendía y lo que se le envió (lo decidido al cerrar)
+async function dabPrevia(f) { const l = (await dabLista(f)).filter(e => e.cerrada).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))), e = l[l.length - 1]; if (!e) return null;
+  const K = dabK(f), ds = await Promise.all(Array.from({ length: e.partes || 1 }, (_, i) => getDoc(doc(db, "proy_config", `dabs_${K}_${e.id}_${i}`)))), dd = await getDoc(doc(db, "proy_config", `dabd_${K}_${e.id}`));
+  const filas = ds.flatMap(d => { try { return JSON.parse(d.data()?.datos || "[]"); } catch { return []; } }); let dec = new Map(); try { dec = new Map(JSON.parse(dd.data()?.datos || "[]")); } catch {}
+  const M = new Map(); for (const y of filas) { const d = dec.get(y.c), ok = d && (d.fecha || "") >= e.fecha && d.de !== "ok";
+    M.set(y.c, { st: +y.st || 0, ven: +y.ven || 0, q: ok ? (d.de === "no" ? 0 : +d.q || 0) : +y.sug || 0 }); }
+  return { e, M, hasta: e.hasta, N: +e.N || 30 }; }
 // espera el reporte de lotes (si no se puede leer o no hay, sigue sin él)
 async function lotListo() { try { escucharLot(); for (let i = 0; i < 40 && !S.lot; i++) await new Promise(r => setTimeout(r, 100)); } catch {} }
 async function dabCalcular(opt = {}) {
@@ -2489,11 +2496,14 @@ async function dabCalcular(opt = {}) {
   for (const p of o.p) if (rpNotas(f, p.c, UO).some(n => n.k !== "urg urg-ok")) cods.add(p.c);   // una urgencia ya resuelta sola no lo trae a la lista
   // NOTAS DE VENTA (Ventas sucursales): lo que vendió sin tener stock en los últimos 90 días
   escucharVns(); for (let i = 0; i < 20 && !S.vns.l; i++) await new Promise(ok => setTimeout(ok, 250)); const vnsD = vnsDemanda(f); for (const k of vnsD.keys()) cods.add(k);
+  // lo que en la última atención cerrada TENÍA stock y hoy está en 0: se revisa siempre (el pronóstico falló)
+  let prev = null; if (!opt.noGuardar) { est("Revisando la última atención cerrada…"); try { prev = await dabPrevia(f); } catch {} }
+  if (prev) for (const [c, pv] of prev.M) if (pv.st > 0 && stk(c) < 1) cods.add(c);
   if (opt.filtro) for (const c of [...cods]) if (!opt.filtro(c, prodCat(c)?.n || prod.get(c)?.n || "")) cods.delete(c);   // con comentario: también (aunque sea 0), para revisarlo
   const filas = [];
   for (const c of cods) {
     const x = pl.get(c), p = prod.get(c), pc = prodCat(c), r = rep.get(c), m = mod.get(c), u = urg.get(c) || null;
-    const qP = x ? x.nec : 0, qR = r ? r.q : 0, qM = m ? m.pide : 0, por = [];
+    const qP = x ? x.nec : 0, qR = r ? r.q : 0, qM = m ? m.pide : 0, por = []; let qb = "";
     let rec = qP, de = "Planificador";
     const noNota = x?.regla?.some(t => /no se pide/.test(t));
     const bloq = x?.regla?.some(t => /^(⛔|🚫)/.test(t));   // solo un bloqueo frena la urgencia (un reemplazo no: puede que ya haya)
@@ -2525,11 +2535,22 @@ async function dabCalcular(opt = {}) {
       const nvD = vnsD.get(c); if (nvD) { const fal = Math.ceil(nvD.q - stk(c) - 1e-9);
         por.push(`🧾 ${nvD.n} nota${nvD.n > 1 ? "s" : ""} de venta en 90 días: vendió ${nf(Math.round(nvD.q * 10) / 10)} sin tener stock (${[...nvD.ca].map(([k, n]) => (VNS_CAUSAS[k] || VNS_CAUSAS.otro)[1] + (n > 1 ? " ×" + n : "")).join(", ")})`);
         if (md !== "no" && fal > rec) { rec = fal; de += " + notas de venta"; } }
+      // QUIEBRE: en la última atención cerrada tenía stock y hoy está en 0 → por qué (¿subió la demanda?) y se aprende (se envía con el ritmo nuevo)
+      const pv = prev?.M.get(c);
+      if (pv && pv.st > 0 && stk(c) < 1 && md !== "no") { const r = v => nf(Math.round(v * 10) / 10), fe = String(prev.hasta || prev.e.fecha).slice(0, 10).split("-").reverse().join("/");
+        const dd = Math.max(1, Math.round((new Date(hasta + "T12:00:00") - new Date(String(prev.hasta || prev.e.fecha).slice(0, 10) + "T12:00:00")) / 864e5));
+        let vd = null; try { vd = w.ventaDesde(c, f, String(prev.hasta || prev.e.fecha).slice(0, 10))?.q ?? null; } catch {}
+        const ritA = pv.ven / prev.N, esp = ritA * dd, alc = ritA > 0 ? Math.round((pv.st + pv.q) / ritA) : null, ritN = vd != null && dd >= 3 ? vd / dd : null;
+        qb = `🕳️ Se quedó en 0: en la atención del ${fe} tenía ${r(pv.st)} y se le envió ${r(pv.q)}${alc != null ? ` (el pronóstico decía que le alcanzaba ${alc} d)` : ""}`;
+        if (vd != null) qb += `; en ${dd} d vendió ${r(vd)} (se esperaba ~${r(esp)})` + (vd > esp * 1.3 + 0.5 ? ` → la demanda subió${esp > 0.05 ? ` ×${(vd / esp).toFixed(1)}` : ""}` : vd < pv.st + pv.q - 0.5 ? " → la venta no lo explica: revise si lo enviado no llegó, traslados, mermas o ajustes en el kardex" : " → vendió lo esperado: lo enviado no alcanzaba");
+        por.push(qb);
+        if (ritN && ritN > ritA) { const nr = Math.ceil(ritN * D - 1e-9); if (nr > rec) { por.push(`🔁 se aprende del quiebre: con lo que vende ahora (${r(ritN * 30)} al mes) para ${D} d necesita ${nr} (daba ${rec})`); rec = nr; de += " + quiebre"; } }
+        else if (!(rec > 0) && ritA > 0) { rec = Math.max(1, Math.ceil(ritA * D - 1e-9)); de += " + quiebre"; por.push(`🔁 está en 0 y vende ${r(ritA * 30)} al mes: se repone para ${D} d (${rec})`); } }
       if (u && u.est !== "ok" && u.pend > rec) { rec = u.pend; de += " + urgencia"; por.push(`⚡ urgencia pendiente: falta ${u.pend}`); }
       if (asig.get(c) > rec) { rec = asig.get(c); de += " + asignación"; por.push(`🚚 asignado para reparto: falta ${asig.get(c)}`); }
     }
     const lpF = labPolDe(c);
-    filas.push({ lp: lpF ? { m: lpF.siempre?.includes(f) ? "historico" : lpF.modo, t: lpF.tags || [], com: lpF.com || "" } : null, c, n: x?.n || p?.n || pc?.n || c, l: pc?.ln || "", x, st: stk(c), drog: rpDrog(c) ?? 0, qP, qR, qM, ven: r?.v || 0, rec, de, por, u, nota: m?.nota || "", forz: de.startsWith("Rep") || de.startsWith("Mód") });
+    filas.push({ qb, lp: lpF ? { m: lpF.siempre?.includes(f) ? "historico" : lpF.modo, t: lpF.tags || [], com: lpF.com || "" } : null, c, n: x?.n || p?.n || pc?.n || c, l: pc?.ln || "", x, st: stk(c), drog: rpDrog(c) ?? 0, qP, qR, qM, ven: r?.v || 0, rec, de, por, u, nota: m?.nota || "", forz: de.startsWith("Rep") || de.startsWith("Mód") });
   }
   // lo que alcanza de droguería para esta sucursal: reparto con las demás (lo del planificador para ellas), primero la que se quedaría sin stock antes
   for (const y of filas) { y.puede = 0; y.otras = otros.get(y.c) || []; if (!(y.rec > 0)) continue; const d = Math.max(0, Math.floor(y.drog + 1e-9)), l = [{ me: true, stk: y.st, fc: y.x?.fc || y.rec / D, nec: y.rec, env: 0 }, ...y.otras.map(z => ({ z, stk: z.stk, fc: z.fc, nec: z.nec, env: 0 }))];
@@ -2541,6 +2562,7 @@ async function dabCalcular(opt = {}) {
     // se CONGELA todo lo que se evaluó (ventas, notas, por qué): lo guardado no cambia después
     try { y.vt = w.ventasRes(y.c, f) || null; } catch { y.vt = null; }
     y.nt = rpNotas(f, y.c, UO).map(n => ({ k: n.k, t: n.t, q: n.q || "" }));
+    if (y.qb) y.nt.unshift({ k: "qb", t: y.qb, q: "" }); else delete y.qb;
     { const ln = lotNota(y.c); if (ln) y.nt.push(ln); }
     if (y.nota) { const tx = y.nt.some(n => n.k === "ref") ? y.nota.replace(/^🆕 nuevo: se reparte como [^·]*(· )?/, "").trim() : y.nota; if (tx) y.nt.push({ k: "mod", t: "🏪 Módulo de la sucursal: " + tx, q: "" }); } y.pq = [...(y.x ? plPorque(y.x) : []), ...y.por, ...(y.nota ? [`🏪 módulo: ${y.nota}`] : [])];
     y.ue = dabUltEnv(f, y.c); y.fc = y.x?.fc ?? null; y.st = r1(y.st); y.drog = r1(y.drog); y.ven = r1(y.ven); delete y.x; delete y.otras; delete y.por; }
@@ -2623,7 +2645,7 @@ function dabOpcClas() { const R = S.dab.res; if (!R) return; for (const [k, id] 
   $(id).innerHTML = `<option value="">Todas</option>` + v.map(o => `<option ${o === act ? "selected" : ""}>${esc(o)}</option>`).join(""); } }
 function dabVis() { const R = S.dab.res; if (!R) return []; const v = $("dabVer").value, q = norm($("dabQ").value).trim();
   const lf = $("dabLabF").value;
-  return R.filas.filter(y => (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q)) && dabPasaClas(y) && (!lf || (lf === "sin" ? !y.lp : y.lp?.m === lf || (lf === "COM" && y.lp?.t?.includes("COM")))) && (v === "" ? true : v === "pend" ? !dabCam(y) && dabFin(y) > 0 : v === "van" ? dabFin(y) > 0 : v === "dec" ? !!dabCam(y) : v === "urg" ? !!y.u : v === "nota" ? y.nt?.some(n => n.k !== "lot") :
+  return R.filas.filter(y => (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q)) && dabPasaClas(y) && (!lf || (lf === "sin" ? !y.lp : y.lp?.m === lf || (lf === "COM" && y.lp?.t?.includes("COM")))) && (v === "" ? true : v === "pend" ? !dabCam(y) && dabFin(y) > 0 : v === "van" ? dabFin(y) > 0 : v === "dec" ? !!dabCam(y) : v === "urg" ? !!y.u : v === "nota" ? y.nt?.some(n => n.k !== "lot") : v === "qb" ? !!y.qb :
     v === "rec" ? y.rec > 0 : v === "cero" ? !(y.rec > 0) : v === "dif" ? new Set([y.qP, y.qR, y.qM].filter(n => n > 0)).size > 1 || (y.qP > 0) !== (y.qR > 0 || y.qM > 0) : v === "falta" ? y.puede < y.rec : true))
     .sort((a, b) => (!!b.u - !!a.u) || (b.rec > 0) - (a.rec > 0) || a.l.localeCompare(b.l, "es") || a.n.localeCompare(b.n, "es")); }
 function pintarDab() {
@@ -2638,7 +2660,8 @@ function pintarDab() {
   const vv = $("dabVer").value;
   $("dabRes").innerHTML = [[nf(all.length), "productos en la lista", "", ""], [nf(van.length), "productos que se atienden", "verde", "van"], [nf(cam.length), "cambiados por usted", cam.length ? "amb" : "", "dec"],
     [nf(uT), `unidades a enviar · S/ ${nf(Math.round(cos))}`, "verde", "van"], [nf(all.filter(y => y.u).length), "con urgencia (van sí o sí)", "rojo", "urg"],
-    [nf(all.filter(y => y.nt?.some(n => n.k !== "lot")).length), "con notas o comentarios", "azul", "nota"], [nf(all.filter(y => y.puede < y.rec).length), "droguería no alcanza", "rojo", "falta"]]
+    [nf(all.filter(y => y.nt?.some(n => n.k !== "lot")).length), "con notas o comentarios", "azul", "nota"], [nf(all.filter(y => y.puede < y.rec).length), "droguería no alcanza", "rojo", "falta"],
+    ...(all.some(y => y.qb) ? [[nf(all.filter(y => y.qb).length), "se quedaron en 0 desde la última atención (falló el pronóstico)", "rojo", "qb"]] : [])]
     .map(([b, t, k, v], i) => `<button type="button" class="card ent-card${vv === v && (i !== 3) ? " act" : ""}" data-dabv="${v}" title="Ver solo estos en la lista"><b>${b}</b><small>${k ? `<span class="chip ${k}">${esc(t)}</span>` : esc(t)}</small></button>`).join("");
   if (!S.rpClas && !S.dab.clasP) S.dab.clasP = window.cargarClasificacion?.().then(c => { S.rpClas = c; if (S.vista === "vDab") pintarDab(); }).catch(() => {});
   dabOpcClas();
