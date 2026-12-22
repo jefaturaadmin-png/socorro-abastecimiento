@@ -990,3 +990,4 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .dab-tvan { display: inline-flex; align-items: center; gap: 6px; align-self: flex-end; padding-bottom: 8px; }
 .dab-tvan input { width: auto !important; height: auto; }
 .dabt td.q.vacio input { border-style: dashed; color: #667085; font-weight: 400; background: transparent; }
+.rp-nota.lot { background: #e8f1fb; color: #1e4d7b }

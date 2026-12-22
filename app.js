@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612222000";
+const VERSION_PROY = "202612222100";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2438,12 +2438,21 @@ const dabGuardar = () => { clearTimeout(S.dab.tm); $("dabMarca").textContent = "
   S.dab.tm = setTimeout(async () => { try { await setDoc(doc(db, "proy_config", dabId(S.dab.suc)), { tipo: "dab", suc: S.dab.suc, snap: S.dab.res?.id || "", tope: dabTopeD(), datos: JSON.stringify([...S.dab.dec]), actualizado: new Date().toISOString() });
     $("dabMarca").textContent = "✓ guardado"; } catch (e) { $("dabMarca").textContent = ""; avisar(e); } finally { setTimeout(() => { S.dab.guardando = false; }, 1500); } }, 700); };
 // opt (para «Todas las sucursales»): { f, ctx: {} compartido entre sucursales, filtro: c => bool, noGuardar, est, D, N }
+// VENCIMIENTOS del producto en droguería (del último reporte de lotes subido): «01/03/2027 (lote 100195: 4)» del más próximo al más lejano
+const lotesDe = c => (S.lot?.filas || []).filter(r => String(r[0]) === String(c) && ((+r[5] || 0) > 0 || (+r[6] || 0) > 0)).sort((a, b) => String(a[4]).localeCompare(String(b[4])));
+function lotNota(c) { const l = lotesDe(c); if (!l.length) return null; const hoy = fLoc(new Date()).slice(0, 10);
+  const t = l.slice(0, 6).map(r => { const fv = String(r[4] || ""), d = /^\d{4}-\d{2}-\d{2}$/.test(fv) ? Math.round((new Date(fv) - new Date(hoy)) / 864e5) : null;
+    return `${d != null && d < 0 ? "❌ vencido " : d != null && d <= 90 ? "⚠ " : ""}${fv ? fv.split("-").reverse().join("/") : "sin fecha"} (lote ${r[3]}: ${nf(+r[5] || 0)}${+r[6] ? " + " + nf(+r[6]) + " fr" : ""})`; }).join(" · ");
+  return { k: "lot", t: "📅 Vencimientos en droguería: " + t + (l.length > 6 ? ` · y ${l.length - 6} lotes más` : ""), q: "" }; }
+// espera el reporte de lotes (si no se puede leer o no hay, sigue sin él)
+async function lotListo() { try { escucharLot(); for (let i = 0; i < 40 && !S.lot; i++) await new Promise(r => setTimeout(r, 100)); } catch {} }
 async function dabCalcular(opt = {}) {
   if (opt instanceof Event) opt = {};
   const f = opt.f || $("dabSuc").value; if (!f || f === "*") return toast("Elija la sucursal.");
   const ab = opt.f ? null : (S.dab.lista || []).find(e => !e.cerrada); if (ab && !confirm(`Ya hay una atención ABIERTA calculada el ${dabFh(ab.fecha)}. ¿Calcular de nuevo con los datos de hoy? Se reemplaza lo guardado de esa atención y empieza de cero: los números que usted cambió en ese cálculo NO pasan al nuevo.`)) return;
   const D = opt.D || Math.max(1, Math.round(+$("dabDias").value || 30)), N = opt.N || Math.max(1, Math.round(+$("dabN").value || 30)), est = opt.est || (t => $("dabEst").textContent = t);
   let o = null, w = null, P;
+  await lotListo();
   if (opt.ctx?.o) ({ o, w, P } = opt.ctx); else {
   const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
   est("Leyendo el historial de ventas…");
@@ -2532,6 +2541,7 @@ async function dabCalcular(opt = {}) {
     // se CONGELA todo lo que se evaluó (ventas, notas, por qué): lo guardado no cambia después
     try { y.vt = w.ventasRes(y.c, f) || null; } catch { y.vt = null; }
     y.nt = rpNotas(f, y.c, UO).map(n => ({ k: n.k, t: n.t, q: n.q || "" }));
+    { const ln = lotNota(y.c); if (ln) y.nt.push(ln); }
     if (y.nota) { const tx = y.nt.some(n => n.k === "ref") ? y.nota.replace(/^🆕 nuevo: se reparte como [^·]*(· )?/, "").trim() : y.nota; if (tx) y.nt.push({ k: "mod", t: "🏪 Módulo de la sucursal: " + tx, q: "" }); } y.pq = [...(y.x ? plPorque(y.x) : []), ...y.por, ...(y.nota ? [`🏪 módulo: ${y.nota}`] : [])];
     y.ue = dabUltEnv(f, y.c); y.fc = y.x?.fc ?? null; y.st = r1(y.st); y.drog = r1(y.drog); y.ven = r1(y.ven); delete y.x; delete y.otras; delete y.por; }
   if (opt.noGuardar) return { f, D, N, filas, hasta, desde, cubre };
@@ -2613,7 +2623,7 @@ function dabOpcClas() { const R = S.dab.res; if (!R) return; for (const [k, id] 
   $(id).innerHTML = `<option value="">Todas</option>` + v.map(o => `<option ${o === act ? "selected" : ""}>${esc(o)}</option>`).join(""); } }
 function dabVis() { const R = S.dab.res; if (!R) return []; const v = $("dabVer").value, q = norm($("dabQ").value).trim();
   const lf = $("dabLabF").value;
-  return R.filas.filter(y => (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q)) && dabPasaClas(y) && (!lf || (lf === "sin" ? !y.lp : y.lp?.m === lf || (lf === "COM" && y.lp?.t?.includes("COM")))) && (v === "" ? true : v === "pend" ? !dabCam(y) && dabFin(y) > 0 : v === "van" ? dabFin(y) > 0 : v === "dec" ? !!dabCam(y) : v === "urg" ? !!y.u : v === "nota" ? y.nt?.length :
+  return R.filas.filter(y => (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q)) && dabPasaClas(y) && (!lf || (lf === "sin" ? !y.lp : y.lp?.m === lf || (lf === "COM" && y.lp?.t?.includes("COM")))) && (v === "" ? true : v === "pend" ? !dabCam(y) && dabFin(y) > 0 : v === "van" ? dabFin(y) > 0 : v === "dec" ? !!dabCam(y) : v === "urg" ? !!y.u : v === "nota" ? y.nt?.some(n => n.k !== "lot") :
     v === "rec" ? y.rec > 0 : v === "cero" ? !(y.rec > 0) : v === "dif" ? new Set([y.qP, y.qR, y.qM].filter(n => n > 0)).size > 1 || (y.qP > 0) !== (y.qR > 0 || y.qM > 0) : v === "falta" ? y.puede < y.rec : true))
     .sort((a, b) => (!!b.u - !!a.u) || (b.rec > 0) - (a.rec > 0) || a.l.localeCompare(b.l, "es") || a.n.localeCompare(b.n, "es")); }
 function pintarDab() {
@@ -2628,7 +2638,7 @@ function pintarDab() {
   const vv = $("dabVer").value;
   $("dabRes").innerHTML = [[nf(all.length), "productos en la lista", "", ""], [nf(van.length), "productos que se atienden", "verde", "van"], [nf(cam.length), "cambiados por usted", cam.length ? "amb" : "", "dec"],
     [nf(uT), `unidades a enviar · S/ ${nf(Math.round(cos))}`, "verde", "van"], [nf(all.filter(y => y.u).length), "con urgencia (van sí o sí)", "rojo", "urg"],
-    [nf(all.filter(y => y.nt?.length).length), "con notas o comentarios", "azul", "nota"], [nf(all.filter(y => y.puede < y.rec).length), "droguería no alcanza", "rojo", "falta"]]
+    [nf(all.filter(y => y.nt?.some(n => n.k !== "lot")).length), "con notas o comentarios", "azul", "nota"], [nf(all.filter(y => y.puede < y.rec).length), "droguería no alcanza", "rojo", "falta"]]
     .map(([b, t, k, v], i) => `<button type="button" class="card ent-card${vv === v && (i !== 3) ? " act" : ""}" data-dabv="${v}" title="Ver solo estos en la lista"><b>${b}</b><small>${k ? `<span class="chip ${k}">${esc(t)}</span>` : esc(t)}</small></button>`).join("");
   if (!S.rpClas && !S.dab.clasP) S.dab.clasP = window.cargarClasificacion?.().then(c => { S.rpClas = c; if (S.vista === "vDab") pintarDab(); }).catch(() => {});
   dabOpcClas();
@@ -2639,7 +2649,7 @@ function pintarDab() {
   $("dabMarca").textContent ||= S.dab.decT ? "decisiones del " + new Date(S.dab.decT).toLocaleString("es-PE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
   $("dabTabla").innerHTML = `<thead><tr><th>Producto</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th class="der">Stock suc.</th><th class="der">Le alcanza<br><small>(con lo que va)</small></th><th>Último envío<br><small>a la sucursal</small></th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Drog.</th><th>Notas y comentarios</th><th class="der">Reporte<br><small>${R.N} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${R.D} d</small></th><th class="der">Recomienda</th><th>Por qué</th></tr></thead><tbody>` +
     (l.length ? l.slice(0, 1500).map(y => { const d = dabCam(y), pq = [...(dabCorta(y) ? [`⏸️ ya le alcanza ${dabDura(y, 0)} días (más de ${dabTopeD()}): no se atiende (recomendaba ${y.sug})`] : []), ...(y.pq || [])], lk = R.cerrada;
-      return `<tr class="${d ? "dab-cam" : y.u ? "dab-u" : y.forz ? "rf-forz" : y.nt?.length ? "dab-n" : ""}"><td class="p"><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a><br><small class="muted">${esc(y.c)} · ${esc(y.l)}</small>${auxDe(y.c, y.l) ? ` <span class="chip azul">Aux. ${auxDe(y.c, y.l)}</span>` : ""}<div class="lp-fila">${labChip(y.lp, true)}</div></td>
+      return `<tr class="${d ? "dab-cam" : y.u ? "dab-u" : y.forz ? "rf-forz" : y.nt?.some(n => n.k !== "lot") ? "dab-n" : ""}"><td class="p"><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a><br><small class="muted">${esc(y.c)} · ${esc(y.l)}</small>${auxDe(y.c, y.l) ? ` <span class="chip azul">Aux. ${auxDe(y.c, y.l)}</span>` : ""}<div class="lp-fila">${labChip(y.lp, true)}</div></td>
       <td class="dab-dec">${d ? `<b class="dab-q">${nf(d.q)}</b> <small class="muted">${d.de === "no" ? "no se envía" : "cambiado"} (recomendaba ${nf(dabSug(y))})${d.por ? " · " + esc(d.por) : ""}</small>${lk ? "" : ` <button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Volver a lo recomendado">↺</button>`}`
         : `<b class="dab-q ${dabSug(y) > 0 ? "" : "muted"}">${nf(dabSug(y))}</b> <small class="muted">${dabSug(y) > 0 ? "va así" : "no va"}</small>${lk ? "" : `<details class="dab-cb"><summary>cambiar</summary><div class="rp-eleg">${dabSug(y) > 0 ? `<button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>` : ""}${dabTeclado(y.c)}</div></details>`}`}</td>
       <td class="der rp-stk ${y.st < 1 ? "rojo-t" : ""}"><b>${n1(y.st)}</b></td><td class="der dab-dura">${dabDuraTxt(y)}</td><td class="dab-ue">${dabUeTxt(y)}</td>
