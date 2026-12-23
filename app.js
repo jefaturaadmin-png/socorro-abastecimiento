@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612230500";
+const VERSION_PROY = "202612230600";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2493,6 +2493,7 @@ async function dabPrevia(f) { const l = (await dabLista(f)).filter(e => e.cerrad
   return { e, M, hasta: e.hasta, N: +e.N || 30 }; }
 // espera el reporte de lotes (si no se puede leer o no hay, sigue sin él)
 async function lotListo() { try { escucharLot(); for (let i = 0; i < 40 && !S.lot; i++) await new Promise(r => setTimeout(r, 100)); } catch {} }
+const DIAS_ROT = 5;   // «¿rotó lo enviado?» solo se evalúa cuando el envío tiene al menos estos días
 async function dabCalcular(opt = {}) {
   if (opt instanceof Event) opt = {};
   const f = opt.f || $("dabSuc").value; if (!f || f === "*") return toast("Elija la sucursal.");
@@ -2570,7 +2571,8 @@ async function dabCalcular(opt = {}) {
       // ¿ROTÓ LO ÚLTIMO QUE SE LE ENVIÓ? si desde su último envío vendió menos de la mitad (y aún tiene stock), no se vuelve a enviar
       const ue = dabUltEnv(f, c); if (ue && ue.q > 0 && rec > 0 && stk(c) >= 1 && !alMenos) { let vd = null; try { vd = w.ventaDesde(c, f, ue.f)?.q ?? null; } catch {}
         if (vd != null) { const dd = Math.max(0, Math.round((new Date(hasta + "T12:00:00") - new Date(ue.f + "T12:00:00")) / 864e5)), pct = Math.round(vd / ue.q * 100), fe = ue.f.split("-").reverse().join("/");
-          if (vd < ue.q * .5) { por.push(`📦 último envío: ${nf(ue.q)} el ${fe} (hace ${dd} d); desde entonces vendió ${nf(Math.round(vd * 10) / 10)} (${pct}%) → no rotó lo enviado: no se vuelve a enviar (daba ${rec})`); rec = 0; de = "No rotó lo enviado"; }
+          if (dd < DIAS_ROT) por.push(`📦 último envío: ${nf(ue.q)} el ${fe} (hace ${dd} d); vendió ${nf(Math.round(vd * 10) / 10)}: es muy reciente para juzgar si rotó (se evalúa desde ${DIAS_ROT} días)`);
+          else if (vd < ue.q * .5) { por.push(`📦 último envío: ${nf(ue.q)} el ${fe} (hace ${dd} d); desde entonces vendió ${nf(Math.round(vd * 10) / 10)} (${pct}%) → no rotó lo enviado: no se vuelve a enviar (daba ${rec})`); rec = 0; de = "No rotó lo enviado"; }
           else por.push(`📦 último envío: ${nf(ue.q)} el ${fe}; vendió ${nf(Math.round(vd * 10) / 10)} (${pct}%) → sí rotó`); } }
       const nvD = vnsD.get(c); if (nvD) { const fal = Math.ceil(nvD.q - stk(c) - 1e-9);
         por.push(`🧾 ${nvD.n} nota${nvD.n > 1 ? "s" : ""} de venta en 90 días: vendió ${nf(Math.round(nvD.q * 10) / 10)} sin tener stock (${[...nvD.ca].map(([k, n]) => (VNS_CAUSAS[k] || VNS_CAUSAS.otro)[1] + (n > 1 ? " ×" + n : "")).join(", ")})`);
@@ -4356,7 +4358,8 @@ function urgEst(suc, c, o = {}) {
   const env = (S.sg.env.get(suc + "|" + c) || []).filter(e => e.fecha >= fLoc(u.f)), llego = Math.round(env.reduce((a, e) => a + e.q, 0) * 100) / 100;
   const r = { d: u, q, n, llego, envF: env[0]?.fecha || null, est: llego >= q - 1e-6 ? "ok" : llego > 0 ? "parcial" : "falta", pend: Math.max(0, Math.ceil(q - llego - 1e-9)) };
   let w = null; try { w = $("fichaFrame").contentWindow; } catch {}
-  if (o.rot && r.est === "parcial" && r.envF && w?.ventaDesde) { let vd = null; try { vd = w.ventaDesde(c, suc, r.envF)?.q ?? null; } catch {}
+  // «no rotó» solo se juzga si lo que llegó lleva al menos 5 días en la sucursal
+  if (o.rot && r.est === "parcial" && r.envF && w?.ventaDesde && (Date.now() - new Date(String(r.envF).slice(0, 10) + "T12:00:00")) / 864e5 >= DIAS_ROT) { let vd = null; try { vd = w.ventaDesde(c, suc, r.envF)?.q ?? null; } catch {}
     if (vd != null && vd < r.llego * .5) { r.est = "norota"; r.vd = Math.round(vd * 10) / 10; r.pend = 0; } }
   if (o.cob && (r.est === "falta" || r.est === "parcial") && r.pend > 0) { const st = +(S.karStock?.[c]?.[suc]?.[0] || 0); let v30 = null;
     try { const dd = new Date(); dd.setDate(dd.getDate() - 30); v30 = w?.ventaDesde?.(c, suc, fLoc(dd).slice(0, 10))?.q ?? null; } catch {}
