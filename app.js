@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612230400";
+const VERSION_PROY = "202612230500";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2656,7 +2656,21 @@ function dabEstTxt() { const R = S.dab.res; if (!R) return; const d = t => (t ||
   $("dabEst").innerHTML = (R.cerrada ? `<b class="rojo-t">🔒 Atención CERRADA el ${esc(dabFh(R.cerradaFecha))}${R.cerradaPor ? " por " + esc(R.cerradaPor) : ""}: solo lectura, no se puede cambiar.</b> `
     : `<b>📝 Atención abierta</b> · calculada el ${esc(dabFh(R.fecha))}${R.por ? " por " + esc(R.por) : ""} (guardada tal cual; sus cambios se guardan solos) · `) +
     esc(`ventas hasta ${d(R.hasta)} · reporte del ${d(R.desde)} al ${d(R.hasta)} (${R.N} días)${R.cubre === false ? " ⚠️ el kardex guardado no tenía tantos días" : ""} · atender para ${R.D} días`);
-  $("dabCerrar").hidden = !!R.cerrada; }
+  $("dabCerrar").hidden = !!R.cerrada; $("dabReabrir").hidden = !dabPuedeReabrir(R); }
+// REABRIR una atención cerrada: solo si se cerró HOY, es la última y no hay otra abierta; pide la clave ABRIR
+const dabPuedeReabrir = R => { if (!R?.cerrada || !R.cerradaFecha || fLoc(new Date(R.cerradaFecha)).slice(0, 10) !== fLoc(new Date()).slice(0, 10)) return false;
+  const l = S.dab.lista || []; return !l.some(e => !e.cerrada) && l.filter(e => e.cerrada).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))).pop()?.id === R.id; };
+async function dabReabrir() { const R = S.dab.res; if (!dabPuedeReabrir(R)) return toast("Solo se puede reabrir la última atención y el mismo día en que se cerró.");
+  const k = prompt(`Para REABRIR la atención de ${corto(R.f)} cerrada hoy, escriba la clave:`); if (k == null) return;
+  if (k.trim().toUpperCase() !== "ABRIR") return alert("Clave incorrecta: no se reabrió.");
+  const K = dabK(R.f);
+  try { const l = await dabLista(R.f), e = l.find(x => x.id === R.id); if (!e) throw new Error("no se encontró la atención en el registro");
+    if (l.some(x => !x.cerrada)) throw new Error("ya hay otra atención abierta en esta sucursal");
+    const d = await getDoc(doc(db, "proy_config", `dabd_${K}_${R.id}`));
+    await setDoc(doc(db, "proy_config", dabId(R.f)), { tipo: "dab", suc: R.f, snap: R.id, tope: +d.data()?.tope || 0, datos: d.data()?.datos || "[]", actualizado: new Date().toISOString() });
+    Object.assign(e, { cerrada: false, reabierta: new Date().toISOString(), reabiertaPor: dabQuien() }); delete e.cerradaFecha; delete e.cerradaPor;
+    await dabListaGuardar(R.f, l); S.dab.lista = l; await dabCargar(R.f, e); toast("🔓 Atención reabierta: ya puede hacer cambios y volver a cerrarla.");
+  } catch (x) { avisar(x); } }
 function dabHistPintar() { const l = [...(S.dab.lista || [])].reverse(), R = S.dab.res;
   $("dabHist").innerHTML = l.length ? (R?.id && l.some(e => e.id === R.id) ? "" : `<option value="" selected>Elija una para verla… (${l.length})</option>`) + l.map(e => `<option value="${esc(e.id)}"${R?.id === e.id ? " selected" : ""}>${e.cerrada ? "🔒" : "📝"} ${esc(dabFh(e.fecha))} · ${e.cerrada ? `cerrada · ${nf(e.prods || 0)} prod. · ${nf(e.uds || 0)} u.` : "abierta"}${e.por ? " · " + esc(e.por) : ""}</option>`).join("") : '<option value="">(todavía no hay)</option>'; }
 async function dabAbrirSuc(f) { if (f === "*") { S.dab.res = null; $("dabMarca").textContent = ""; $("dabEst").textContent = ""; return pintarDab(); } S.dab.res = null; S.dab.lista = []; $("dabMarca").textContent = ""; $("dabEst").textContent = ""; $("dabCerrar").hidden = true; dabHistPintar(); pintarDab(); if (!f) return;
@@ -2890,7 +2904,7 @@ $("dabTXlsM").addEventListener("click", () => { const T = S.dabT; if (!T) return
   excelDe(prods.map(p => { const o = { "Código": p.c, Producto: p.n, Laboratorio: p.l, "Droguería": p.drog }; let t = 0; for (const f of sucs) { const y = p.s.get(f), q = dabTQ(p, f); t += q; o[corto(f)] = q; o["Stock " + corto(f)] = y ? y.st : +(S.karStock?.[p.c]?.[f]?.[0] || 0); } o.Total = t; return o; }), "Cuadro", "cuadro_" + norm(dabTNom(T)).replace(/[^A-Z0-9]+/g, "_").toLowerCase()); });
 $("dabSuc").addEventListener("change", () => dabAbrirSuc($("dabSuc").value));
 $("dabHist").addEventListener("change", () => { const f = $("dabSuc").value, e = (S.dab.lista || []).find(x => x.id === $("dabHist").value); if (f && e) { $("dabEst").textContent = "Abriendo la atención guardada…"; dabCargar(f, e).catch(avisar); } });
-$("dabCerrar").addEventListener("click", dabCerrar);
+$("dabCerrar").addEventListener("click", dabCerrar); $("dabReabrir").addEventListener("click", dabReabrir);
 const dabTopePoner = v => { if (S.dab.res?.cerrada) { $("dabTope").value = S.dab.tope || ""; return toast("🔒 Esta atención está cerrada: no se puede cambiar."); }
   S.dab.tope = Math.max(0, Math.round(+v || 0)); $("dabTope").value = S.dab.tope || ""; if (S.dab.res) dabGuardar(); pintarDab(); };
 $("dabTope").addEventListener("change", () => dabTopePoner($("dabTope").value));
