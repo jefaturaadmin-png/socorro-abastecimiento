@@ -891,6 +891,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
           <label class="filtro">Buscar <input id="labQ" type="search" placeholder="Código, laboratorio, comentario…"></label>
           <label class="filtro">Cómo se atiende <select id="labModoF"><option value="">Todos</option><option value="historico">📊 Por histórico</option><option value="demanda">🛒 Por demanda</option><option value="rm">👔 Con RM</option><option value="todos">🏪 Se envía a todas</option><option value="solicitud">✋ A solicitud</option><option value="no">⛔ No atender</option></select></label>
           <label class="btn"><input type="file" id="labImp" accept=".xls,.xlsx" hidden>📥 Importar Excel</label>
+          <label class="btn" title="Excel «POLITICAS DE CANJE»: sigla del laboratorio y cuántos meses antes del vencimiento acepta canje; hoja PROGRAMACION con el día de recojo de cada mes"><input type="file" id="canjeImp" accept=".xls,.xlsx" hidden>🔄 Subir políticas de canje</label>
           <button class="btn" type="button" id="labNuevo">＋ Añadir laboratorio</button>
           <button class="btn" type="button" id="labXls"><svg width="18" height="18"><use href="#i-bajar"/></svg>Excel</button>
           <span class="muted" id="labMarca"></span>
@@ -1002,6 +1003,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612230200"></script>
+<script type="module" src="app.js?v=202612230300"></script>
 </body>
 </html>

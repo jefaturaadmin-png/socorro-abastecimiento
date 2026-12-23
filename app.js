@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612230200";
+const VERSION_PROY = "202612230300";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2348,6 +2348,24 @@ $("plXls").addEventListener("click", () => { const l = plVis(); if (!l.length) r
 const LAB_MODOS = { historico: ["📊", "Por histórico (planificador)"], demanda: ["🛒", "Por demanda"], rm: ["👔", "Con RM (representante)"], todos: ["🏪", "Se envía a todas"], solicitud: ["✋", "A solicitud"], no: ["⛔", "No atender"] };
 const LAB_TAGS = { RM: "RM", OTC: "OTC", PRES: "Con receta", VIS: "Visita médica", COM: "Comisionable", DERMA: "Derma", GEN: "Genéricos", APOYO: "Lab. de apoyo" };
 S.labPol = null;
+/* POLÍTICAS DE CANJE (Excel «POLITICAS DE CANJE»: sigla del laboratorio → «3 MESES» / «SIN CANJES»; hoja PROGRAMACION: día de recojo de cada mes)
+   se guardan en proy_config/canje = { pol: {SIGLA: texto}, rec: {1..12: día}, archivo, subido, por } */
+S.canje = null;
+function escucharCanje() { if (S.canjeSub) return; S.canjeSub = true;
+  S.subs.push(onSnapshot(doc(db, "proy_config", "canje"), d => { S.canje = d.exists() ? d.data() : { pol: {}, rec: {} }; if (S.vista === "vDab") pintarDab(); }, () => { S.canjeSub = false; }));
+  S.subs.push(() => { S.canjeSub = false; }); }
+const canjeProxRecojo = () => { const R = S.canje?.rec || {}, h = new Date(); for (let i = 0; i < 13; i++) { const d = new Date(h.getFullYear(), h.getMonth() + i, 1), dia = +R[d.getMonth() + 1]; if (!dia) continue; const f = new Date(d.getFullYear(), d.getMonth(), dia); if (f >= new Date(h.getFullYear(), h.getMonth(), h.getDate())) return f; } return null; };
+function canjeChip(c) { const sg = String(prodCat(c)?.l || "").trim().toUpperCase(), t = S.canje?.pol?.[sg]; if (!t) return "";
+  const sin = /SIN/i.test(t), pr = canjeProxRecojo();
+  return `<span class="chip ${sin ? "rojo" : "verde"} canje-chip" title="Política de canje de droguería (${esc(sg)})${pr ? ` · próximo recojo de canjes: ${pr.toLocaleDateString("es-PE")}` : ""}">${sin ? "🚫 Sin canjes" : `🔄 Canje: ${esc(t.toLowerCase())} antes del venc.`}</span>`; }
+async function leerCanje(a) { XLSX ??= await import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm");
+  const wb = XLSX.read(await a.arrayBuffer()), hp = wb.SheetNames.find(n => /POLIT/i.test(n)) || wb.SheetNames[0], hr = wb.SheetNames.find(n => /PROGRAM|RECOJO/i.test(n));
+  const pol = {}; for (const r of XLSX.utils.sheet_to_json(wb.Sheets[hp], { header: 1, defval: "", raw: false })) for (let i = 0; i + 1 < r.length; i += 2) { const k = String(r[i] || "").trim().toUpperCase(), v = String(r[i + 1] || "").trim().toUpperCase().replace(/\s+/g, " ");
+    if (k && /MES|SIN/.test(v) && !/POLITICA/.test(k)) pol[k] = v; }
+  const M = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SETIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"], rec = {};
+  if (hr) for (const r of XLSX.utils.sheet_to_json(wb.Sheets[hr], { header: 1, defval: "", raw: true })) { const m = M.indexOf(norm(r[0] || "").replace("SEPTIEMBRE", "SETIEMBRE")); if (m >= 0 && +r[1] > 0) rec[m + 1] = Math.round(+r[1]); }
+  if (!Object.keys(pol).length) throw new Error("no se encontraron laboratorios con su política (sigla y «N MESES» / «SIN CANJES»)");
+  return { pol, rec }; }
 function escucharLabPol() { if (S.labPolSub) return; S.labPolSub = true;
   S.subs.push(onSnapshot(doc(db, "proy_config", "lab_politica"), d => { if (S.labGuardando) return; let o = {}; try { o = JSON.parse(d.data()?.datos || "{}"); } catch {}
     S.labPol = new Map(Object.entries(o)); S.labPolT = d.data()?.actualizado || ""; S.labIdxN = null; if (S.vista === "vDab") labPintar(); }, () => { S.labPolSub = false; }));
@@ -2414,6 +2432,12 @@ $("labNuevo").addEventListener("click", () => { if (!S.labPol) return toast("Esp
   if (S.labPol.has(c)) return toast("Ese código ya está en la lista.");
   const n = (prompt("Nombre del laboratorio:", S.catalogo.find(p => String(p.l).toUpperCase() === c)?.ln || "") || "").trim();
   S.labPol.set(c, { c, n, modo: "historico", tags: [], siempre: [], com: "", por: S.perfil?.nombre || "", fecha: new Date().toISOString() }); labGuardar(); $("labQ").value = c; labPintar(); });
+$("canjeImp").addEventListener("change", async e => { const a = e.target.files[0]; e.target.value = ""; if (!a) return;
+  try { const { pol, rec } = await leerCanje(a), n = Object.keys(pol).length;
+    if (!confirm(`Se leyeron las políticas de canje de ${n} laboratorios${Object.keys(rec).length ? ` y ${Object.keys(rec).length} fechas de recojo` : ""} de «${a.name}».\nSe reemplaza lo anterior. ¿Guardar?`)) return;
+    await setDoc(doc(db, "proy_config", "canje"), { pol, rec, archivo: a.name, subido: new Date().toISOString(), por: S.perfil?.nombre || S.perfil?.usuario || "" });
+    toast(`✓ Políticas de canje guardadas: ${n} laboratorios.`); escucharCanje();
+  } catch (x) { alert("No se pudo leer: " + (x.message || x)); } });
 $("labImp").addEventListener("change", async e => { const a = e.target.files[0]; e.target.value = ""; if (!a) return;
   try { XLSX ??= await import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm");
     const wb = XLSX.read(await a.arrayBuffer()), f = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: false });
@@ -2670,7 +2694,7 @@ function dabVis() { const R = S.dab.res; if (!R) return []; const v = $("dabVer"
     v === "rec" ? y.rec > 0 : v === "cero" ? !(y.rec > 0) : v === "dif" ? new Set([y.qP, y.qR, y.qM].filter(n => n > 0)).size > 1 || (y.qP > 0) !== (y.qR > 0 || y.qM > 0) : v === "falta" ? y.puede < y.rec : true))
     .sort((a, b) => (!!b.u - !!a.u) || (b.rec > 0) - (a.rec > 0) || a.l.localeCompare(b.l, "es") || a.n.localeCompare(b.n, "es")); }
 function pintarDab() {
-  if (S.vista !== "vDab") return; escucharLabPol(); labPintar(); if (!S.sg.env && !S.sg.cargando) sgCargarEnvios().catch(() => {}); rpPrepararVentas(); cargarCatalogo(); cargarPedidos(); escucharRpNotas(); escucharAsig(); if (!S.auxMap) cargarAux();
+  if (S.vista !== "vDab") return; escucharLabPol(); escucharCanje(); labPintar(); if (!S.sg.env && !S.sg.cargando) sgCargarEnvios().catch(() => {}); rpPrepararVentas(); cargarCatalogo(); cargarPedidos(); escucharRpNotas(); escucharAsig(); if (!S.auxMap) cargarAux();
   if (!$("dabSuc").options.length) $("dabSuc").innerHTML = '<option value="">Elija la sucursal…</option><option value="*">🏬 Todas las sucursales (por línea / familia)</option>' + FARMACIAS.filter(f => /^ALMACEN /.test(f)).map(f => `<option value="${esc(f)}">${esc(corto(f))}</option>`).join("");
   $("dabDiasB").querySelectorAll("[data-dabd]").forEach(b => b.classList.toggle("act", b.dataset.dabd === $("dabDias").value));
   $("dabNB").querySelectorAll("[data-dabn]").forEach(b => b.classList.toggle("act", b.dataset.dabn === $("dabN").value));
@@ -2693,7 +2717,7 @@ function pintarDab() {
   $("dabMarca").textContent ||= S.dab.decT ? "decisiones del " + new Date(S.dab.decT).toLocaleString("es-PE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
   $("dabTabla").innerHTML = `<thead><tr><th>Producto</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th class="der">Stock suc.</th><th class="der">Le alcanza<br><small>(con lo que va)</small></th><th>Último envío<br><small>a la sucursal</small></th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Drog.</th><th>Notas y comentarios</th><th class="der">Reporte<br><small>${R.N} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${R.D} d</small></th><th class="der">Recomienda</th><th>Por qué</th></tr></thead><tbody>` +
     (l.length ? l.slice(0, 1500).map(y => { const d = dabCam(y), pq = [...(dabCorta(y) ? [`⏸️ ya le alcanza ${dabDura(y, 0)} días (más de ${dabTopeD()}): no se atiende (recomendaba ${y.sug})`] : []), ...(y.pq || [])], lk = R.cerrada;
-      return `<tr class="${d ? "dab-cam" : y.u ? "dab-u" : y.forz ? "rf-forz" : y.nt?.some(n => n.k !== "lot") ? "dab-n" : ""}"><td class="p"><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a><br><small class="muted">${esc(y.c)} · ${esc(y.l)}</small>${auxDe(y.c, y.l) ? ` <span class="chip azul">Aux. ${auxDe(y.c, y.l)}</span>` : ""}<div class="lp-fila">${labChip(y.lp, true)}</div></td>
+      return `<tr class="${d ? "dab-cam" : y.u ? "dab-u" : y.forz ? "rf-forz" : y.nt?.some(n => n.k !== "lot") ? "dab-n" : ""}"><td class="p"><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a><br><small class="muted">${esc(y.c)} · ${esc(y.l)}</small>${auxDe(y.c, y.l) ? ` <span class="chip azul">Aux. ${auxDe(y.c, y.l)}</span>` : ""}<div class="lp-fila">${labChip(y.lp, true)}${canjeChip(y.c)}</div></td>
       <td class="dab-dec">${d ? `<b class="dab-q">${nf(d.q)}</b> <small class="muted">${d.de === "no" ? "no se envía" : "cambiado"} (recomendaba ${nf(dabSug(y))})${d.por ? " · " + esc(d.por) : ""}</small>${lk ? "" : ` <button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Volver a lo recomendado">↺</button>`}`
         : `<b class="dab-q ${dabSug(y) > 0 ? "" : "muted"}">${nf(dabSug(y))}</b> <small class="muted">${dabSug(y) > 0 ? "va así" : "no va"}</small>${lk ? "" : `<details class="dab-cb"><summary>cambiar</summary><div class="rp-eleg">${dabSug(y) > 0 ? `<button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>` : ""}${dabTeclado(y.c)}</div></details>`}`}</td>
       <td class="der rp-stk ${y.st < 1 ? "rojo-t" : ""}"><b>${n1(y.st)}</b></td><td class="der dab-dura">${dabDuraTxt(y)}</td><td class="dab-ue">${dabUeTxt(y)}</td>
