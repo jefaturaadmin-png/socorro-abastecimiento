@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612230300";
+const VERSION_PROY = "202612230400";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2352,12 +2352,25 @@ S.labPol = null;
    se guardan en proy_config/canje = { pol: {SIGLA: texto}, rec: {1..12: día}, archivo, subido, por } */
 S.canje = null;
 function escucharCanje() { if (S.canjeSub) return; S.canjeSub = true;
-  S.subs.push(onSnapshot(doc(db, "proy_config", "canje"), d => { S.canje = d.exists() ? d.data() : { pol: {}, rec: {} }; if (S.vista === "vDab") pintarDab(); }, () => { S.canjeSub = false; }));
+  S.subs.push(onSnapshot(doc(db, "proy_config", "canje"), d => { S.canje = d.exists() ? d.data() : { pol: {}, rec: {} }; if (S.vista === "vDab") pintarDab(); if (S.vista === "vLot") pintarLot(); }, () => { S.canjeSub = false; }));
   S.subs.push(() => { S.canjeSub = false; }); }
 const canjeProxRecojo = () => { const R = S.canje?.rec || {}, h = new Date(); for (let i = 0; i < 13; i++) { const d = new Date(h.getFullYear(), h.getMonth() + i, 1), dia = +R[d.getMonth() + 1]; if (!dia) continue; const f = new Date(d.getFullYear(), d.getMonth(), dia); if (f >= new Date(h.getFullYear(), h.getMonth(), h.getDate())) return f; } return null; };
 function canjeChip(c) { const sg = String(prodCat(c)?.l || "").trim().toUpperCase(), t = S.canje?.pol?.[sg]; if (!t) return "";
   const sin = /SIN/i.test(t), pr = canjeProxRecojo();
   return `<span class="chip ${sin ? "rojo" : "verde"} canje-chip" title="Política de canje de droguería (${esc(sg)})${pr ? ` · próximo recojo de canjes: ${pr.toLocaleDateString("es-PE")}` : ""}">${sin ? "🚫 Sin canjes" : `🔄 Canje: ${esc(t.toLowerCase())} antes del venc.`}</span>`; }
+// CANJE DE UN LOTE: fecha límite = vencimiento − N meses de la política; cuál es el último recojo que llega antes de esa fecha
+const canjeRecojos = () => { const R = S.canje?.rec || {}, h = new Date(), hoy = new Date(h.getFullYear(), h.getMonth(), h.getDate()), l = [];
+  for (let i = 0; i < 48; i++) { const d = new Date(h.getFullYear(), h.getMonth() + i, 1), dia = +R[d.getMonth() + 1]; if (dia) { const f = new Date(d.getFullYear(), d.getMonth(), dia); if (f >= hoy) l.push(f); } } return l; };
+const fDMY = d => d.toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit", year: "numeric" });
+function canjeLote(c, fv) { const sg = String(prodCat(c)?.l || "").trim().toUpperCase(), t = S.canje?.pol?.[sg]; if (!t) return { k: "", t: "–", tx: "sin política" };
+  if (/SIN/i.test(t)) return { k: "sin", t: "🚫 Sin canjes", tx: "Sin canjes" };
+  const n = +(/(\d+)\s*MES/i.exec(t) || [])[1]; if (!n || !/^\d{4}-\d{2}-\d{2}$/.test(fv || "")) return { k: "", t: esc(t.toLowerCase()), tx: t.toLowerCase() };
+  const [y, m, d] = fv.split("-").map(Number), lim = new Date(y, m - 1 - n, d), h = new Date(), hoy = new Date(h.getFullYear(), h.getMonth(), h.getDate());
+  const rs = canjeRecojos(), ult = rs.filter(r => r <= lim).pop(), prox = rs[0], pl = `${n} ${n === 1 ? "mes" : "meses"}`;
+  if (lim < hoy) return { k: "paso", t: `❌ Pasó el plazo (${pl}: hasta ${fDMY(lim)})`, tx: `Pasó el plazo (hasta ${fDMY(lim)})`, lim };
+  if (!ult) return { k: "ya", t: `⚠ Canjear YA: el plazo vence el ${fDMY(lim)}, antes del próximo recojo${prox ? ` (${fDMY(prox)})` : ""}`, tx: `Canjear ya (plazo ${fDMY(lim)})`, lim };
+  if (ult === prox) return { k: "ult", t: `🔄 Último recojo: ${fDMY(ult)} (plazo ${fDMY(lim)})`, tx: `Último recojo ${fDMY(ult)}`, lim, ult };
+  return { k: "ok", t: `Canje hasta ${fDMY(lim)} · último recojo ${fDMY(ult)}`, tx: `Hasta ${fDMY(lim)} (último recojo ${fDMY(ult)})`, lim, ult }; }
 async function leerCanje(a) { XLSX ??= await import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm");
   const wb = XLSX.read(await a.arrayBuffer()), hp = wb.SheetNames.find(n => /POLIT/i.test(n)) || wb.SheetNames[0], hr = wb.SheetNames.find(n => /PROGRAM|RECOJO/i.test(n));
   const pol = {}; for (const r of XLSX.utils.sheet_to_json(wb.Sheets[hp], { header: 1, defval: "", raw: false })) for (let i = 0; i + 1 < r.length; i += 2) { const k = String(r[i] || "").trim().toUpperCase(), v = String(r[i + 1] || "").trim().toUpperCase().replace(/\s+/g, " ");
@@ -3060,17 +3073,17 @@ async function auxLabGuardar(lab, v) { S.auxMan = { ...(S.auxMan || {}) }; if (v
 $("auxLabBox").addEventListener("toggle", e => { if (e.target.open) auxLabPintar(); });
 $("auxLabQ").addEventListener("input", () => auxLabPintar());
 $("auxLabT").addEventListener("change", e => { const s = e.target.closest("[data-auxlab]"); if (s) auxLabGuardar(s.dataset.auxlab, +s.value); });
-const ltFilas = () => (S.lot?.filas || []).map(([c, n, lab, lote, fv, e, fr]) => ({ c, n, lab, lote, fv, e, fr, a: auxDe(c, lab) || 0, d: ltDias(fv) }))
+const ltFilas = () => (S.lot?.filas || []).map(([c, n, lab, lote, fv, e, fr]) => ({ c, n, lab, lote, fv, e, fr, a: auxDe(c, lab) || 0, d: ltDias(fv), cj: canjeLote(c, fv) }))
   .sort((x, y) => (x.a || 99) - (y.a || 99) || x.lab.localeCompare(y.lab, "es") || x.n.localeCompare(y.n, "es") || (x.fv || "9").localeCompare(y.fv || "9"));
 function ltFiltradas() { const au = $("ltAux").value, lab = $("ltLab").value, ven = $("ltVen").value, q = norm($("ltQ").value).trim();
-  return ltFilas().filter(x => (au === "" || String(x.a) === au) && (!lab || x.lab === lab) && (!ven || (ven === "-1" ? x.d != null && x.d < 0 : x.d != null && x.d <= +ven)) && (!q || norm(`${x.c} ${x.n} ${x.lote}`).includes(q))); }
+  return ltFilas().filter(x => (au === "" || String(x.a) === au) && (!lab || x.lab === lab) && (!ven || (ven === "-1" ? x.d != null && x.d < 0 : x.d != null && x.d <= +ven)) && (!q || norm(`${x.c} ${x.n} ${x.lote}`).includes(q)) && (!$("ltCj").value || ($("ltCj").value === "ahora" ? ["ya", "ult"].includes(x.cj.k) : x.cj.k === $("ltCj").value))); }
 function ltExcel(l) {
-  const fila = x => ({ "Código": x.c, Medicamento: x.n, Laboratorio: x.lab, Lote: x.lote, Vencimiento: x.fv ? x.fv.split("-").reverse().join("/") : "", "Vence en (días)": x.d ?? "", "Stock E": x.e, "Stock F": x.fr, Auxiliar: auxTxt(x.a) });
+  const fila = x => ({ "Código": x.c, Medicamento: x.n, Laboratorio: x.lab, Lote: x.lote, Vencimiento: x.fv ? x.fv.split("-").reverse().join("/") : "", "Vence en (días)": x.d ?? "", "Stock E": x.e, "Stock F": x.fr, Auxiliar: auxTxt(x.a), Canje: x.cj.tx, "Canjear hasta": x.cj.lim ? fDMY(x.cj.lim) : "", "Último recojo": x.cj.ult ? fDMY(x.cj.ult) : "" });
   const G = new Map(); for (const x of l) (G.get(x.a) || G.set(x.a, []).get(x.a)).push(x);
   excelHojas([["Todos", l.map(fila)], ...[...G.keys()].sort((a, b) => (a || 99) - (b || 99)).map(a => [auxTxt(a), G.get(a).map(fila)])], "lotes_por_auxiliar");
 }
 function pintarLot() {
-  if (S.vista !== "vLot") return; escucharLot(); if (!S.auxMap) cargarAux();
+  if (S.vista !== "vLot") return; escucharLot(); escucharCanje(); if (!S.auxMap) cargarAux();
   if (!S.lot) { $("ltTabla").innerHTML = '<tbody><tr class="vacia"><td>Leyendo…</td></tr></tbody>'; return; }
   const todas = ltFilas(), v = $("ltLab").value;
   $("ltLab").innerHTML = '<option value="">Todos</option>' + [...new Set(todas.map(x => x.lab))].sort().map(l => `<option ${l === v ? "selected" : ""}>${esc(l)}</option>`).join("");
@@ -3079,10 +3092,10 @@ function pintarLot() {
   $("ltRes").innerHTML = [["Vencidos", n(x => x.d != null && x.d < 0), "rojo"], ["Vencen en 30 días o menos", n(x => x.d != null && x.d >= 0 && x.d <= 30), "rojo"], ["Vencen en 90 días o menos", n(x => x.d != null && x.d >= 0 && x.d <= 90), "amb"],
     ...[1, 2, 3, 4, 5, 6].map(a => [`Auxiliar ${a}`, n(x => x.a === a), ""])].map(([t, c, k]) => `<div class="card ent-card"><b>${nf(c)}</b><small>${k ? `<span class="chip ${k}">${t}</span>` : t}</small></div>`).join("");
   const l = ltFiltradas();
-  $("ltTabla").innerHTML = `<thead><tr><th>Código</th><th>Medicamento</th><th>Laboratorio</th><th>Lote</th><th>Vencimiento</th><th class="der">Vence en</th><th class="der">Stock E</th><th class="der">Stock F</th><th>Auxiliar</th></tr></thead><tbody>` +
+  $("ltTabla").innerHTML = `<thead><tr><th>Código</th><th>Medicamento</th><th>Laboratorio</th><th>Lote</th><th>Vencimiento</th><th class="der">Vence en</th><th class="der">Stock E</th><th class="der">Stock F</th><th>Auxiliar</th><th>Canje</th></tr></thead><tbody>` +
     (l.length ? l.slice(0, 3000).map(x => `<tr class="${x.d != null && x.d <= 30 ? "lt-rojo" : x.d != null && x.d <= 90 ? "lt-amb" : ""}"><td><code>${esc(x.c)}</code></td><td><a href="#" class="rp-fp" data-fichap="${esc(x.c)}"><b>${esc(x.n)}</b></a></td><td>${esc(x.lab)}</td><td><b>${esc(x.lote)}</b></td><td>${x.fv ? x.fv.split("-").reverse().join("/") : "–"}</td>
-      <td class="der">${x.d == null ? "–" : x.d < 0 ? `<b class="rojo-t">vencido</b>` : `${nf(x.d)} d`}</td><td class="der">${nf(x.e)}</td><td class="der">${nf(x.fr)}</td><td>${x.a ? `<span class="chip azul">Aux. ${x.a}</span>` : '<span class="muted">sin auxiliar</span>'}</td></tr>`).join("")
-      : `<tr class="vacia"><td colspan="9">${todas.length ? "Nada con estos filtros." : "Todavía no se subió el reporte de lotes."}</td></tr>`) + "</tbody>";
+      <td class="der">${x.d == null ? "–" : x.d < 0 ? `<b class="rojo-t">vencido</b>` : `${nf(x.d)} d`}</td><td class="der">${nf(x.e)}</td><td class="der">${nf(x.fr)}</td><td>${x.a ? `<span class="chip azul">Aux. ${x.a}</span>` : '<span class="muted">sin auxiliar</span>'}</td><td class="lt-cj ${x.cj.k}">${x.cj.t}</td></tr>`).join("")
+      : `<tr class="vacia"><td colspan="10">${todas.length ? "Nada con estos filtros." : "Todavía no se subió el reporte de lotes."}</td></tr>`) + "</tbody>";
 }
 $("ltF").addEventListener("change", async e => { const a = e.target.files[0]; e.target.value = ""; if (!a) return;
   try { await cargarAux(); const filas = await leerLotes(a);
@@ -3091,7 +3104,7 @@ $("ltF").addEventListener("change", async e => { const a = e.target.files[0]; e.
     if (!S.prev) await setDoc(doc(db, "proy_config", "lotes"), { archivo: a.name, subido: S.lot.subido, porNombre: S.lot.porNombre, filas: JSON.stringify(filas) });
     toast(`Reporte de lotes guardado: ${nf(filas.length)} lotes`);
   } catch (x) { x?.code ? avisar(x) : toast(`«${a.name}»: ${x.message || x}`); } });
-["ltAux", "ltLab", "ltVen"].forEach(id => $(id).addEventListener("change", pintarLot)); $("ltQ").addEventListener("input", pintarLot);
+["ltAux", "ltLab", "ltVen", "ltCj"].forEach(id => $(id).addEventListener("change", pintarLot)); $("ltQ").addEventListener("input", pintarLot);
 $("ltXls").addEventListener("click", () => { const l = ltFiltradas(); if (!l.length) return toast("No hay nada para descargar."); ltExcel(l); });
 /* ===================== SEGUIMIENTO DE URGENCIAS =====================
    Cada pedido de urgencia (urgencias) contra los «CARGO ENVIO» de esa sucursal en el kardex guardado:
