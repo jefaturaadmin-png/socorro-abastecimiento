@@ -16,7 +16,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 <meta name="application-name" content="Abastecimiento">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:ital,wght@0,400;0,600;0,700;0,800;0,900;1,800;1,900&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612230400">
+<link rel="stylesheet" href="styles.css?v=202612240100">
 </head>
 <body>
   <!-- instalar la página como app en el celular -->
@@ -836,6 +836,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
           <label class="filtro">Sucursal <select id="vnsSuc"></select></label>
           <label class="filtro">N° nota de venta <input id="vnsNv" placeholder="ej. 1234" style="width:120px"></label>
           <label class="filtro">N° boleta <input id="vnsBol" placeholder="ej. B001-5678" style="width:140px"></label>
+          <label class="filtro" title="La nota de venta fue anulada: no se busca en el kardex">Anulada <span style="display:flex;align-items:center;height:38px"><input type="checkbox" id="vnsAnu" style="width:20px;height:20px"></span></label>
           <label class="filtro">Fecha <input type="date" id="vnsFe"></label>
           <label class="filtro">Comentario <input id="vnsCom" placeholder="opcional" style="width:220px"></label>
           <button class="btn primario" type="button" id="vnsAdd">＋ Registrar</button>
@@ -1005,6 +1006,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612230600"></script>
+<script type="module" src="app.js?v=202612240100"></script>
 </body>
 </html>

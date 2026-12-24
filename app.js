@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612230600";
+const VERSION_PROY = "202612240100";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2943,7 +2943,9 @@ function escucharVns() { if (S.vnsSub) return; S.vnsSub = true;
 // VOLVER A BUSCAR SOLAS: una boleta no encontrada solo se busca otra vez si después se subió un kardex nuevo; de a una, en fila
 // (antes se buscaban todas juntas cada vez que alguien abría el módulo y se acababan las lecturas del día).
 const vnsCuota = e => e?.code === "resource-exhausted" || /quota|resource.exhausted|límite de lecturas/i.test(String(e?.message || e || ""));
-const vnsPide = r => { const viejo = !!S.karAct && String(r.buscado || "") < S.karAct;
+// NOTA DE VENTA ANULADA: la boleta dice «ANULADO» o se marcó como anulada; no se busca en el kardex ni cuenta como venta sin stock
+const vnsAnul = r => r?.estado === "anulado" || /^ANULAD[OA]S?$/i.test(String(r?.bol || "").trim());
+const vnsPide = r => { if (vnsAnul(r)) return false; const viejo = !!S.karAct && String(r.buscado || "") < S.karAct;
   return (r.estado === "nohay" && viejo) || (r.estado === "ok" && (r.ver || 1) < 3) || (r.estado === "error" && (viejo || vnsCuota(r.err))); };
 function vnsRepasar() { if (!S.vns?.l || S.prev) return; S.vns.re ||= new Set();
   for (const r of S.vns.l) { const k = r.id + "|" + (S.karAct || ""); if (!vnsPide(r) || S.vns.re.has(k)) continue; S.vns.re.add(k);
@@ -3006,15 +3008,17 @@ function pintarVns() {
   $("vnsSeg").innerHTML = h.n.length ? `<b>Seguimiento de ${esc(corto(f))}:</b> ${nf(h.n.length)} notas de venta registradas, de la N° ${h.n[0]} a la N° ${h.n[h.n.length - 1]}. ` +
     (h.f.length ? `<span class="rojo-t">⚠️ Faltan registrar ${nf(h.f.length)}: ${h.f.slice(0, 40).join(", ")}${h.f.length > 40 ? "…" : ""}</span>` : '<span class="verde-t">✓ el correlativo está completo.</span>') : "";
   $("vnsTabla").innerHTML = `<thead><tr><th>N° nota de venta</th><th>N° boleta</th><th>Fecha</th><th>Productos (del kardex)</th><th>¿Por qué no tenía?</th><th>Comentario</th><th></th></tr></thead><tbody>` +
-    (l.length ? l.map(r => `<tr data-vns="${esc(r.id)}"><td><b>${esc(r.nv)}</b><br><small class="muted">${esc(r.por || "")}</small></td><td>${esc(r.bol)}${r.sec ? `<br><small class="muted" title="Secuencia del movimiento en el kardex">Sec. ${esc(r.sec)}</small>` : ""}</td><td>${esc((r.fecha || "").split("-").reverse().join("/"))}</td>
+    (l.length ? l.map(r => vnsAnul(r) ? `<tr data-vns="${esc(r.id)}" class="vns-anul"><td><b>${esc(r.nv)}</b><br><small class="muted">${esc(r.por || "")}</small></td><td><b>${esc(r.bol)}</b></td><td>${esc((r.fecha || "").split("-").reverse().join("/"))}</td>
+      <td colspan="2"><b>🚫 Nota de venta ANULADA</b> <small>(no se busca en el kardex ni cuenta como venta sin stock)</small>${/^ANULAD/i.test(String(r.bol || "").trim()) ? "" : `<br><button type="button" class="btn-link" data-vanul="0">↩ quitar «anulada»</button>`}</td>
+      <td><textarea data-vco rows="2">${esc(r.com || "")}</textarea></td><td><button type="button" class="ab-x" data-vdel title="Quitar">✕</button></td></tr>` : `<tr data-vns="${esc(r.id)}"><td><b>${esc(r.nv)}</b><br><small class="muted">${esc(r.por || "")}</small></td><td>${esc(r.bol)}${r.sec ? `<br><small class="muted" title="Secuencia del movimiento en el kardex">Sec. ${esc(r.sec)}</small>` : ""}</td><td>${esc((r.fecha || "").split("-").reverse().join("/"))}</td>
       <td>${r.estado === "ok" ? (r.items || []).map(it => `<div class="vns-it"><b>${esc(it.n || it.cod)}</b> <small class="muted">${esc(it.cod)} · ${nf(it.q)} u · salió de ${esc(corto(it.alm || ""))} · ${esc(String(it.fecha || "").slice(0, 16))}${it.manual ? " · ✍️ agregado a mano" : ""}</small></div>`).join("") + (r.aviso ? `<small class="muted">🔎 ${esc(r.aviso)}</small>` : "")
         : r.estado === "nohay" ? `<span class="rojo-t">🔎 No se encontró esa boleta en el kardex</span> <small class="muted">(se buscó por serie y también solo por el número${r.mesesB ? " · meses " + esc(r.mesesB) : ""}${r.corte ? " · el kardex guardado llega hasta el " + esc(r.corte.slice(0, 16)) : ""})</small><details class="vns-man"><summary class="btn-link">✍️ agregar el producto a mano</summary><input data-vmc placeholder="código" size="7"> <input data-vmq type="number" min="0" step="any" placeholder="cant." style="width:70px"> <button type="button" class="btn-link" data-vman>+ agregar y estudiar</button></details>` : r.estado === "error" ? `<span class="rojo-t">Error: ${esc(r.err || "")}</span>` : '<span class="muted">buscando en el kardex…</span>'}
-        ${r.estado !== "ok" || !r.items?.length ? `<br><button type="button" class="btn-link" data-vre>↻ volver a buscar</button>` : ""}</td>
+        ${r.estado !== "ok" || !r.items?.length ? `<br><button type="button" class="btn-link" data-vre>↻ volver a buscar</button>` : ""} <button type="button" class="btn-link rojo-t" data-vanul="1">🚫 marcar anulada</button></td>
       <td>${(r.items || []).map((it, i) => `<div class="vns-it"><select data-vca="${i}">${Object.entries(VNS_CAUSAS).filter(([k]) => k !== "nohay").map(([k, [ic, t]]) => `<option value="${k}"${vnsCausaDe(it) === k ? " selected" : ""}>${ic} ${esc(t)}${it.causa === k ? " (sistema)" : ""}</option>`).join("")}</select><br><small class="muted">${esc(it.det || "")}</small></div>`).join("") || (r.estado === "nohay" ? vnsCausaTxt("nohay") : "")}</td>
       <td><textarea data-vco rows="2">${esc(r.com || "")}</textarea></td><td><button type="button" class="ab-x" data-vdel title="Quitar">✕</button></td></tr>`).join("")
       : '<tr class="vacia"><td colspan="7">Todavía no hay notas de venta de esta sucursal en estas fechas.</td></tr>') + "</tbody>"; }
-function vnsPintarCons() { const l = vnsPeriodo(), its = l.flatMap(r => r.estado === "nohay" ? [{ r, it: { causa: "nohay" } }] : (r.items || []).map(it => ({ r, it }))), cu = k => its.filter(x => vnsCausaDe(x.it) === k).length;
-  $("vnsRes").innerHTML = [[nf(l.length), "notas de venta"], ...Object.keys(VNS_CAUSAS).map(k => [nf(cu(k)), VNS_CAUSAS[k].join(" ")])].filter(([n], i) => i === 0 || n !== "0").map(([b, t]) => `<div class="card ent-card"><b>${b}</b><small>${esc(t)}</small></div>`).join("");
+function vnsPintarCons() { const lA = vnsPeriodo(), l = lA.filter(r => !vnsAnul(r)), its = l.flatMap(r => r.estado === "nohay" ? [{ r, it: { causa: "nohay" } }] : (r.items || []).map(it => ({ r, it }))), cu = k => its.filter(x => vnsCausaDe(x.it) === k).length;
+  $("vnsRes").innerHTML = [[nf(l.length), "notas de venta"], ...(lA.length > l.length ? [[nf(lA.length - l.length), "🚫 anuladas (no cuentan)"]] : []), ...Object.keys(VNS_CAUSAS).map(k => [nf(cu(k)), VNS_CAUSAS[k].join(" ")])].filter(([n], i) => i === 0 || n !== "0").map(([b, t]) => `<div class="card ent-card"><b>${b}</b><small>${esc(t)}</small></div>`).join("");
   const sucs = [...new Set(l.map(r => r.suc))].sort(), ks = Object.keys(VNS_CAUSAS).filter(k => cu(k));
   $("vnsTabla").innerHTML = `<thead><tr><th>Sucursal</th><th class="der">Notas de venta</th><th>Seguimiento</th>${ks.map(k => `<th class="der" title="${esc(VNS_CAUSAS[k][1])}">${VNS_CAUSAS[k][0]}<br><small>${esc(VNS_CAUSAS[k][1])}</small></th>`).join("")}</tr></thead><tbody>` +
     (sucs.length ? sucs.map(f => { const lf = l.filter(r => r.suc === f), h = vnsHuecos((S.vns.l || []).filter(r => r.suc === f)), x = its.filter(z => z.r.suc === f);
@@ -3024,12 +3028,17 @@ function vnsPintarCons() { const l = vnsPeriodo(), its = l.flatMap(r => r.estado
   $("vnsSeg").innerHTML = top.size ? `<b>Productos que más se vendieron sin tener stock:</b><ul class="vns-top">${[...top.values()].sort((a, b) => b.nv - a.nv || b.q - a.q).slice(0, 15).map(t => `<li><b>${esc(t.n || t.c)}</b> <small class="muted">${esc(t.c)}</small> · ${nf(t.nv)} nota${t.nv > 1 ? "s" : ""} · ${nf(Math.round(t.q * 10) / 10)} u · ${esc([...t.sucs].join(", "))} · ${[...t.ca].map(([c, n]) => `${VNS_CAUSAS[c]?.[0] || ""}${n}`).join(" ")}</li>`).join("")}</ul>` : ""; }
 $("vnsModo").addEventListener("click", e => { const b = e.target.closest("[data-vnsm]"); if (b) { S.vns.modo = b.dataset.vnsm; pintarVns(); } });
 ["vnsSuc", "vnsDe", "vnsHa"].forEach(id => $(id).addEventListener("change", pintarVns));
-$("vnsAdd").addEventListener("click", async () => { const suc = $("vnsSuc").value, nv = $("vnsNv").value.trim(), bol = $("vnsBol").value.trim().toUpperCase(), fecha = $("vnsFe").value;
-  if (!suc) return toast("Elija la sucursal."); if (!nv || !bol) return toast("Escriba el N° de la nota de venta y el N° de la boleta.");
+$("vnsAdd").addEventListener("click", async () => { const suc = $("vnsSuc").value, nv = $("vnsNv").value.trim(), anu = $("vnsAnu").checked || /^ANULAD/i.test($("vnsBol").value.trim()), bol = anu ? "ANULADO" : $("vnsBol").value.trim().toUpperCase(), fecha = $("vnsFe").value;
+  if (!suc) return toast("Elija la sucursal."); if (!nv || !bol) return toast("Escriba el N° de la nota de venta y el N° de la boleta (o marque «Anulada»).");
   if ((S.vns.l || []).some(r => r.suc === suc && String(r.nv).trim() === nv)) return toast(`La nota de venta ${nv} de ${corto(suc)} ya está registrada.`);
-  const ref = doc(collection(db, "notas_venta")), r = { suc, nv, bol, fecha, com: $("vnsCom").value.trim(), por: S.perfil?.nombre || S.perfil?.usuario || "", porUid: S.perfil?.uid || "", creado: new Date().toISOString(), estado: "buscando", items: [] };
-  try { await setDoc(ref, r); $("vnsNv").value = ""; $("vnsBol").value = ""; $("vnsCom").value = ""; $("vnsNv").focus(); toast("Registrada. Buscando la boleta en el kardex…"); vnsBuscar({ ...r, id: ref.id }); } catch (e) { avisar(e); } });
+  const ref = doc(collection(db, "notas_venta")), r = { suc, nv, bol, fecha, com: $("vnsCom").value.trim(), por: S.perfil?.nombre || S.perfil?.usuario || "", porUid: S.perfil?.uid || "", creado: new Date().toISOString(), estado: anu ? "anulado" : "buscando", items: [] };
+  try { await setDoc(ref, r); $("vnsNv").value = ""; $("vnsBol").value = ""; $("vnsCom").value = ""; $("vnsAnu").checked = false; $("vnsBol").disabled = false; $("vnsNv").focus();
+    if (anu) toast("Registrada como ANULADA."); else { toast("Registrada. Buscando la boleta en el kardex…"); vnsBuscar({ ...r, id: ref.id }); } } catch (e) { avisar(e); } });
+$("vnsAnu").addEventListener("change", e => { $("vnsBol").disabled = e.target.checked; if (e.target.checked) $("vnsBol").value = "ANULADO"; else if (/^ANULAD/i.test($("vnsBol").value)) $("vnsBol").value = ""; });
 $("vnsTabla").addEventListener("click", async e => { const tr = e.target.closest("[data-vns]"); if (!tr) return; const r = (S.vns.l || []).find(x => x.id === tr.dataset.vns); if (!r) return;
+  const an = e.target.closest("[data-vanul]");
+  if (an) { if (an.dataset.vanul === "1") { if (!confirm(`¿Marcar la nota de venta ${r.nv} como ANULADA?`)) return; setDoc(doc(db, "notas_venta", r.id), { estado: "anulado", items: [], anuladaPor: S.perfil?.nombre || S.perfil?.usuario || "", anuladaF: new Date().toISOString() }, { merge: true }).catch(avisar); }
+    else { await setDoc(doc(db, "notas_venta", r.id), { estado: "buscando" }, { merge: true }).catch(avisar); vnsBuscar({ ...r, estado: "buscando" }); } return; }
   if (e.target.closest("[data-vre]")) { await setDoc(doc(db, "notas_venta", r.id), { estado: "buscando" }, { merge: true }).catch(avisar); vnsBuscar(r); }
   if (e.target.closest("[data-vman]")) { const c = tr.querySelector("[data-vmc]").value.trim(), q = +tr.querySelector("[data-vmq]").value || 1, p = prodCat(c);
     if (!c) return toast("Escriba el código del producto."); if (!p?.n && !S.karProd?.[c]) return toast("Ese código no está en el catálogo.");
@@ -3046,10 +3055,10 @@ $("vnsReg").addEventListener("keydown", e => { const l = ["vnsSuc", "vnsNv", "vn
   if (!k) return; e.preventDefault(); if (k === 1 && i === l.length - 1) return $("vnsAdd").click(); const n = l[Math.max(0, i + k)]; n.focus(); n.select?.(); });
 $("vnsXls").addEventListener("click", () => { const l = vnsPeriodo(); if (!l.length) return toast("No hay notas de venta en estas fechas.");
   excelDe(l.flatMap(r => (r.items?.length ? r.items : [{}]).map(it => ({ Sucursal: corto(r.suc), "N° nota de venta": r.nv, "N° boleta": r.bol, "Secuencia (kardex)": it.sec || r.sec || "", Fecha: r.fecha, "Código": it.cod || "", Producto: it.n || "", Cantidad: it.q ?? "", "Salió de": it.alm ? corto(it.alm) : "",
-    "¿Por qué no tenía?": r.estado === "nohay" ? VNS_CAUSAS.nohay[1] : it.cod ? VNS_CAUSAS[vnsCausaDe(it)]?.[1] || "" : "", "Detalle": it.det || "", Comentario: r.com || "", "Registró": r.por || "" }))), "Notas de venta", "ventas_sucursales"); });
+    "¿Por qué no tenía?": vnsAnul(r) ? "ANULADA" : r.estado === "nohay" ? VNS_CAUSAS.nohay[1] : it.cod ? VNS_CAUSAS[vnsCausaDe(it)]?.[1] || "" : "", "Detalle": it.det || "", Comentario: r.com || "", "Registró": r.por || "" }))), "Notas de venta", "ventas_sucursales"); });
 // para Daniel Abastecimiento: lo vendido con nota de venta en los últimos 90 días, por sucursal|producto
 function vnsDemanda(f) { const d = fLoc(new Date(Date.now() - 90 * 864e5)).slice(0, 10), m = new Map();
-  for (const r of S.vns.l || []) if (r.suc === f && (r.fecha || "") >= d) for (const it of r.items || []) { const x = m.get(it.cod) || m.set(it.cod, { n: 0, q: 0, ca: new Map() }).get(it.cod); x.n++; x.q += +it.q || 0; const c = vnsCausaDe(it); x.ca.set(c, (x.ca.get(c) || 0) + 1); }
+  for (const r of S.vns.l || []) if (r.suc === f && (r.fecha || "") >= d && !vnsAnul(r)) for (const it of r.items || []) { const x = m.get(it.cod) || m.set(it.cod, { n: 0, q: 0, ca: new Map() }).get(it.cod); x.n++; x.q += +it.q || 0; const c = vnsCausaDe(it); x.ca.set(c, (x.ca.get(c) || 0) + 1); }
   return m; }
 /* ===================== LOTES Y VENCIMIENTOS =====================
    El reporte «Stock Productos por Laboratorio Lotes» (Código, Descripción, C-Lab, C-Lote, F-Vencimiento, Stk-E, Stk-F) se guarda en
