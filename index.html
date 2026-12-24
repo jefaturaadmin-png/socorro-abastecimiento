@@ -826,11 +826,11 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
     <div class="wrap ancho">
       <div class="lh"><div><h1>Psicotrópicos</h1></div></div>
       <div class="filtros sg-fil">
-        <label class="btn primario" for="psF">⬆ Subir kardex de psicotrópicos (Excel)</label><input type="file" id="psF" accept=".xls,.xlsx" hidden>
         <label class="filtro">Año <select id="psAnio"></select></label>
         <label class="filtro">Trimestre <select id="psTri"><option value="1">I (ene–mar)</option><option value="2">II (abr–jun)</option><option value="3">III (jul–set)</option><option value="4">IV (oct–dic)</option></select></label>
         <button class="btn" type="button" id="psXls"><svg width="18" height="18"><use href="#i-bajar"/></svg>Excel del balance</button>
-        <button class="btn" type="button" id="psPdf">🖨 Imprimir / PDF</button>
+        <button class="btn primario" type="button" id="psPdf">🖨 Reportes en PDF</button>
+        <button class="btn" type="button" id="psRe">↻ Volver a leer del kardex</button>
       </div>
       <p class="muted" id="psEst"></p>
       <div class="seg pd-seg" id="psTabs" style="margin-bottom:10px"><button type="button" data-pst="bal" class="act">Cuadro de balance</button><button type="button" data-pst="ing">Sustento de ingresos</button><button type="button" data-pst="egr">Sustento de egresos</button><button type="button" data-pst="doc">Facturas y guías a adjuntar</button><button type="button" data-pst="prod">⚙ Productos</button><button type="button" data-pst="dest">⚙ Destinos</button><button type="button" data-pst="cfg">⚙ Datos del reporte</button></div>
@@ -1021,6 +1021,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612240400"></script>
+<script type="module" src="app.js?v=202612240500"></script>
 </body>
 </html>
