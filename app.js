@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612240300";
+const VERSION_PROY = "202612240400";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -84,6 +84,7 @@ const VISTAS = [
   { id: "ventassuc", nombre: "Ventas sucursales", vista: "vVns", c: "suc", ic: "i-lista", desc: "Notas de venta de las sucursales (vendieron sin tener stock): se busca la boleta en el kardex, por qué no tenía y el seguimiento del correlativo" },
   { id: "dabastecimiento", nombre: "Daniel Abastecimiento", vista: "vDab", c: "suc", ic: "i-lista", desc: "Reposición por reportes + Planificador, en automático: reporte, módulo de la sucursal, planificador, urgencias y notas juntos; el sistema recomienda y usted decide" },
   { id: "planificador", nombre: "Planificador inteligente (prueba)", vista: "vPlan", c: "est", ic: "i-grafico", desc: "Cómo trabajan RELEX o Slimstock con sus datos: clasificación ABC/XYZ, el mejor pronóstico, venta perdida por quiebre, colchón según la variación, aprende de urgencias y correcciones, y reparto por riesgo. No cambia nada" },
+  { id: "psicotropicos", nombre: "Psicotrópicos", vista: "vPsi", c: "kar", ic: "i-lista", desc: "Balance trimestral de psicotrópicos con el kardex: cuadro de balance, sustento de ingresos y egresos, reporte e índice de facturas y guías (Excel y PDF)" },
   { id: "lotes", nombre: "Lotes y vencimientos", vista: "vLot", c: "kar", ic: "i-lista", desc: "Subir el reporte de lotes: lote y vencimiento de cada producto con su auxiliar, y el Excel por auxiliar" },
   { id: "segurg", nombre: "Seguimiento de urgencias", vista: "vSeg", c: "suc", ic: "i-lista", desc: "Cada pedido de urgencia contra lo que le llegó a la sucursal (kardex): atendido, parcial o falta atender" },
   { id: "rebates", nombre: "Rebates por factura", vista: "vReb", c: "comp", ic: "i-lista", desc: "Lo comprado por factura y laboratorio (del kardex) y el rebate de cada uno" },
@@ -402,13 +403,14 @@ function pintarNav() {
 }
 $("nav").addEventListener("click", e => { const b = e.target.closest("[data-ir]"); if (b) ir(b.dataset.ir); });
 
-function mostrar(id) { ["vLogin", "vClave", "vInicio", "vQuimico", "vAdmin", "vUsuarios", "vProy", "vComp", "vMapa", "vEst", "vSuc", "vFalt", "vAten", "vPed", "vEval", "vCompL", "vNue", "vEnt", "vFlujo", "vFlued", "vRutas", "vDrog", "vSucx", "vInd", "vKar", "vFicha", "vRep", "vKmov", "vReb", "vSeg", "vLot", "vLoc", "vPlan", "vDab", "vVns"].forEach(v => $(v).hidden = v !== id); }
+function mostrar(id) { ["vLogin", "vClave", "vInicio", "vQuimico", "vAdmin", "vUsuarios", "vProy", "vComp", "vMapa", "vEst", "vSuc", "vFalt", "vAten", "vPed", "vEval", "vCompL", "vNue", "vEnt", "vFlujo", "vFlued", "vRutas", "vDrog", "vSucx", "vInd", "vKar", "vFicha", "vRep", "vKmov", "vReb", "vSeg", "vLot", "vLoc", "vPlan", "vDab", "vVns", "vPsi"].forEach(v => $(v).hidden = v !== id); }
 function ir(vista) {
   // La proyección se carga la primera vez que se abre (es pesada y solo la usa el administrador).
   if (vista === "vProy" && !$("proyFrame").src) $("proyFrame").src = "proyeccion.html?v=" + VERSION_PROY;
   if (vista === "vKar" && !$("karFrame").src) $("karFrame").src = "proyeccion.html?solo=kar&v=" + VERSION_PROY;
   if (vista === "vSeg") setTimeout(pintarSeg, 0);
   if (vista === "vLot") setTimeout(pintarLot, 0);
+  if (vista === "vPsi") setTimeout(pintarPsi, 0);
   if (vista === "vLoc") setTimeout(pintarLoc, 0);
   if (vista === "vPlan") setTimeout(pintarPlan, 0);
   if (vista === "vDab") setTimeout(pintarDab, 0);
@@ -6114,3 +6116,207 @@ $("ruGrupos").addEventListener("change", e => {
   else if (e.target.matches("[data-gm]")) { g.modelo = e.target.value; calcRutas(); }
   ruGuardar();
 });
+
+// ═════════ PSICOTRÓPICOS: balance trimestral para DIGEMID/DIRESA (DROG-PS-01, PS-05, PS-03, reporte e índice de documentos) ═════════
+// Datos: kardex de droguería filtrado por psicotrópicos (Excel «Psicotrópicos»), guardado por trimestre en proy_config/psico_mov_<AAAA>T<n>.
+// La ficha de cada producto (descripción, registro sanitario, forma farmacéutica, unidades por caja), los destinos y los datos del
+// reporte se guardan en proy_config/psico_cfg (los pone el usuario: nada de eso está en el código).
+S.ps = { cfg: null, mov: new Map(), tab: "bal", cargando: false };
+const PS_ROM = ["", "I", "II", "III", "IV"], PS_MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "setiembre", "octubre", "noviembre", "diciembre"];
+const psK = f => `${f.slice(0, 4)}T${Math.floor((+f.slice(5, 7) - 1) / 3) + 1}`;
+const psRango = (y, t) => [`${y}-${String((t - 1) * 3 + 1).padStart(2, "0")}-01`, `${y}-${String(t * 3).padStart(2, "0")}-31 99`];
+const psFe = f => f ? `${+f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}` : "";
+function psFactor(n) { const s = String(n || "").toUpperCase();
+  const m = /X\s*(\d+)\s*(?:TAB|COMP?|CAP|GRAG|AMP|PARCHE|SOB|FAR|$|\(|\s)/.exec(s.replace(/\d+(?:[.,]\d+)?\s*(MG|MCG|ML|G)\b/g, " "));
+  if (/ML|GOTA|JBE|JARABE|SUSP|SOL\b/.test(s) && !/AMP|PARCHE|TAB|CAP/.test(s)) return 1; return m ? +m[1] || 1 : 1; }
+function psFF(n) { const s = String(n || "").toUpperCase();
+  return /PARCHE/.test(s) ? "PARCHE" : /AMP/.test(s) ? "AMP" : /GOTA/.test(s) ? "GOTAS" : /JBE|JARABE/.test(s) ? "JBE" : /SUSP/.test(s) ? "SUSP" : /CAP/.test(s) ? "CAPS" : /SUBL/.test(s) ? "TAB SUBL" : /TAB|COM|GRAG/.test(s) ? "TAB" : /ML/.test(s) ? "FCO" : ""; }
+const psProd = c => { const p = S.ps.cfg?.prod?.[c] || {}, n = S.ps.nom?.get(c) || prodCat(c)?.n || c;
+  return { d: p.d || n, rs: p.rs || "", ff: p.ff || psFF(n), f: +p.f || psFactor(n), fAuto: !+p.f, n }; };
+const psDest = (de, di) => { const x = S.ps.cfg?.dest?.[de] || {}, c = S.ps.cfg || {};
+  return { rs: x.rs || (/^FS SOCORRO/i.test(de) ? c.rsGrupo || c.razon || de : de), ruc: x.ruc || (/^FS SOCORRO/i.test(de) ? c.ruc || "" : ""), dir: x.dir || di || "" }; };
+// clasificación del movimiento
+const psTipo = r => /^CARGO COMPRA/i.test(r.t) ? "compra" : /^CARGO/i.test(r.t) ? "ingO" : /^DESCARGO/i.test(r.t) ? (/DEVOL|AJUSTE/i.test(r.t) || /CANJE/i.test(r.de || "") ? "egrO" : "venta") : "";
+const psDoc = r => [r.se, r.dc].filter(x => x !== "" && x != null).join("-").toUpperCase();
+
+function escucharPsico() { if (S.psSub) return; S.psSub = true;
+  S.subs.push(onSnapshot(doc(db, "proy_config", "psico_cfg"), async d => { S.ps.cfg = d.exists() ? d.data() : {}; await psCargarMov(); if (S.vista === "vPsi") pintarPsi(); },
+    e => { S.psSub = false; $("psEst").textContent = textoError(e); }));
+  S.subs.push(() => { S.psSub = false; }); }
+async function psCargarMov(forzar) { for (const K of S.ps.cfg?.trims || []) if (forzar || !S.ps.mov.has(K)) {
+    const d = await getDoc(doc(db, "proy_config", `psico_mov_${K}`)).catch(() => null); S.ps.mov.set(K, d?.exists() ? JSON.parse(d.data().filas || "[]") : []); }
+  S.ps.nom = new Map(); for (const l of S.ps.mov.values()) for (const r of l) S.ps.nom.set(r.c, r.n); }
+
+async function psLeerExcel(a) { await psXlsxEstilo(); const X = window.XLSX;
+  const wb = X.read(await a.arrayBuffer(), { cellDates: true }), f = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: true });
+  const hi = f.findIndex(r => r.some(v => /^cod\s*prod/i.test(String(v).trim()))); if (hi < 0) throw new Error("no se encontró la fila de títulos (Fecha, Sec, Cod Prod, Producto, Tipo_Mov…)");
+  const H = f[hi].map(v => norm(String(v)).replace(/[^A-Z0-9]/g, "")), col = (...k) => { for (const x of k) { const i = H.indexOf(x); if (i >= 0) return i; } return -1; };
+  const C = { f: col("FECHA"), s: col("SEC"), c: col("CODPROD"), n: col("PRODUCTO"), t: col("TIPOMOV"), pv: col("PROVEEDOR"), pr: col("RUCPROV"), de: col("DESTINO"), di: col("DIRECCION"),
+    i: col("STKINIE"), in: col("INGE"), li: col("LOTEINGRESO"), sa: col("SALIDAE"), ls: col("LOTESALIDA"), fi: col("STKFINE"), se: col("SERIE"), dc: col("DOCUMENTO"), fd: col("FECDOC") };
+  for (const k of ["f", "c", "t", "in", "sa"]) if (C[k] < 0) throw new Error(`falta la columna ${{ f: "Fecha", c: "Cod Prod", t: "Tipo_Mov", in: "Ing_E", sa: "Salida_E" }[k]}`);
+  const fx = v => v instanceof Date ? fLoc(v).replace("T", " ").slice(0, 19) : String(v || "").trim(), tx = (r, k) => C[k] < 0 ? "" : String(r[C[k]] ?? "").trim(), nu = (r, k) => C[k] < 0 ? 0 : +r[C[k]] || 0;
+  const out = []; for (const r of f.slice(hi + 1)) { const c = tx(r, "c"); if (!c || !tx(r, "t")) continue;
+    out.push({ f: fx(r[C.f]), s: tx(r, "s"), c: c.replace(/\.0$/, "").padStart(5, "0"), n: tx(r, "n"), t: tx(r, "t").replace(/\s+/g, " "), pv: tx(r, "pv"), pr: tx(r, "pr").replace(/\.0$/, ""), de: tx(r, "de"), di: tx(r, "di"),
+      i: nu(r, "i"), in: nu(r, "in"), li: tx(r, "li"), sa: nu(r, "sa"), ls: tx(r, "ls"), fi: nu(r, "fi"), se: tx(r, "se"), dc: tx(r, "dc").replace(/\.0$/, ""), fd: C.fd < 0 ? "" : fx(r[C.fd]).slice(0, 10) }); }
+  if (!out.length) throw new Error("no tiene movimientos"); return out; }
+async function psSubir(a) { try { $("psEst").textContent = `Leyendo «${a.name}»…`; const l = await psLeerExcel(a), G = new Map();
+    for (const r of l) { if (!/^\d{4}-\d{2}/.test(r.f)) continue; const K = psK(r.f); (G.get(K) || G.set(K, []).get(K)).push(r); }
+    await psCargarMov(true); let nu = 0;
+    for (const [K, rs] of G) { const kk = r => [r.s, r.c, r.li, r.ls, r.in, r.sa, r.i].join("|"), M = new Map((S.ps.mov.get(K) || []).map(r => [kk(r), r])); for (const r of rs) { if (!M.has(kk(r))) nu++; M.set(kk(r), r); }
+      const fil = [...M.values()].sort((a, b) => a.f.localeCompare(b.f) || String(a.s).localeCompare(String(b.s)));
+      await setDoc(doc(db, "proy_config", `psico_mov_${K}`), { filas: JSON.stringify(fil), archivo: a.name, subido: new Date().toISOString(), por: S.perfil?.nombre || S.perfil?.usuario || "" }); S.ps.mov.set(K, fil); }
+    const trims = [...new Set([...(S.ps.cfg?.trims || []), ...G.keys()])].sort();
+    await setDoc(doc(db, "proy_config", "psico_cfg"), { trims }, { merge: true });
+    const [y, t] = [...G.keys()].sort().pop().split("T"); $("psAnio").value = y; $("psTri").value = t;
+    toast(`✓ «${a.name}»: ${nf(l.length)} movimientos (${nf(nu)} nuevos) en ${[...G.keys()].map(k => k.replace("T", " · trimestre ")).join(", ")}`);
+  } catch (x) { $("psEst").textContent = ""; toast(`«${a.name}»: ${x.message || x}`); } }
+
+// LIMPIEZA de la cadena de un producto. El Excel repite un movimiento (mismo Sec) una vez por lote: a veces son lotes reales
+// (22 + 2 = 24) y a veces la fila está duplicada. Se queda con las filas cuya suma explica el cambio de stock hasta el siguiente
+// movimiento. Además, un DESCARGO que vuelve a sumar (anulación) borra la guía que anula.
+function psCadena(l) { const G = []; for (const r of l) { const g = G[G.length - 1]; if (g && g.s === r.s && g.f.slice(0, 16) === r.f.slice(0, 16)) g.l.push(r); else G.push({ s: r.s, f: r.f, l: [r] }); }
+  const net = r => (+r.in || 0) - (+r.sa || 0), al = [];
+  for (let i = 0; i < G.length; i++) { const g = G[i], ini = +g.l[0].i || 0, nx = G[i + 1]; g.ini = ini;
+    if (g.l.length > 1 && nx) { const d = (+nx.l[0].i || 0) - ini, tot = g.l.reduce((s, r) => s + net(r), 0);
+      if (Math.abs(tot - d) > 1e-6 && g.l.length <= 12) { let ok = null; for (let m = 1; m < 1 << g.l.length && !ok; m++) { const sub = g.l.filter((_, k) => m >> k & 1); if (Math.abs(sub.reduce((s, r) => s + net(r), 0) - d) < 1e-6) ok = sub; }
+        if (ok) g.l = ok; } }
+    g.fin = ini + g.l.reduce((s, r) => s + net(r), 0);
+    if (nx && Math.abs((+nx.l[0].i || 0) - g.fin) > 1e-6) al.push({ f: nx.f, de: g.fin, a: +nx.l[0].i || 0 }); }
+  const rows = G.flatMap(g => g.l.map(r => ({ ...r, gIni: g.ini })));
+  // anulaciones: DESCARGO con ingreso → quita la salida anterior del mismo documento y cantidad
+  for (const r of rows) if (/^DESCARGO/i.test(r.t) && r.in > 0 && !r.sa) { const o = rows.find(x => !x.anul && x !== r && x.c === r.c && /^DESCARGO/i.test(x.t) && x.sa === r.in && psDoc(x) === psDoc(r) && x.f <= r.f)
+    || rows.find(x => !x.anul && x !== r && x.c === r.c && /^DESCARGO/i.test(x.t) && x.sa === r.in && x.f <= r.f && x.f >= r.f.slice(0, 10).replace(/-\d\d$/, "-01"));
+    if (o) { r.anul = true; o.anul = true; o.anulPor = psDoc(r); } }
+  return { G, rows, al }; }
+// BALANCE del trimestre: por producto, en UNIDADES (caja × unidades por caja)
+function psCalc(y, t) { const [ini, fin] = psRango(y, t), todas = [...S.ps.mov.values()].flat().sort((a, b) => a.f.localeCompare(b.f) || String(a.s).localeCompare(String(b.s)));
+  const P = new Map(); for (const r of todas) (P.get(r.c) || P.set(r.c, []).get(r.c)).push(r);
+  const bal = [], ing = [], egr = [];
+  for (const [c, l0] of P) { const pr = psProd(c), F = pr.f, { G, rows, al } = psCadena(l0), gA = G.filter(g => g.f < ini), gD = G.filter(g => g.f >= ini && g.f <= fin);
+    const ant = (gA.length ? gA[gA.length - 1].fin : gD.length ? gD[0].ini : 0) * F; if (!gD.length && !ant) continue;
+    const b = { c, ...pr, ant, compra: 0, ingO: 0, venta: 0, egrO: 0, act: (gD.length ? gD[gD.length - 1].fin : gA[gA.length - 1].fin) * F, al: al.filter(a => a.f >= ini && a.f <= fin) };
+    for (const r of rows) { if (r.f < ini || r.f > fin || r.anul) continue; const k = psTipo(r); if (!k) continue;
+      const esI = k === "compra" || k === "ingO", q = (esI ? r.in - r.sa : r.sa - r.in) * F; if (!q) continue; b[k] += q;
+      if (esI) ing.push({ r, p: pr, q, k }); else egr.push({ r, p: pr, q, k, d: psDest(r.de, r.di) }); }
+    b.dif = Math.round((b.ant + b.compra + b.ingO - b.venta - b.egrO - b.act) * 100) / 100; bal.push(b); }
+  const ord = (a, b) => a.d.localeCompare(b.d); bal.sort(ord);
+  const o2 = (a, b) => a.p.d.localeCompare(b.p.d) || a.r.f.localeCompare(b.r.f); ing.sort(o2); egr.sort(o2);
+  // documentos a adjuntar (copias)
+  const D = { fac: new Map(), nc: new Map(), fs: new Map(), gr: new Map(), aj: new Map() };
+  for (const x of ing) if (x.k === "compra") D.fac.set(psDoc(x.r), x.r); else if (!/AJUSTE/i.test(x.r.t)) D.gr.set(psDoc(x.r), x.r); else D.aj.set(psDoc(x.r), x.r);
+  for (const x of egr) { const k = /DEVOL/i.test(x.r.t) ? "nc" : /AJUSTE/i.test(x.r.t) ? "aj" : /^T/i.test(x.r.se) ? "gr" : "fs"; D[k].set(psDoc(x.r), x.r); }
+  return { bal, ing, egr, D, ini, fin }; }
+
+function psCab(fmt, tit, sub, y, t) { const c = S.ps.cfg || {};
+  return { fmt, tit, sub, izq: [["TRIMESTRE", PS_ROM[t]], ["RAZON SOCIAL", c.razon], ["NOMBRE COMERCIAL", c.nomCom], ["DIRECCION", c.dir], ["DIRECTOR TECNICO", c.dt], ["CELULAR D.T.", c.celDt]],
+    der: [["AÑO", y], ["RUC", c.ruc], ["TELEFONO", c.tel], ["CORREO ELECTRONICO", c.correo]] }; }
+const psTablas = (R, y, t) => {
+  const bal = { cab: psCab("FORMATO DROG-PS-01", "CUADRO DE BALANCE DE PSICOTROPICOS", "DROGUERIAS, ALMACENES", y, t),
+    th: [["N°", "DESCRIPCION DEL PRODUCTO Nombre genérico (comercial) concentración, presentación", "SALDO ANTERIOR", "INGRESOS", "", "EGRESOS", "", "SALDO ACTUAL"], ["", "", "", "COMPRA", "OTROS", "VENTA", "OTROS", ""]],
+    filas: R.bal.map((b, i) => [i + 1, b.d, b.ant, b.compra, b.ingO || "", b.venta, b.egrO || "", b.act]) };
+  const grp = (l, fila, ncol, qi) => { const o = []; let c = null, s = 0; const cierra = () => { if (c != null) { const t = Array(ncol).fill(""); t[1] = "TOTAL"; t[qi] = s; o.push({ tot: true, v: t }); } };
+    for (const x of l) { if (x.r.c !== c) { cierra(); c = x.r.c; s = 0; } s += x.q; o.push({ v: fila(x) }); } cierra(); return o; };
+  const ing = { cab: psCab("FORMATO DROG-PS-05", "SUSTENTO DE INGRESOS DE PSICOTROPICOS", "DROGUERIAS Y ALMACENES", y, t),
+    th: [["FECHA", "DESCRIPCION DEL PRODUCTO Nombre genérico (comercial) concentración", "REGISTRO SANITARIO", "F.F", "LOTE", "CANT (X UNID)", "PROVEEDOR", "RUC", "N° FACTURA"]],
+    filas: grp(R.ing, x => [psFe(x.r.f), x.p.d, x.p.rs, x.p.ff, x.r.li || x.r.ls, x.q, x.k === "compra" ? x.r.pv : x.r.de || x.r.t, x.k === "compra" ? x.r.pr : "", psDoc(x.r)], 9, 5) };
+  const egr = { cab: psCab("FORMATO DROG-PS-03", "SUSTENTO DE EGRESOS DE PSICOTROPICOS", "DROGUERIAS Y ALMACENES", y, t),
+    th: [["FECHA", "DESCRIPCION DEL PRODUCTO (Nombre genérico)", "N° REG SANIT", "F.F", "LOTE", "CANT (X UNID)", "ESTABLECIMIENTO ATENDIDO", "RUC", "DIRECCION", "N° FACTURA / GUÍA"]],
+    filas: grp(R.egr, x => [psFe(x.r.f), x.p.d, x.p.rs, x.p.ff, x.r.ls || x.r.li, x.q, x.q < 0 ? `ANULACIÓN de la ${psDoc(x.r)} (vuelve al stock)` : x.k === "egrO" ? `${x.d.rs}${/DEVOL/i.test(x.r.t) ? " (devolución)" : /AJUSTE/i.test(x.r.t) ? " (ajuste)" : ""}` : x.d.rs, x.d.ruc, x.d.dir, psDoc(x.r)], 10, 5) };
+  return { bal, ing, egr }; };
+function psCarta(y, t) { const c = S.ps.cfg || {}, f = c.fechaRep ? new Date(c.fechaRep + "T12:00") : new Date();
+  return { lema: c.lema || "", num: c.numRep || "", a: c.para || "", asunto: `INFORME DE PSICOTROPICOS ${PS_ROM[t]} TRIMESTRE DEL AÑO ${y}`, asunto2: [c.nomCom || c.razon, c.dir].filter(Boolean).join(" "), at: c.atencion || "",
+    fecha: `${f.getDate()} DE ${PS_MES[f.getMonth()].toUpperCase()} DEL ${f.getFullYear()}`,
+    cuerpo: `Mediante la presente me dirijo a usted, cordialmente para saludarlo y al mismo tiempo informarle el BALANCE DE PSICOTROPICOS correspondiente al ${PS_ROM[t]} TRIMESTRE ${y} de ${c.nomCom || c.razon || ""}, ubicado en ${c.dir || ""}, así mismo se adjunta las copias de facturas correspondientes y copias de guías de remisión.` }; }
+const psIndice = R => [["Facturas (compras)", R.D.fac], ["Notas de crédito (devoluciones al proveedor)", R.D.nc], ["Facturas de salida", R.D.fs], ["Guías de remisión", R.D.gr]]
+  .map(([t, M]) => [t, [...M.values()].sort((a, b) => a.f.localeCompare(b.f)).map(r => ({ doc: psDoc(r), f: psFe(r.f), quien: r.pv || r.de || "" }))]);
+
+function pintarPsi() { if (S.vista !== "vPsi") return; escucharPsico(); if (!S.catalogo.length) cargarCatalogo();
+  const ys = [...new Set((S.ps.cfg?.trims || []).map(k => k.slice(0, 4)))], hoy = new Date();
+  if (!$("psAnio").options.length || ys.some(y => ![...$("psAnio").options].some(o => o.value === y))) { const v = $("psAnio").value; $("psAnio").innerHTML = [...new Set([...ys, String(hoy.getFullYear())])].sort().reverse().map(y => `<option>${y}</option>`).join(""); if (v) $("psAnio").value = v;
+    if (!v && S.ps.cfg?.trims?.length) { const [a, b] = S.ps.cfg.trims[S.ps.cfg.trims.length - 1].split("T"); $("psAnio").value = a; $("psTri").value = b; } }
+  $("psTabs").querySelectorAll("[data-pst]").forEach(b => b.classList.toggle("act", b.dataset.pst === S.ps.tab));
+  if (!S.ps.cfg) { $("psBox").innerHTML = '<p class="muted">Leyendo…</p>'; return; }
+  const y = +$("psAnio").value, t = +$("psTri").value, R = psCalc(y, t), T = psTablas(R, y, t), K = `${y}T${t}`;
+  const nMov = (S.ps.mov.get(K) || []).length, dif = R.bal.filter(b => Math.abs(b.dif) > 0.01 || b.al.length), sinRs = R.bal.filter(b => !b.rs).length, sinD = [...new Set(R.egr.filter(x => !x.d.ruc).map(x => x.r.de))];
+  $("psEst").innerHTML = nMov ? `${PS_ROM[t]} trimestre ${y}: <b>${nf(nMov)}</b> movimientos del kardex · ${nf(R.bal.length)} productos · ${nf(R.ing.length)} ingresos · ${nf(R.egr.length)} egresos` +
+    (dif.length ? ` · <span class="rojo-t">⚠ ${nf(dif.length)} productos para revisar (el stock cambia sin movimiento)</span>` : ' · <span class="verde-t">✓ todos cuadran</span>') +
+    (sinRs ? ` · <span class="rojo-t">${nf(sinRs)} sin registro sanitario</span> (póngalo en «Productos»)` : "") + (sinD.length ? ` · <span class="rojo-t">${nf(sinD.length)} destinos sin RUC</span> (en «Destinos»)` : "")
+    : `No hay movimientos guardados del ${PS_ROM[t]} trimestre ${y}. Suba el Excel de psicotrópicos del kardex (puede ser de uno o varios meses: se juntan por trimestre).`;
+  const tabla = (X, cls = "") => `<div class="tabla-wrap ps-wrap"><table class="tabla ps-t ${cls}"><thead>${X.th.map(r => `<tr>${r.map(h => `<th>${esc(h)}</th>`).join("")}</tr>`).join("")}</thead><tbody>${
+    X.filas.map(f => { const v = f.v || f; return `<tr${f.tot ? ' class="ps-tot"' : ""}>${v.map((x, i) => `<td${typeof x === "number" ? ' class="der"' : ""}>${typeof x === "number" ? nf(x) : esc(x)}</td>`).join("")}</tr>`; }).join("") || `<tr class="vacia"><td colspan="${X.th[0].length}">Sin datos en este trimestre.</td></tr>`}</tbody></table></div>`;
+  const tb = S.ps.tab;
+  if (tb === "bal") $("psBox").innerHTML = tabla(T.bal) + (dif.length ? `<h3 class="rojo-t">⚠ Para revisar</h3><ul>${dif.map(b => `<li><b>${esc(b.d)}</b> (${esc(b.c)}): ${b.al.map(a => `el ${psFe(a.f)} el stock pasa de ${nf(a.de)} a ${nf(a.a)} cajas sin un movimiento que lo explique`).join("; ") || `${nf(b.ant)} + ${nf(b.compra + b.ingO)} − ${nf(b.venta + b.egrO)} ≠ ${nf(b.act)}`}. Revise en el kardex si falta un movimiento.</li>`).join("")}</ul>` : "");
+  else if (tb === "ing") $("psBox").innerHTML = tabla(T.ing);
+  else if (tb === "egr") $("psBox").innerHTML = tabla(T.egr);
+  else if (tb === "doc") $("psBox").innerHTML = `<p class="muted">Copias que hay que adjuntar al balance, en este orden (el sistema no las imprime: se sacan del archivo de facturas y guías).</p>` + psIndice(R).map(([tt, l]) => `<div class="card" style="padding:10px 14px;margin:8px 0"><b>${esc(tt)}</b> <span class="muted">(${nf(l.length)})</span><div class="ps-docs">${l.map(d => `<span title="${esc(d.f + " · " + d.quien)}">${esc(d.doc)}</span>`).join("") || '<span class="muted">ninguna</span>'}</div></div>`).join("");
+  else if (tb === "prod") { const cods = [...new Set([...R.bal.map(b => b.c), ...(S.ps.nom ? S.ps.nom.keys() : [])])].sort((a, b) => psProd(a).d.localeCompare(psProd(b).d));
+    $("psBox").innerHTML = `<p class="muted">Cómo sale cada producto en los formatos. <b>Unid. por caja</b>: el kardex está en cajas y el balance va en unidades (tabletas, ampollas, frascos); si dice «calculado», lo sacó del nombre: revíselo. Se guarda al cambiar.</p>
+      <div class="tabla-wrap ps-wrap"><table class="tabla ps-t"><thead><tr><th>Código</th><th>En el kardex</th><th>Descripción para el reporte (genérico (comercial) concentración presentación)</th><th>Registro sanitario</th><th>F.F.</th><th>Unid. por caja</th></tr></thead><tbody>${cods.map(c => { const p = psProd(c);
+        return `<tr data-psc="${esc(c)}"><td>${esc(c)}</td><td><small>${esc(p.n)}</small></td><td><input data-psp="d" value="${esc(p.d)}" style="width:100%;min-width:320px"></td><td><input data-psp="rs" value="${esc(p.rs)}" placeholder="EE-00000" style="width:110px"${p.rs ? "" : ' class="ps-falta"'}></td><td><input data-psp="ff" value="${esc(p.ff)}" style="width:80px"></td><td><input data-psp="f" type="number" min="1" value="${p.f}" style="width:80px">${p.fAuto ? ' <small class="muted">calculado</small>' : ""}</td></tr>`; }).join("")}</tbody></table></div>`; }
+  else if (tb === "dest") { const M = new Map(); for (const l of S.ps.mov.values()) for (const r of l) if (r.de) M.set(r.de, r.di);
+    $("psBox").innerHTML = `<p class="muted">Establecimiento atendido que sale en el Sustento de egresos. Las «FS SOCORRO …» toman por defecto la razón social y el RUC de «Datos del reporte»; cambie las que sean de otra empresa.</p>
+      <div class="tabla-wrap ps-wrap"><table class="tabla ps-t"><thead><tr><th>Destino (kardex)</th><th>Establecimiento (razón social)</th><th>RUC</th><th>Dirección</th></tr></thead><tbody>${[...M].sort().map(([de, di]) => { const d = psDest(de, di);
+        return `<tr data-psd="${esc(de)}"><td><b>${esc(de)}</b></td><td><input data-psx="rs" value="${esc(d.rs)}" style="width:220px"></td><td><input data-psx="ruc" value="${esc(d.ruc)}" style="width:130px"${d.ruc ? "" : ' class="ps-falta"'}></td><td><input data-psx="dir" value="${esc(d.dir)}" style="width:100%;min-width:300px"></td></tr>`; }).join("")}</tbody></table></div>`; }
+  else if (tb === "cfg") { const c = S.ps.cfg || {}, F = [["razon", "Razón social"], ["nomCom", "Nombre comercial"], ["ruc", "RUC"], ["dir", "Dirección"], ["dt", "Director técnico (Q.F.)"], ["celDt", "Celular D.T."], ["tel", "Teléfono"], ["correo", "Correo electrónico"], ["rl", "Representante legal"], ["rsGrupo", "Razón social de las sucursales FS SOCORRO (egresos)"],
+      ["lema", "Nombre del año (encabezado del reporte)"], ["numRep", "N° de reporte (ej. 003-2026 FSSOCSAC)"], ["para", "A (destinatario)"], ["atencion", "Atención"], ["fechaRep", "Fecha del reporte", "date"]];
+    $("psBox").innerHTML = `<p class="muted">Se guardan en la base de datos (no en el código) y salen en el encabezado de los formatos y en el reporte. Se guardan al cambiar.</p><div class="ps-cfg">${F.map(([k, t, ty]) => `<label class="filtro">${esc(t)} <input data-psg="${k}" type="${ty || "text"}" value="${esc(c[k] || "")}"></label>`).join("")}</div>`; }
+}
+// guardar ficha / destinos / datos
+async function psGuardar(campo, val) { try { await setDoc(doc(db, "proy_config", "psico_cfg"), campo, { merge: true }); toast("✓ Guardado"); } catch (e) { avisar(e); } }
+$("psBox").addEventListener("change", e => { const i = e.target, v = i.value.trim();
+  if (i.dataset.psp) { const c = i.closest("[data-psc]").dataset.psc; psGuardar({ prod: { [c]: { [i.dataset.psp]: i.dataset.psp === "f" ? Math.max(1, +v || 1) : v } } }); }
+  else if (i.dataset.psx) { const de = i.closest("[data-psd]").dataset.psd; psGuardar({ dest: { [de]: { [i.dataset.psx]: v } } }); }
+  else if (i.dataset.psg) psGuardar({ [i.dataset.psg]: v }); });
+$("psTabs").addEventListener("click", e => { const b = e.target.closest("[data-pst]"); if (b) { S.ps.tab = b.dataset.pst; pintarPsi(); } });
+["psAnio", "psTri"].forEach(id => $(id).addEventListener("change", pintarPsi));
+$("psF").addEventListener("change", async e => { const a = e.target.files[0]; e.target.value = ""; if (a) await psSubir(a); });
+
+// EXCEL con colores (xlsx-js-style) e IMPRESIÓN / PDF
+async function psXlsxEstilo() { if (window.XLSX?.version && window.XLSX.utils?.book_new && window.__xlsxEstilo) return;
+  await new Promise((ok, mal) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"; s.onload = ok; s.onerror = () => mal(new Error("no se pudo cargar la librería de Excel (revise su internet)")); document.head.appendChild(s); });
+  window.__xlsxEstilo = true; }
+$("psXls").addEventListener("click", async () => { try { await psXlsxEstilo(); const X = window.XLSX, y = +$("psAnio").value, t = +$("psTri").value, R = psCalc(y, t), T = psTablas(R, y, t), wb = X.utils.book_new();
+  const bd = { top: { style: "thin" }, bottom: { style: "thin" }, left: { style: "thin" }, right: { style: "thin" } };
+  const st = { tit: { font: { bold: true, sz: 14 }, alignment: { horizontal: "center" } }, sub: { font: { bold: true, sz: 11 }, alignment: { horizontal: "center" } }, lb: { font: { sz: 10 } },
+    th: { font: { bold: true, color: { rgb: "FFFFFF" }, sz: 10 }, fill: { fgColor: { rgb: "1E4D7B" } }, alignment: { horizontal: "center", vertical: "center", wrapText: true }, border: bd },
+    td: { font: { sz: 10 }, border: bd, alignment: { vertical: "center", wrapText: true } }, tdn: { font: { sz: 10 }, border: bd, alignment: { horizontal: "right" }, numFmt: "#,##0" },
+    tot: { font: { bold: true, sz: 10 }, fill: { fgColor: { rgb: "F2DCDB" } }, border: bd }, totn: { font: { bold: true, sz: 10 }, fill: { fgColor: { rgb: "F2DCDB" } }, border: bd, alignment: { horizontal: "right" }, numFmt: "#,##0" } };
+  const hoja = (X2, anchos, nombre, merges = []) => { const c = X2.cab, A = [], M = [...merges], n = X2.th[0].length, put = (r, s) => A.push(r.map(v => ({ v: v ?? "", t: typeof v === "number" ? "n" : "s", s })));
+    put([c.fmt], st.sub); put([c.tit], st.tit); put([c.sub], st.sub); A.push([]); M.push({ s: { r: 0, c: 0 }, e: { r: 0, c: n - 1 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: n - 1 } }, { s: { r: 2, c: 0 }, e: { r: 2, c: n - 1 } });
+    const mid = Math.max(3, Math.floor(n * 0.6)); for (let i = 0; i < 6; i++) { const r = Array(n).fill({ v: "", t: "s" }), iz = c.izq[i], de = c.der[i];
+      if (iz) r[0] = { v: `${iz[0]}: ${iz[1] ?? ""}`, t: "s", s: st.lb }; if (de) r[mid] = { v: `${de[0]}: ${de[1] ?? ""}`, t: "s", s: st.lb }; A.push(r); }
+    A.push([]); const h0 = A.length; for (const r of X2.th) put(r, st.th);
+    for (const f of X2.filas) { const v = f.v || f; A.push(v.map(x => ({ v: x ?? "", t: typeof x === "number" ? "n" : "s", s: f.tot ? (typeof x === "number" ? st.totn : st.tot) : typeof x === "number" ? st.tdn : st.td }))); }
+    A.push([], [], []); const c2 = S.ps.cfg || {}; const fr = Array(n).fill({ v: "", t: "s" }); fr[1] = { v: "Q.F. DIRECTOR TÉCNICO — FIRMA Y SELLO — N° DE COLEGIATURA" + (c2.dt ? ` (${c2.dt})` : ""), t: "s", s: st.lb }; fr[mid] = { v: "REPRESENTANTE LEGAL — FIRMA Y NOMBRE COMPLETO — SELLO DE LA EMPRESA" + (c2.rl ? ` (${c2.rl})` : ""), t: "s", s: st.lb }; A.push(fr);
+    const ws = X.utils.aoa_to_sheet([]); X.utils.sheet_add_aoa(ws, A); ws["!merges"] = M.map(m => m.h ? { s: { r: h0 + m.s.r, c: m.s.c }, e: { r: h0 + m.e.r, c: m.e.c } } : m); ws["!cols"] = anchos.map(w => ({ wch: w }));
+    ws["!pageSetup"] = { orientation: "landscape" }; X.utils.book_append_sheet(wb, ws, nombre); };
+  const ca = psCarta(y, t), cfg = S.ps.cfg || {}, cr = [[ca.lema ? `"${ca.lema}"` : ""], [], [`REPORTE N° ${ca.num}`], [], ["A", `: ${ca.a}`], ["ASUNTO", `: ${ca.asunto}`], ["", `  ${ca.asunto2}`], ["ATENCIÓN", `: ${ca.at}`], ["FECHA", `: ${ca.fecha}`], [], [ca.cuerpo], [], ["Esperando su atención al presente me suscribo a Ud."], [], [], [], ["Q.F. DIRECTOR TÉCNICO", "", "REPRESENTANTE LEGAL"], [cfg.dt || "", "", cfg.rl || ""], ["FIRMA Y SELLO · N° DE COLEGIATURA", "", "FIRMA Y NOMBRE COMPLETO · SELLO DE LA EMPRESA"]];
+  const wc = X.utils.aoa_to_sheet(cr.map((r, i) => r.map(v => ({ v, t: "s", s: { font: { bold: i < 3 || (i >= 4 && i <= 8 && r.indexOf(v) === 0) || i === 16, sz: 11 }, alignment: { wrapText: i === 10, vertical: "top", horizontal: i < 3 ? "center" : "left" } } }))));
+  wc["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 2 } }, { s: { r: 2, c: 0 }, e: { r: 2, c: 2 } }, { s: { r: 10, c: 0 }, e: { r: 10, c: 2 } }]; wc["!cols"] = [{ wch: 34 }, { wch: 46 }, { wch: 44 }]; wc["!rows"] = cr.map((_, i) => i === 10 ? { hpt: 80 } : {});
+  X.utils.book_append_sheet(wb, wc, "Reporte");
+  hoja(T.bal, [5, 58, 14, 11, 9, 11, 9, 13], "Cuadro de Balance", [{ h: 1, s: { r: 0, c: 3 }, e: { r: 0, c: 4 } }, { h: 1, s: { r: 0, c: 5 }, e: { r: 0, c: 6 } }, ...[0, 1, 2, 7].map(c => ({ h: 1, s: { r: 0, c }, e: { r: 1, c } }))]);
+  hoja(T.ing, [11, 52, 13, 9, 13, 10, 24, 14, 15], "Sustento de Ingresos"); hoja(T.egr, [11, 50, 13, 9, 13, 10, 24, 14, 36, 14], "Sustento de Egresos");
+  const ix = [[{ v: `Copias que se adjuntan — ${PS_ROM[t]} trimestre ${y}`, t: "s", s: st.tit }], []]; for (const [tt, l] of psIndice(R)) { ix.push([{ v: `${tt} (${l.length})`, t: "s", s: st.sub }]); ix.push(["N°", "Documento", "Fecha", "Proveedor / destino"].map(v => ({ v, t: "s", s: st.th }))); l.forEach((d, i) => ix.push([i + 1, d.doc, d.f, d.quien].map(v => ({ v, t: typeof v === "number" ? "n" : "s", s: st.td })))); ix.push([]); }
+  const wi = X.utils.aoa_to_sheet(ix); wi["!cols"] = [{ wch: 6 }, { wch: 18 }, { wch: 12 }, { wch: 40 }]; X.utils.book_append_sheet(wb, wi, "Índice de documentos");
+  X.writeFile(wb, `Balance_psicotropicos_${PS_ROM[t]}_trimestre_${y}.xlsx`); } catch (e) { toast(e.message || String(e)); } });
+
+$("psPdf").addEventListener("click", () => { const y = +$("psAnio").value, t = +$("psTri").value, R = psCalc(y, t), T = psTablas(R, y, t), ca = psCarta(y, t), c = S.ps.cfg || {};
+  const w = window.open("", "_blank"); if (!w) return toast("El navegador bloqueó la ventana: permita las ventanas emergentes.");
+  const firmas = `<div class="firmas"><div><div class="ln"></div>Q.F. DIRECTOR TÉCNICO<br>FIRMA Y SELLO<br>N° DE COLEGIATURA</div><div><div class="ln"></div>REPRESENTANTE LEGAL<br>FIRMA Y NOMBRE COMPLETO<br>SELLO DE LA EMPRESA</div></div>`;
+  const cab = h => `<div class="cab"><div class="fmt">${esc(h.fmt)}</div><div class="tit">${esc(h.tit)}</div><div class="fmt">${esc(h.sub)}</div></div><div class="dat"><div>${h.izq.map(([a, b]) => `<div>${esc(a)}: ${esc(b ?? "")}</div>`).join("")}</div><div>${h.der.map(([a, b]) => `<div>${esc(a)}: ${esc(b ?? "")}</div>`).join("")}</div></div>`;
+  const tab = (X2, extra = "") => `<section class="h">${cab(X2.cab)}<table${extra}><thead>${X2.th.map((r, ri) => `<tr>${r.map((h, i) => X2 === T.bal ? (ri === 0 ? (i === 4 || i === 6 ? "" : `<th${i === 3 || i === 5 ? ' colspan="2"' : ' rowspan="2"'}>${esc(h)}</th>`) : (h ? `<th>${esc(h)}</th>` : "")) : `<th>${esc(h)}</th>`).join("")}</tr>`).join("")}</thead><tbody>${
+    X2.filas.map(f => { const v = f.v || f; return `<tr${f.tot ? ' class="tot"' : ""}>${v.map(x => `<td${typeof x === "number" ? ' class="n"' : ""}>${typeof x === "number" ? x.toLocaleString("es-PE") : esc(x)}</td>`).join("")}</tr>`; }).join("")}</tbody></table>${firmas}</section>`;
+  const ix = psIndice(R).map(([tt, l]) => `<h3>${esc(tt)} (${l.length})</h3><div class="docs">${l.map(d => `<span>${esc(d.doc)}</span>`).join("") || "—"}</div>`).join("");
+  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Balance de psicotrópicos ${PS_ROM[t]} trimestre ${y}</title><style>
+    body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#000;margin:0} section{page-break-after:always;padding:8mm} section:last-child{page-break-after:auto}
+    @page{size:A4 landscape;margin:8mm} @page carta{size:A4 portrait;margin:20mm} .carta{page:carta;font-size:13px;line-height:1.6;padding:10mm 14mm}
+    .carta .lema{text-align:center;font-weight:bold;margin:30px 0} .carta .num{font-weight:bold;text-decoration:underline} .carta table{width:auto} .carta table td{border:0;padding:2px 8px 2px 0;vertical-align:top} .carta hr{margin:18px 0;border:0;border-top:1.5px solid #000}
+    .cab{text-align:center;margin-bottom:6px} .cab .tit{font-size:15px;font-weight:bold} .cab .fmt{font-size:11px} .dat{display:flex;justify-content:space-between;margin:8px 0 10px;font-size:10.5px;line-height:1.5}
+    table{border-collapse:collapse;width:100%} th,td{border:1px solid #444;padding:3px 5px} th{background:#e6ecf3;font-size:10px} td.n{text-align:right} tr.tot td{background:#f2dcdb;font-weight:bold}
+    .firmas{display:flex;justify-content:space-around;margin-top:60px;text-align:center;font-size:10.5px} .firmas .ln{border-top:1px solid #000;width:230px;margin:0 auto 4px}
+    .docs{display:flex;flex-wrap:wrap;gap:4px 14px;margin-bottom:10px} h3{margin:12px 0 4px;font-size:13px} .noimp{position:fixed;top:8px;right:8px} @media print{.noimp{display:none}}
+  </style></head><body><button class="noimp" onclick="print()">🖨 Imprimir / guardar PDF</button>
+  <section class="carta"><div class="lema">${ca.lema ? `"${esc(ca.lema)}"` : ""}</div><p class="num">REPORTE N°${esc(ca.num)}</p><table><tr><td><b>A</b></td><td>: ${esc(ca.a)}</td></tr><tr><td><b>ASUNTO:</b></td><td>: ${esc(ca.asunto)}<br>${esc(ca.asunto2)}</td></tr><tr><td><b>ATENCIÓN</b></td><td>: ${esc(ca.at)}</td></tr><tr><td><b>FECHA</b></td><td>: ${esc(ca.fecha)}</td></tr></table><hr>
+    <p>${esc(ca.cuerpo)}</p><p>Esperando su atención al presente me suscribo a Ud.</p>${firmas}</section>
+  ${tab(T.bal)}${tab(T.ing)}${tab(T.egr)}<section class="h"><div class="cab"><div class="tit">ÍNDICE DE COPIAS QUE SE ADJUNTAN</div><div class="fmt">${PS_ROM[t]} TRIMESTRE ${y} · ${esc(c.nomCom || c.razon || "")}</div></div>${ix}</section>
+  </body></html>`); w.document.close(); });

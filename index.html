@@ -16,7 +16,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 <meta name="application-name" content="Abastecimiento">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:ital,wght@0,400;0,600;0,700;0,800;0,900;1,800;1,900&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612240300">
+<link rel="stylesheet" href="styles.css?v=202612240400">
 </head>
 <body>
   <!-- instalar la página como app en el celular -->
@@ -822,6 +822,21 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
       <section class="card lista"><div class="tabla-wrap sg-wrap"><table class="tabla" id="ltTabla"></table></div></section>
     </div>
   </section>
+  <section id="vPsi" hidden>
+    <div class="wrap ancho">
+      <div class="lh"><div><h1>Psicotrópicos</h1></div></div>
+      <div class="filtros sg-fil">
+        <label class="btn primario" for="psF">⬆ Subir kardex de psicotrópicos (Excel)</label><input type="file" id="psF" accept=".xls,.xlsx" hidden>
+        <label class="filtro">Año <select id="psAnio"></select></label>
+        <label class="filtro">Trimestre <select id="psTri"><option value="1">I (ene–mar)</option><option value="2">II (abr–jun)</option><option value="3">III (jul–set)</option><option value="4">IV (oct–dic)</option></select></label>
+        <button class="btn" type="button" id="psXls"><svg width="18" height="18"><use href="#i-bajar"/></svg>Excel del balance</button>
+        <button class="btn" type="button" id="psPdf">🖨 Imprimir / PDF</button>
+      </div>
+      <p class="muted" id="psEst"></p>
+      <div class="seg pd-seg" id="psTabs" style="margin-bottom:10px"><button type="button" data-pst="bal" class="act">Cuadro de balance</button><button type="button" data-pst="ing">Sustento de ingresos</button><button type="button" data-pst="egr">Sustento de egresos</button><button type="button" data-pst="doc">Facturas y guías a adjuntar</button><button type="button" data-pst="prod">⚙ Productos</button><button type="button" data-pst="dest">⚙ Destinos</button><button type="button" data-pst="cfg">⚙ Datos del reporte</button></div>
+      <section class="card lista" id="psBox" style="padding:12px"></section>
+    </div>
+  </section>
   <section id="vVns" hidden>
     <div class="wrap ancho">
       <div class="lh"><div><h1>Ventas sucursales</h1></div></div>
@@ -1006,6 +1021,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612240300"></script>
+<script type="module" src="app.js?v=202612240400"></script>
 </body>
 </html>

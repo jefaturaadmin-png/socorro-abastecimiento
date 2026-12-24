@@ -26,7 +26,7 @@ service cloud.firestore {
     // Usuario de una sucursal o de droguería: tiene su propio módulo (solo lectura de los datos de la proyección).
     function conSucursal() { return conPerfil() && perfil().get('farmacia', '') != ''; }
     function leeProy() { return conPerfil() && (rol() == 'admin' || perfil().get('farmacia', '') != ''
-      || perfil().get('vistas', []).hasAny(vistasProy().concat(['kmov', 'rebates', 'segurg', 'lotes', 'localnuevo', 'ventassuc']))); }
+      || perfil().get('vistas', []).hasAny(vistasProy().concat(['kmov', 'rebates', 'segurg', 'lotes', 'localnuevo', 'ventassuc', 'psicotropicos']))); }
     // Quién puede publicar las listas para las sucursales (desde Atención a sucursales o al subir el kardex).
     function publica() { return tieneVista('sucursales') || tieneVista('kardex'); }
     // Cierre del ingreso de información que programa el administrador en el usuario:
@@ -99,7 +99,8 @@ service cloud.firestore {
       || (exists(/databases/$(database)/documents/proy_config/clasificacion) && get(/databases/$(database)/documents/proy_config/clasificacion).data.asset == id)); }
     match /proy_config/{id} {
       allow read: if leeProy() || (id in ['maestro', 'clasificacion'] && conPerfil());
-      allow write: if verProy() || (id == 'rebates' && tieneVista('rebates')) || (id in ['lotes', 'auxlab'] && tieneVista('lotes'));
+      allow write: if verProy() || (id == 'rebates' && tieneVista('rebates')) || (id in ['lotes', 'auxlab'] && tieneVista('lotes'))
+        || ((id == 'psico_cfg' || id.matches('psico_mov_[0-9]{4}T[1-4]')) && tieneVista('psicotropicos'));
     }
     match /proy_meses/{id} { allow read: if leeProy(); allow write: if verProy(); }
     match /proy_elecciones/{id} { allow read: if leeProy(); allow write: if verProy(); }
