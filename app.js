@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612240100";
+const VERSION_PROY = "202612240300";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2999,9 +2999,10 @@ function pintarVns() {
     $("vnsSuc").innerHTML = '<option value="">Elija la sucursal…</option>' + l.map(f => `<option value="${esc(f)}">${esc(corto(f))}</option>`).join(""); if (l.length === 1) $("vnsSuc").value = l[0]; }
   if (!$("vnsFe").value) $("vnsFe").value = fLoc(new Date()).slice(0, 10);
   $("vnsModo").querySelectorAll("[data-vnsm]").forEach(b => b.classList.toggle("act", b.dataset.vnsm === S.vns.modo));
-  $("vnsReg").hidden = S.vns.modo !== "reg"; $("vnsCon").hidden = S.vns.modo !== "con";
+  $("vnsReg").hidden = S.vns.modo !== "reg"; $("vnsCon").hidden = S.vns.modo !== "con"; $("vnsTabla").closest("section").hidden = S.vns.modo === "cor";
   if (!S.vns.l) { $("vnsTabla").innerHTML = '<tbody><tr class="vacia"><td>Cargando…</td></tr></tbody>'; return; }
   if (S.vns.modo === "con") return vnsPintarCons();
+  if (S.vns.modo === "cor") return vnsPintarCor();
   const f = $("vnsSuc").value, l = vnsPeriodo().filter(r => r.suc === f).sort((a, b) => (vnsNum(b.nv) ?? 0) - (vnsNum(a.nv) ?? 0) || String(b.creado).localeCompare(String(a.creado)));
   if (!f) { $("vnsSeg").innerHTML = ""; $("vnsTabla").innerHTML = '<tbody><tr class="vacia"><td>Elija la sucursal para registrar y ver sus notas de venta.</td></tr></tbody>'; return; }
   const h = vnsHuecos((S.vns.l || []).filter(r => r.suc === f));
@@ -3017,6 +3018,17 @@ function pintarVns() {
       <td>${(r.items || []).map((it, i) => `<div class="vns-it"><select data-vca="${i}">${Object.entries(VNS_CAUSAS).filter(([k]) => k !== "nohay").map(([k, [ic, t]]) => `<option value="${k}"${vnsCausaDe(it) === k ? " selected" : ""}>${ic} ${esc(t)}${it.causa === k ? " (sistema)" : ""}</option>`).join("")}</select><br><small class="muted">${esc(it.det || "")}</small></div>`).join("") || (r.estado === "nohay" ? vnsCausaTxt("nohay") : "")}</td>
       <td><textarea data-vco rows="2">${esc(r.com || "")}</textarea></td><td><button type="button" class="ab-x" data-vdel title="Quitar">✕</button></td></tr>`).join("")
       : '<tr class="vacia"><td colspan="7">Todavía no hay notas de venta de esta sucursal en estas fechas.</td></tr>') + "</tbody>"; }
+// CORRELATIVO DE TODAS LAS SUCURSALES: cuadrícula de números; verde = registrada, rojo = falta, gris = anulada
+function vnsPintarCor() { const sucs = [...new Set((S.vns.l || []).map(r => r.suc))].sort(); let tf = 0;
+  const bl = sucs.map(f => { const l = (S.vns.l || []).filter(r => r.suc === f), M = new Map(); for (const r of l) { const n = vnsNum(r.nv); if (n != null) M.set(n, r); }
+    const n = [...M.keys()].sort((a, b) => a - b); if (!n.length) return "";
+    const tramos = []; let a = n[0], z = n[0]; for (const v of n.slice(1)) { if (v - z > 60) { tramos.push([a, z]); a = v; } z = v; } tramos.push([a, z]);
+    let falt = 0; const cel = tramos.map(([a, z]) => { let s = ""; for (let k = a; k <= z; k++) { const r = M.get(k);
+        if (!r) falt++; s += `<span class="vc ${!r ? "f" : vnsAnul(r) ? "a" : ""}" title="${r ? `N° ${esc(r.nv)} · boleta ${esc(r.bol)}${vnsAnul(r) ? " · ANULADA" : ""} · ${esc((r.fecha || "").split("-").reverse().join("/"))}` : `N° ${k}: FALTA REGISTRAR`}">${k}</span>`; } return s; }).join('<span class="vc-sep">…</span>');
+    tf += falt;
+    return `<div class="vc-suc"><h3>${esc(corto(f))} <small>${nf(M.size)} registradas · ${falt ? `<span class="rojo-t">faltan ${nf(falt)}</span>` : '<span class="verde-t">completo ✓</span>'}</small></h3><div class="vc-grid">${cel}</div></div>`; }).join("");
+  $("vnsRes").innerHTML = ""; $("vnsTabla").innerHTML = "";
+  $("vnsSeg").innerHTML = sucs.length ? `<p class="vc-ley"><span class="vc">1</span> registrada <span class="vc f">2</span> falta registrar <span class="vc a">3</span> anulada · <b>${tf ? `<span class="rojo-t">En total faltan ${nf(tf)}</span>` : '<span class="verde-t">Todas las sucursales completas</span>'}</b></p>${bl}` : "Todavía no hay notas de venta."; }
 function vnsPintarCons() { const lA = vnsPeriodo(), l = lA.filter(r => !vnsAnul(r)), its = l.flatMap(r => r.estado === "nohay" ? [{ r, it: { causa: "nohay" } }] : (r.items || []).map(it => ({ r, it }))), cu = k => its.filter(x => vnsCausaDe(x.it) === k).length;
   $("vnsRes").innerHTML = [[nf(l.length), "notas de venta"], ...(lA.length > l.length ? [[nf(lA.length - l.length), "🚫 anuladas (no cuentan)"]] : []), ...Object.keys(VNS_CAUSAS).map(k => [nf(cu(k)), VNS_CAUSAS[k].join(" ")])].filter(([n], i) => i === 0 || n !== "0").map(([b, t]) => `<div class="card ent-card"><b>${b}</b><small>${esc(t)}</small></div>`).join("");
   const sucs = [...new Set(l.map(r => r.suc))].sort(), ks = Object.keys(VNS_CAUSAS).filter(k => cu(k));

@@ -1000,3 +1000,7 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .vns-bolbox { position: relative; font-size: 12.5px; font-weight: 600; color: var(--muted) } .vns-anu { position: absolute; left: 2px; bottom: -19px; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 500; color: #a61b1b; text-transform: none; letter-spacing: 0; cursor: pointer; white-space: nowrap }
 .filtro .vns-anu input[type=checkbox] { width: 13px !important; height: 13px !important; min-height: 0; min-width: 0; flex: none; margin: 0; padding: 0; accent-color: #a61b1b }
 #vnsReg .sg-fil { padding-bottom: 14px }
+.vc-suc { background: #fff; border: 1px solid var(--line, #dde3ec); border-radius: 12px; padding: 12px 14px; margin: 10px 0 } .vc-suc h3 { margin: 0 0 8px; font-size: 15px } .vc-suc h3 small { font-weight: 500; color: var(--muted); margin-left: 6px }
+.vc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 0 } .vc-sep { grid-column: 1 / -1; color: var(--muted); padding: 2px 4px; font-size: 12px }
+.vc { display: inline-block; background: #548235; color: #fff; border: 1px solid #2f4d1d; text-align: right; padding: 2px 5px; font-size: 12px; font-variant-numeric: tabular-nums; min-width: 40px }
+.vc.f { background: #c00000; color: #fff; font-weight: 700 } .vc.a { background: #9aa3ad; color: #fff; text-decoration: line-through } .vc-ley .vc { margin: 0 2px 0 8px }
