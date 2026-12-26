@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612260100";
+const VERSION_PROY = "202612260200";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -6312,3 +6312,52 @@ $("psPdf").addEventListener("click", () => { const y = +$("psAnio").value, t = +
     <p>${esc(ca.cuerpo)}</p><p>Esperando su atención al presente me suscribo a Ud.</p>${firmas}</section>
   ${tab(T.bal)}${tab(T.ing)}${tab(T.egr)}<section class="h"><div class="cab"><div class="tit">ÍNDICE DE COPIAS QUE SE ADJUNTAN</div><div class="fmt">${PS_ROM[t]} TRIMESTRE ${y} · ${esc(c.nomCom || c.razon || "")}</div></div>${ix}</section>
   </body></html>`); w.document.close(); });
+
+// ═════════ PLANTILLA DE ENVÍO → CUADRO «TIENE / ENVIAR» ═════════
+// Plantilla «Productos por Laboratorio / sugeridos por espacio»: una fila por producto (nombre) con «Stk-E» y la cantidad a enviar por sucursal.
+// Se busca el producto en el kardex por su nombre y se arma el cuadro: por producto, una fila «Tiene» (stock de cada sucursal en el kardex)
+// y otra «Enviar» (lo de la plantilla); en rojo, donde la sucursal está en cero y se le envía.
+const PL_SUC = [["REAL", "ALMACEN PRINCIPAL", "Real"], ["TUPAC", "ALMACEN TUPAC", "Tupac"], ["ORTEGA", "ALMACEN ORTEGA", "Ortega"], ["SUMAR", "ALMACEN SUMAR", "Sumar"], ["MODELO|MERCADO", "ALMACEN MERCADO", "Mercado"],
+  ["HUANCAS", "ALMACEN HUANCAS", "Huancas"], ["HEROES", "ALMACEN HEROES", "Heroes"], ["TAMBO", "ALMACEN MCDO.TAMBO", "Mcdo. tambo"], ["PARRA", "ALMACEN PARRA", "Parra"], ["PIO ?PATA", "ALMACEN PIOPATA", "Piopata"],
+  ["PUNO", "ALMACEN SUCURSAL", "Puno"], ["CONCE", "ALMACEN CONCEPCION", "Conce"], ["ANDALUZ", "ALMACEN ANDALUZ", "Andaluz"], ["LIBERTAD", "ALMACEN LIBERTAD", "Libertad"]];
+async function plLeer(a) { await psXlsxEstilo(); const X = window.XLSX, wb = X.read(await a.arrayBuffer()), f = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: true });
+  const hi = f.findIndex(r => /^PRODUCTO$/i.test(String(r[0]).trim()) && r.some(v => /STK/i.test(String(v)))); if (hi < 0) throw new Error("no se encontró la fila de títulos (Producto, Stk-E, REAL, PUNO…)");
+  const H = f[hi].map(v => norm(String(v)).trim()), cS = H.findIndex(h => /STK/.test(h)), cols = PL_SUC.map(([re, alm, t]) => ({ alm, t, i: H.findIndex(h => new RegExp(`^(${re})`).test(h)) }));
+  const out = []; let lab = "";
+  for (const r of f.slice(hi + 1)) { const a0 = String(r[0] ?? "").trim(); if (!a0) continue;
+    if (/^LABORATORIO\s*:/i.test(a0)) { lab = String(r[1] || a0.replace(/^Laboratorio\s*:\s*/i, "")).trim(); continue; }
+    const env = {}; let tot = 0; for (const c of cols) if (c.i >= 0) { const q = +r[c.i] || 0; if (q > 0) { env[c.alm] = q; tot += q; } }
+    out.push({ n: a0, lab, stk: +r[cS] || 0, env, tot }); }
+  return { filas: out, cols }; }
+// el producto del kardex con ese nombre (exacto; si no, el que empieza igual dentro del mismo laboratorio)
+function plCodigo(n, lab) { const k = norm(n).replace(/\s+/g, " ").trim(), P = S.karProd || {};
+  if (!S.plIdx) { S.plIdx = new Map(); for (const [c, v] of Object.entries(P)) { const z = norm(v?.[0] || "").replace(/\s+/g, " ").trim(); if (z && !S.plIdx.has(z)) S.plIdx.set(z, c); } }
+  if (S.plIdx.has(k)) return S.plIdx.get(k);
+  const cand = [...S.plIdx].filter(([z]) => z.startsWith(k.slice(0, 22)) || k.startsWith(z.slice(0, 22))); return cand.length === 1 ? cand[0][1] : ""; }
+$("plTF").addEventListener("change", async e => { const a = e.target.files[0]; e.target.value = ""; if (!a) return;
+  try { if (!S.karProd || !S.karStock) throw new Error("todavía se está leyendo el kardex: espere unos segundos e intente otra vez"); S.plIdx = null; escucharLot();
+    const { filas } = await plLeer(a), X = window.XLSX, lv = c => (S.lot?.filas || []).filter(x => x[0] === c && x[4] && (+x[5] || 0) + (+x[6] || 0) > 0).map(x => x[4]).sort()[0] || "";
+    const l = filas.filter(x => x.tot > 0); if (!l.length) throw new Error("la plantilla no tiene cantidades a enviar");
+    const bd = { top: { style: "thin", color: { rgb: "999999" } }, bottom: { style: "thin", color: { rgb: "999999" } }, left: { style: "thin", color: { rgb: "999999" } }, right: { style: "thin", color: { rgb: "999999" } } };
+    const S0 = { font: { sz: 10 }, border: bd, alignment: { vertical: "center" } }, N0 = { ...S0, alignment: { horizontal: "center", vertical: "center" } };
+    const th = { font: { bold: true, color: { rgb: "FFFFFF" }, sz: 10 }, fill: { fgColor: { rgb: "1E4D7B" } }, border: bd, alignment: { horizontal: "center", vertical: "center", wrapText: true } };
+    const rojo = { ...N0, font: { sz: 10, bold: true, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: "E02020" } } }, env = { ...N0, font: { sz: 10, bold: true }, fill: { fgColor: { rgb: "E8F0FB" } } };
+    const amb = { ...N0, font: { sz: 10, bold: true, color: { rgb: "A61B1B" } }, fill: { fgColor: { rgb: "FDE2E2" } } };
+    const cab = ["Código", "Producto", "Laboratorio", "Vencimiento", "Stock droguería", "", ...PL_SUC.map(s => s[2]), "Total"], A = [cab.map(v => ({ v, t: "s", s: th }))], M = []; let sinC = 0, falta = 0;
+    for (const x of l) { const c = plCodigo(x.n, x.lab); if (!c) sinC++; const dr = c ? Math.round((+(S.karStock?.[c]?.["DROGUERIA FS"]?.[0]) || 0) * 10) / 10 : x.stk, v = c ? lv(c) : "";
+      const r0 = A.length, noAlc = x.tot > dr + 1e-9; if (noAlc) falta++;
+      const tiene = PL_SUC.map(([, alm]) => { const st = c ? Math.round((+(S.karStock?.[c]?.[alm]?.[0]) || 0) * 10) / 10 : ""; return { v: st === "" ? "?" : st, t: st === "" ? "s" : "n", s: (st === "" || st <= 0) && x.env[alm] ? rojo : N0 }; });
+      A.push([{ v: c || "¿?", t: "s", s: { ...S0, font: { sz: 10, bold: true, color: { rgb: c ? "000000" : "A61B1B" } } } }, { v: x.n, t: "s", s: { ...S0, font: { sz: 10, bold: true } } }, { v: x.lab, t: "s", s: S0 },
+        { v: v ? v.split("-").reverse().join("/") : "", t: "s", s: N0 }, { v: dr, t: "n", s: noAlc ? amb : N0 }, { v: "Tiene", t: "s", s: { ...S0, font: { sz: 10, bold: true } } }, ...tiene,
+        { v: PL_SUC.reduce((s, [, alm]) => s + (c ? +(S.karStock?.[c]?.[alm]?.[0]) || 0 : 0), 0), t: "n", s: N0 }]);
+      A.push([..."     ".split("").map(() => ({ v: "", t: "s", s: S0 })), { v: "Enviar", t: "s", s: { ...S0, font: { sz: 10, bold: true, color: { rgb: "1E4D7B" } } } },
+        ...PL_SUC.map(([, alm]) => x.env[alm] ? { v: x.env[alm], t: "n", s: env } : { v: "", t: "s", s: N0 }), { v: x.tot, t: "n", s: noAlc ? amb : env }]);
+      for (let k = 0; k < 5; k++) M.push({ s: { r: r0, c: k }, e: { r: r0 + 1, c: k } }); }
+    const ws = X.utils.aoa_to_sheet([]); X.utils.sheet_add_aoa(ws, A); ws["!merges"] = M; ws["!cols"] = [{ wch: 8 }, { wch: 38 }, { wch: 22 }, { wch: 12 }, { wch: 10 }, { wch: 7 }, ...PL_SUC.map(() => ({ wch: 8 })), { wch: 7 }];
+    ws["!freeze"] = { xSplit: 6, ySplit: 1 }; ws["!views"] = [{ state: "frozen", xSplit: 6, ySplit: 1 }];
+    const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "Tiene y Enviar");
+    const ley = [["Cómo leer el cuadro"], ["Tiene: stock de cada sucursal según el kardex (última subida)."], ["Enviar: lo que dice la plantilla."], ["Rojo: la sucursal está en cero (o no se encontró) y se le envía."], ["Stock droguería en rosado: lo que se envía en total es más de lo que hay en droguería."], ["Código «¿?»: no se encontró el producto en el kardex por su nombre (revise el nombre)."]];
+    const wl = X.utils.aoa_to_sheet(ley.map((r, i) => r.map(v => ({ v, t: "s", s: { font: { bold: i === 0, sz: 11 } } })))); wl["!cols"] = [{ wch: 90 }]; X.utils.book_append_sheet(wb, wl, "Leyenda");
+    X.writeFile(wb, `Tiene_y_enviar_${hoyISO()}.xlsx`);
+    toast(`✓ Cuadro de ${nf(l.length)} productos` + (sinC ? ` · ${nf(sinC)} sin encontrar en el kardex («¿?»)` : "") + (falta ? ` · ${nf(falta)} donde droguería no alcanza` : ""));
+  } catch (x) { toast(`«${a.name}»: ${x.message || x}`); } });
