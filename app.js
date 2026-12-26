@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612240500";
+const VERSION_PROY = "202612260100";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2716,13 +2716,17 @@ const dabCorta = y => { const t = dabTopeD(); if (!t || !(y.sug > 0) || (y.u && 
 const dabSug = y => dabCorta(y) ? 0 : y.sug || 0;
 const dabCam = y => { const d = dabDec(y.c); return d && d.de !== "ok" && (d.de === "no" || +d.q !== dabSug(y)) ? d : null; };
 const dabFin = y => { const d = dabCam(y); return d ? +d.q || 0 : dabSug(y) || 0; };
+// COMENTARIO DE LA SUCURSAL (respuesta en su kardex / módulo o nota) de los últimos 30 días, que no diga «no se requiere / no se mueve»:
+// el producto entra en «los que se atienden» aunque vaya 0, para que usted decida cuánto enviar
+const dabComSuc = y => { const lim = new Date(Date.now() - 30 * 864e5).toISOString(); return !!y.nt?.some(n => (n.k === "resp" && !/^no_/.test(n.es || "") || n.k === "nota") && (!n.fe || n.fe >= lim)); };
+const dabVa = y => dabFin(y) > 0 || dabComSuc(y);
 /* filtro por LÍNEA y FAMILIA (la misma clasificación del Kardex / Reposición por reportes) */
 const dabPasaClas = y => { const li = $("dabLin").value, fa = $("dabFam").value; if (!li && !fa) return true; const k = rpClasDe(y.n); return (!li || k.t === li) && (!fa || k.f === fa); };
 function dabOpcClas() { const R = S.dab.res; if (!R) return; for (const [k, id] of [["t", "dabLin"], ["f", "dabFam"]]) { const act = $(id).value, v = [...new Set(R.filas.map(y => rpClasDe(y.n)[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
   $(id).innerHTML = `<option value="">Todas</option>` + v.map(o => `<option ${o === act ? "selected" : ""}>${esc(o)}</option>`).join(""); } }
 function dabVis() { const R = S.dab.res; if (!R) return []; const v = $("dabVer").value, q = norm($("dabQ").value).trim();
   const lf = $("dabLabF").value;
-  return R.filas.filter(y => (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q)) && dabPasaClas(y) && (!lf || (lf === "sin" ? !y.lp : y.lp?.m === lf || (lf === "COM" && y.lp?.t?.includes("COM")))) && (v === "" ? true : v === "pend" ? !dabCam(y) && dabFin(y) > 0 : v === "van" ? dabFin(y) > 0 : v === "dec" ? !!dabCam(y) : v === "urg" ? !!y.u : v === "nota" ? y.nt?.some(n => n.k !== "lot") : v === "qb" ? !!y.qb :
+  return R.filas.filter(y => (!q || norm(`${y.c} ${y.n} ${y.l}`).includes(q)) && dabPasaClas(y) && (!lf || (lf === "sin" ? !y.lp : y.lp?.m === lf || (lf === "COM" && y.lp?.t?.includes("COM")))) && (v === "" ? true : v === "pend" ? !dabCam(y) && dabFin(y) > 0 : v === "van" ? dabVa(y) : v === "dec" ? !!dabCam(y) : v === "urg" ? !!y.u : v === "nota" ? y.nt?.some(n => n.k !== "lot") : v === "qb" ? !!y.qb :
     v === "rec" ? y.rec > 0 : v === "cero" ? !(y.rec > 0) : v === "dif" ? new Set([y.qP, y.qR, y.qM].filter(n => n > 0)).size > 1 || (y.qP > 0) !== (y.qR > 0 || y.qM > 0) : v === "falta" ? y.puede < y.rec : true))
     .sort((a, b) => (!!b.u - !!a.u) || (b.rec > 0) - (a.rec > 0) || a.l.localeCompare(b.l, "es") || a.n.localeCompare(b.n, "es")); }
 function pintarDab() {
@@ -2733,7 +2737,7 @@ function pintarDab() {
   const todas = $("dabSuc").value === "*"; $("vDab").classList.toggle("dab-todas", todas); $("dabTodas").hidden = !todas; if (todas) return dabTPintar(); $("dabTabla").className = "tabla";
   const R = S.dab.res; if (!R) { $("dabRes").innerHTML = ""; $("dabTabla").innerHTML = '<tbody><tr class="vacia"><td>Elija la sucursal y presione «Calcular». Todo sale solo: ventas del kardex, lo que pide el módulo de la sucursal, el planificador, urgencias y notas.</td></tr></tbody>'; return; }
   if (escribiendo("dabTabla", pintarDab)) return; dabExtras();
-  const all = R.filas, cam = all.filter(y => dabCam(y)), van = all.filter(y => dabFin(y) > 0), uT = van.reduce((a, y) => a + dabFin(y), 0), cos = van.reduce((a, y) => a + dabFin(y) * (+(S.karProd?.[y.c]?.[2]) || 0), 0);
+  const all = R.filas, cam = all.filter(y => dabCam(y)), van = all.filter(y => dabVa(y)), uT = van.reduce((a, y) => a + dabFin(y), 0), cos = van.reduce((a, y) => a + dabFin(y) * (+(S.karProd?.[y.c]?.[2]) || 0), 0);
   const vv = $("dabVer").value;
   $("dabRes").innerHTML = [[nf(all.length), "productos en la lista", "", ""], [nf(van.length), "productos que se atienden", "verde", "van"], [nf(cam.length), "cambiados por usted", cam.length ? "amb" : "", "dec"],
     [nf(uT), `unidades a enviar · S/ ${nf(Math.round(cos))}`, "verde", "van"], [nf(all.filter(y => y.u).length), "con urgencia (van sí o sí)", "rojo", "urg"],
@@ -2751,7 +2755,7 @@ function pintarDab() {
     (l.length ? l.slice(0, 1500).map(y => { const d = dabCam(y), pq = [...(dabCorta(y) ? [`⏸️ ya le alcanza ${dabDura(y, 0)} días (más de ${dabTopeD()}): no se atiende (recomendaba ${y.sug})`] : []), ...(y.pq || [])], lk = R.cerrada;
       return `<tr class="${d ? "dab-cam" : y.u ? "dab-u" : y.forz ? "rf-forz" : y.nt?.some(n => n.k !== "lot") ? "dab-n" : ""}"><td class="p"><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a><br><small class="muted">${esc(y.c)} · ${esc(y.l)}</small>${auxDe(y.c, y.l) ? ` <span class="chip azul">Aux. ${auxDe(y.c, y.l)}</span>` : ""}<div class="lp-fila">${labChip(y.lp, true)}${canjeChip(y.c)}</div></td>
       <td class="dab-dec">${d ? `<b class="dab-q">${nf(d.q)}</b> <small class="muted">${d.de === "no" ? "no se envía" : "cambiado"} (recomendaba ${nf(dabSug(y))})${d.por ? " · " + esc(d.por) : ""}</small>${lk ? "" : ` <button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Volver a lo recomendado">↺</button>`}`
-        : `<b class="dab-q ${dabSug(y) > 0 ? "" : "muted"}">${nf(dabSug(y))}</b> <small class="muted">${dabSug(y) > 0 ? "va así" : "no va"}</small>${lk ? "" : `<details class="dab-cb"><summary>cambiar</summary><div class="rp-eleg">${dabSug(y) > 0 ? `<button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>` : ""}${dabTeclado(y.c)}</div></details>`}`}</td>
+        : `<b class="dab-q ${dabSug(y) > 0 ? "" : "muted"}">${nf(dabSug(y))}</b> <small class="muted">${dabSug(y) > 0 ? "va así" : "no va"}</small>${!dabCam(y) && !(dabSug(y) > 0) && dabComSuc(y) ? '<br><small class="dab-cs">💬 la sucursal comentó: decida cuánto enviar</small>' : ""}${lk ? "" : `<details class="dab-cb"><summary>cambiar</summary><div class="rp-eleg">${dabSug(y) > 0 ? `<button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>` : ""}${dabTeclado(y.c)}</div></details>`}`}</td>
       <td class="der rp-stk ${y.st < 1 ? "rojo-t" : ""}"><b>${n1(y.st)}</b></td><td class="der dab-dura">${dabDuraTxt(y)}</td><td class="dab-ue">${dabUeTxt(y)}</td>
       <td class="sg-vta">${dabVtTxt(y.vt)}</td>
       <td class="der">${y.drog >= 1 ? `<b>${n1(y.drog)}</b>` : `<span class="rojo-t">${n1(y.drog)}</span>`}</td>
@@ -4479,7 +4483,7 @@ function rpNotas(suc, c, uo) {
   const N = S.rpN || {}, l = [];
   const g = N.gest?.get(c); if (g) l.push({ t: "📢 " + (g.nota || "Comunicado de droguería"), q: quienFecha(g), k: "gest" });
   const r = suc && N.resp?.get(suc + "__" + c);
-  if (r) { const alt = r.alternativa || (r.altCod ? String(r.altCod) : ""); l.push({ t: "💬 " + (RESP_TXT_RP[r.estado] || r.estado) + (alt ? ": " + alt : "") + (r.comentario ? (alt ? " · " : ": ") + r.comentario : ""), q: quienFecha(r), k: "resp" }); }
+  if (r) { const alt = r.alternativa || (r.altCod ? String(r.altCod) : ""); l.push({ t: "💬 " + (RESP_TXT_RP[r.estado] || r.estado) + (alt ? ": " + alt : "") + (r.comentario ? (alt ? " · " : ": ") + r.comentario : ""), q: quienFecha(r), k: "resp", es: r.estado, fe: (r.fecha?.toDate ? r.fecha.toDate() : r.fecha ? new Date(r.fecha) : null)?.toISOString?.() || "" }); }
   // producto NUEVO que «se reparte como» otro (lo elige Abastecimiento en el Kardex)
   let nr = null; try { nr = $("fichaFrame").contentWindow?.NUEVO_REF?.get(c); } catch {}
   if (nr?.ref && nr.ref !== c) l.push({ t: `📐 Producto nuevo: se reparte como ${nr.ref} – ${nr.nRef || prodCat(nr.ref)?.n || ""}`, q: quienFecha(nr), k: "ref" });
@@ -4504,7 +4508,7 @@ function rpNotas(suc, c, uo) {
     const est = x.x === "extra" ? "Llegó sin estar en la lista" : x.x ? "Observación general" : (entEst(x.estado)?.[1] || x.estado || "");
     l.push({ t: "📦 Recepción: " + est + (x.q != null && x.q !== "" ? ` · llegó ${nf(+x.q)}` : "") + (x.nota ? ": " + x.nota : ""), q: [x.porNombre, x.dia ? x.dia.split("-").reverse().join("/") : ""].filter(Boolean).join(" · "), k: "rec" }); }
   // NOTAS que se agregan con «➕ Nota» en el módulo de la sucursal (atencion_nota)
-  for (const x of (suc && N.nota?.get(suc + "__" + c)?.notas) || []) l.push({ t: "📝 " + (x.txt || ""), q: [x.por, x.fh ? new Date(x.fh).toLocaleDateString("es-PE") : ""].filter(Boolean).join(" · "), k: "nota" });
+  for (const x of (suc && N.nota?.get(suc + "__" + c)?.notas) || []) l.push({ t: "📝 " + (x.txt || ""), q: [x.por, x.fh ? new Date(x.fh).toLocaleDateString("es-PE") : ""].filter(Boolean).join(" · "), k: "nota", fe: x.fh ? new Date(x.fh).toISOString() : "" });
   const rv = N.reemp?.get(c); if (rv) l.push({ t: "🔁 Reemplazado por " + rv.nuevo + (rv.nNuevo ? " – " + rv.nNuevo : ""), q: "", k: "kr" });
   for (const [v, x] of N.reemp || []) if (x.nuevo === c) l.push({ t: "🔁 Reemplaza a " + v + (x.nViejo ? " – " + x.nViejo : ""), q: "", k: "kr" });
   return l;

@@ -1007,3 +1007,4 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .ps-wrap { max-height: 70vh; overflow: auto } .ps-t th { position: sticky; top: 0; z-index: 1 } .ps-t tr.ps-tot td { background: #f2dcdb; font-weight: 700 } .ps-t input { min-height: 32px; font-size: 13px }
 .ps-t input.ps-falta { border-color: #d33; background: #fff5f5 } .ps-docs { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-variant-numeric: tabular-nums }
 .ps-cfg { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px } .ps-cfg input { width: 100% }
+.dab-cs { color: #1e4d7b; font-weight: 700; background: #e8f0fb; border-radius: 6px; padding: 1px 5px; display: inline-block; margin-top: 3px }
