@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612260200";
+const VERSION_PROY = "202612260300";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -6329,6 +6329,14 @@ async function plLeer(a) { await psXlsxEstilo(); const X = window.XLSX, wb = X.r
     const env = {}; let tot = 0; for (const c of cols) if (c.i >= 0) { const q = +r[c.i] || 0; if (q > 0) { env[c.alm] = q; tot += q; } }
     out.push({ n: a0, lab, stk: +r[cS] || 0, env, tot }); }
   return { filas: out, cols }; }
+async function plPonerFijas(fij) { toast("Poniendo las cantidades fijas…");
+  try { const w = await vnsFrame(); for (let i = 0; i < 120 && !w.prepAtencion; i++) await new Promise(r => setTimeout(r, 500)); await w.prepAtencion?.();
+    let ok = 0; for (let i = 0; i < 60; i++) { if (w.ponerCantFija?.(fij[0].alm, fij[0].c, fij[0].q)) { ok = 1; break; } await new Promise(r => setTimeout(r, 500)); }
+    if (!ok) throw new Error("todavía se están leyendo los criterios de atención; intente en unos segundos");
+    for (const f of fij.slice(1)) w.ponerCantFija(f.alm, f.c, f.q);
+    toast(`✋ Cantidad fija puesta en ${nf(fij.length)} casillas · se está publicando a las sucursales…`);
+    excelHojas([["Cantidades fijas", fij.map(f => ({ "Código": f.c, Producto: f.n, Sucursal: corto(f.alm), "Cantidad fija": f.q }))]], "cantidades_fijas_puestas");
+  } catch (e) { toast("No se pusieron las cantidades fijas: " + (e.message || e)); } }
 // el producto del kardex con ese nombre (exacto; si no, el que empieza igual dentro del mismo laboratorio)
 function plCodigo(n, lab) { const k = norm(n).replace(/\s+/g, " ").trim(), P = S.karProd || {};
   if (!S.plIdx) { S.plIdx = new Map(); for (const [c, v] of Object.entries(P)) { const z = norm(v?.[0] || "").replace(/\s+/g, " ").trim(); if (z && !S.plIdx.has(z)) S.plIdx.set(z, c); } }
@@ -6360,4 +6368,10 @@ $("plTF").addEventListener("change", async e => { const a = e.target.files[0]; e
     const wl = X.utils.aoa_to_sheet(ley.map((r, i) => r.map(v => ({ v, t: "s", s: { font: { bold: i === 0, sz: 11 } } })))); wl["!cols"] = [{ wch: 90 }]; X.utils.book_append_sheet(wb, wl, "Leyenda");
     X.writeFile(wb, `Tiene_y_enviar_${hoyISO()}.xlsx`);
     toast(`✓ Cuadro de ${nf(l.length)} productos` + (sinC ? ` · ${nf(sinC)} sin encontrar en el kardex («¿?»)` : "") + (falta ? ` · ${nf(falta)} donde droguería no alcanza` : ""));
+    // CANTIDAD FIJA en el Kardex (✋): en cero → lo indicado; con menos → lo que falta; con lo indicado o más → no se pone
+    const fij = []; for (const x of l) { const c = plCodigo(x.n, x.lab); if (!c) continue;
+      for (const [alm, q] of Object.entries(x.env)) { const st = Math.max(0, Math.floor((+(S.karStock?.[c]?.[alm]?.[0]) || 0) + 1e-9)), fal = Math.round(q - st); if (fal > 0) fij.push({ c, n: x.n, alm, q: fal }); } }
+    if (!fij.length) return toast("Todas las sucursales ya tienen lo indicado: no hay cantidades fijas que poner.");
+    if (!confirm(`¿Poner CANTIDAD FIJA (✋) en el Kardex?\n\n${nf(fij.length)} casillas en ${nf(new Set(fij.map(f => f.c)).size)} productos (${nf(fij.reduce((s, f) => s + f.q, 0))} unidades):\n• en cero → lo indicado en la plantilla\n• con menos → lo que le falta\n• con lo indicado o más → no se pone\n\nLas sucursales lo verán en su atención y Daniel lo usa.`)) return;
+    await plPonerFijas(fij);
   } catch (x) { toast(`«${a.name}»: ${x.message || x}`); } });
