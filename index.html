@@ -888,6 +888,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
         <button class="btn primario" type="button" id="dabTXlsR"><svg width="18" height="18"><use href="#i-bajar"/></svg>Excel a enviar (por sucursal)</button>
         <button class="btn" type="button" id="dabTXlsM"><svg width="18" height="18"><use href="#i-bajar"/></svg>Excel cuadro</button>
         <label class="btn" for="plTF" title="Suba la plantilla «sugeridos por espacio» (producto + cantidad por sucursal): se descarga el cuadro con lo que TIENE cada sucursal (kardex) y lo que se va a ENVIAR">📋 Plantilla → cuadro Tiene / Enviar</label><input type="file" id="plTF" accept=".xls,.xlsx" hidden>
+        <button class="btn" type="button" id="plQuitar" title="Quita del Kardex las cantidades fijas que puso la última plantilla (cada casilla vuelve a como estaba)">↩ Quitar del Kardex lo de la plantilla</button>
         <span class="muted" id="dabTMarca"></span>
       </div>
       <div class="filtros sg-fil dab-solo">
@@ -1022,6 +1023,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202612260400"></script>
+<script type="module" src="app.js?v=202612260500"></script>
 </body>
 </html>
