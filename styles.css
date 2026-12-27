@@ -1008,3 +1008,4 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .ps-t input.ps-falta { border-color: #d33; background: #fff5f5 } .ps-docs { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-variant-numeric: tabular-nums }
 .ps-cfg { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px } .ps-cfg input { width: 100% }
 .dab-cs { color: #1e4d7b; font-weight: 700; background: #e8f0fb; border-radius: 6px; padding: 1px 5px; display: inline-block; margin-top: 3px }
+.dab-cb[open] > summary { display: none } .dab-cb .del-b { white-space: nowrap }

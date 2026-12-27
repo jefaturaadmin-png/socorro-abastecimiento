@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612270100";
+const VERSION_PROY = "202612270200";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2755,7 +2755,7 @@ function pintarDab() {
     (l.length ? l.slice(0, 1500).map(y => { const d = dabCam(y), pq = [...(dabCorta(y) ? [`⏸️ ya le alcanza ${dabDura(y, 0)} días (más de ${dabTopeD()}): no se atiende (recomendaba ${y.sug})`] : []), ...(y.pq || [])], lk = R.cerrada;
       return `<tr class="${d ? "dab-cam" : y.u ? "dab-u" : y.forz ? "rf-forz" : y.nt?.some(n => n.k !== "lot") ? "dab-n" : ""}"><td class="p"><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a><br><small class="muted">${esc(y.c)} · ${esc(y.l)}</small>${auxDe(y.c, y.l) ? ` <span class="chip azul">Aux. ${auxDe(y.c, y.l)}</span>` : ""}<div class="lp-fila">${labChip(y.lp, true)}${canjeChip(y.c)}</div></td>
       <td class="dab-dec">${d ? `<b class="dab-q">${nf(d.q)}</b> <small class="muted">${d.de === "no" ? "no se envía" : "cambiado"} (recomendaba ${nf(dabSug(y))})${d.por ? " · " + esc(d.por) : ""}</small>${lk ? "" : ` <button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Volver a lo recomendado">↺</button>`}`
-        : `<b class="dab-q ${dabSug(y) > 0 ? "" : "muted"}">${nf(dabSug(y))}</b> <small class="muted">${dabSug(y) > 0 ? "va así" : "no va"}</small>${!dabCam(y) && !(dabSug(y) > 0) && dabComSuc(y) ? '<br><small class="dab-cs">💬 la sucursal comentó: decida cuánto enviar</small>' : ""}${lk ? "" : `<details class="dab-cb"><summary>cambiar</summary><div class="rp-eleg">${dabSug(y) > 0 ? `<button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>` : ""}${dabTeclado(y.c)}</div></details>`}`}</td>
+        : `<b class="dab-q ${dabSug(y) > 0 ? "" : "muted"}">${nf(dabSug(y))}</b> <small class="muted">${dabSug(y) > 0 ? "va así" : "no va"}</small>${!dabCam(y) && !(dabSug(y) > 0) && dabComSuc(y) ? '<br><small class="dab-cs">💬 la sucursal comentó: decida cuánto enviar</small>' : ""}${lk ? "" : `<details class="dab-cb" open><summary>cambiar</summary><div class="rp-eleg">${dabSug(y) > 0 ? `<button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>` : ""}${dabTeclado(y.c)}</div></details>`}`}</td>
       <td class="der rp-stk ${y.st < 1 ? "rojo-t" : ""}"><b>${n1(y.st)}</b></td><td class="der dab-dura">${dabDuraTxt(y)}</td><td class="dab-ue">${dabUeTxt(y)}</td>
       <td class="sg-vta">${dabVtTxt(y.vt)}</td>
       <td class="der">${y.drog >= 1 ? `<b>${n1(y.drog)}</b>` : `<span class="rojo-t">${n1(y.drog)}</span>`}</td>
@@ -2775,7 +2775,7 @@ function dabPintarEnv() { const R = S.dab.res, l = dabEnvio(), tot = l.reduce((a
   $("dabTabla").innerHTML = `<thead><tr><th>Código</th><th>Producto</th><th>Laboratorio</th><th>Auxiliar</th><th class="der">Cantidad</th><th>Cambiar</th></tr></thead><tbody>` +
     (l.length ? l.map(({ y, a }) => { const d = dabCam(y); return `<tr class="${d ? "dab-cam" : ""}"><td>${esc(y.c)}</td><td><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a>${y.u ? ' <span class="chip rojo">urgencia</span>' : ""}</td><td>${esc(labAbr(y.l))}</td><td>${esc(auxTxt(a))}</td>
       <td class="der"><b class="dab-q">${nf(dabFin(y))}</b>${d ? `<br><small class="muted">recomendaba ${nf(dabSug(y))}</small>` : ""}</td>
-      <td>${R.cerrada ? "🔒" : `${d ? `<button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Volver a lo recomendado">↺</button>` : ""}<details class="dab-cb"><summary>cambiar</summary><div class="rp-eleg"><button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>${dabTeclado(y.c)}</div></details>`}</td></tr>`; }).join("")
+      <td>${R.cerrada ? "🔒" : `${d ? `<button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Volver a lo recomendado">↺</button>` : ""}<details class="dab-cb" open><summary>cambiar</summary><div class="rp-eleg"><button type="button" class="rp-b del-b" data-dab="${esc(y.c)}" data-q="0" data-de="no" title="No se envía">✕ no enviar</button>${dabTeclado(y.c)}</div></details>`}</td></tr>`; }).join("")
       + `<tr class="dab-tot"><td colspan="4"><b>Total: ${nf(l.length)} productos</b></td><td class="der"><b>${nf(tot)}</b></td><td></td></tr>`
       : `<tr class="vacia"><td colspan="6">Todavía no hay nada para enviar.</td></tr>`) + "</tbody>"; }
 $("dabModo").addEventListener("click", e => { const b = e.target.closest("[data-dabm]"); if (!b) return; S.dab.modo = b.dataset.dabm; pintarDab(); });
