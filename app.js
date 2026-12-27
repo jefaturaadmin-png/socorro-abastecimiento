@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612260500";
+const VERSION_PROY = "202612270100";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2926,7 +2926,7 @@ $("dabNB").addEventListener("click", e => { const b = e.target.closest("[data-da
 $("dabVer").addEventListener("change", pintarDab); $("dabLabF").addEventListener("change", pintarDab); $("dabLin").addEventListener("change", pintarDab); $("dabFam").addEventListener("change", pintarDab); $("dabQ").addEventListener("input", pintarDab);
 $("dabXlsR").addEventListener("click", () => { const R = S.dab.res; if (!R) return; const l = R.filas.filter(y => dabFin(y) > 0 && dabPasaClas(y)); if (!l.length) return toast("No hay nada para enviar.");
   const filas = l.map(y => ({ y, a: auxDe(y.c, y.l) || 0 })).sort((p, q) => (p.a || 99) - (q.a || 99) || p.y.l.localeCompare(q.y.l, "es") || p.y.n.localeCompare(q.y.n, "es"))
-    .map(({ y, a }) => ({ "Código": y.c, Medicamento: y.n, Laboratorio: labAbr(y.l), Auxiliar: auxTxt(a), Cantidad: dabFin(y) }));
+    .map(({ y, a }) => ({ "Código": y.c, Medicamento: y.n, Laboratorio: labAbr(y.l), Auxiliar: auxTxt(a), Cantidad: dabFin(y), "Vencimiento (más pronto)": (v => /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10).split("-").reverse().join("/") : v)(String(lotesDe(y.c)[0]?.[4] || "")) }));
   excelDe(filas, "Resumen", "resumen_" + corto(R.f).toLowerCase().replace(/\W+/g, "_")); });
 $("dabXls").addEventListener("click", () => { const R = S.dab.res; if (!R) return; const l = dabVis(); if (!l.length) return toast("No hay nada para descargar.");
   const r1 = v => Math.round(v * 10) / 10;
