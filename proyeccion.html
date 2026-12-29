@@ -463,7 +463,7 @@ body.solo-ficha [data-volver] { display: none }
       <div class="scroll"><table class="cells" id="fpFarm"></table></div>
     </div>
     <div class="card" id="fpVSCard">
-      <div class="ch"><h2>Ventas mensuales por sucursal</h2><div class="controls"><div class="seg" id="fpVSRng" role="group" aria-label="Meses"></div><button type="button" class="btn" id="fpVSXls">Excel</button></div></div>
+      <div class="ch"><h2>Ventas mensuales por sucursal</h2><div class="controls"><label class="field"><span>Desde</span><select id="fpVSd"></select></label><label class="field"><span>Hasta</span><select id="fpVSh"></select></label><div class="seg" id="fpVSRng" role="group" aria-label="Meses"></div><button type="button" class="btn" id="fpVSXls">Excel</button></div></div>
       <div class="scroll"><table class="cells" id="fpVS"></table></div>
     </div>
     <div class="card" id="fpFCard" hidden>
@@ -2871,14 +2871,17 @@ function pintarFichaP() {
 }
 /* ventas de cada mes en TODAS las sucursales (y el avance del mes en curso), con el total por mes y por sucursal */
 function venSucDatos(p) {
-  const o = S.P, hm = o.hfm || [], n = S.fpVSn ?? 12, ms = n ? hm.slice(-n) : hm.slice(), conv = v => v == null ? null : soles() ? v * p.k : v;
-  const avT = avance(p), conAv = avT && !ms.includes(avT.mes);
+  const o = S.P, hm = o.hfm || [], n = S.fpVSn ?? 12, ih = S.fpVSh && hm.includes(S.fpVSh) ? hm.indexOf(S.fpVSh) : hm.length - 1,
+    id = S.fpVSd && hm.includes(S.fpVSd) ? Math.min(hm.indexOf(S.fpVSd), ih) : n ? Math.max(0, ih - n + 1) : 0, ms = hm.slice(id, ih + 1), conv = v => v == null ? null : soles() ? v * p.k : v;
+  const avT = avance(p), conAv = avT && !hm.includes(avT.mes) && ih === hm.length - 1;
   const filas = o.farmacias.map(f => { const hv = p.hf?.[f] || [], v = ms.map(m => { const i = hm.indexOf(m); return i >= 0 && hv[i] != null ? conv(hv[i]) : 0; });
     const a = conAv ? conv(avance(p, f)?.v || 0) : null; return { f, v, a, t: v.reduce((s, x) => s + x, 0) }; }).sort((a, b) => b.t - a.t || a.f.localeCompare(b.f));
-  return { ms, filas, conAv, avT, n }; }
+  return { ms, filas, conAv, avT, n, hm, id, ih }; }
 function pintarVenSuc(p) { S.fpP = p;
-  const { ms, filas, conAv, avT, n } = venSucDatos(p), nE = v => fmtE(p, v), sum = a => a.reduce((s, x) => s + (x || 0), 0);
-  $('fpVSRng').innerHTML = [[6, '6m'], [12, '12m'], [24, '24m'], [0, 'Todo']].map(([k, t]) => `<button type="button" data-n="${k}" aria-pressed="${k === n}">${t}</button>`).join('');
+  const { ms, filas, conAv, avT, n, hm, id, ih } = venSucDatos(p), nE = v => fmtE(p, v), sum = a => a.reduce((s, x) => s + (x || 0), 0);
+  $('fpVSRng').innerHTML = [[6, '6m'], [12, '12m'], [24, '24m'], [0, 'Todo']].map(([k, t]) => `<button type="button" data-n="${k}" aria-pressed="${!S.fpVSd && !S.fpVSh && k === n}">${t}</button>`).join('');
+  $('fpVSd').innerHTML = hm.map((m, i) => `<option value="${m}" ${i === id ? 'selected' : ''}>${etL(m)}</option>`).join('');
+  $('fpVSh').innerHTML = hm.map((m, i) => `<option value="${m}" ${i === ih ? 'selected' : ''}>${etL(m)}</option>`).join('');
   const max = Math.max(0, ...filas.flatMap(r => r.v));
   let h = `<thead><tr><th class="c1 solo">Sucursal</th>${ms.map(m => `<th>${et(m)}</th>`).join('')}${conAv ? `<th class="pj">${et(avT.mes)} (al ${avT.dia})</th>` : ''}<th class="tot">Total</th><th>Promedio mes</th></tr></thead><tbody>`;
   for (const r of filas) h += `<tr class="${r.t || r.a ? '' : 'cero'}"><td class="c1 solo">${esc(r.f)}</td>${r.v.map(v => celda(v, max).replace(/>[^<]*<\/td>$/, v ? `>${nE(v)}</td>` : '>·</td>')).join('')}${conAv ? `<td class="n pj">${r.a ? nE(r.a) : '·'}</td>` : ''}<td class="n tot"><b>${nE(r.t)}</b></td><td class="n">${nE(ms.length ? r.t / ms.length : 0)}</td></tr>`;
@@ -2886,7 +2889,9 @@ function pintarVenSuc(p) { S.fpP = p;
   h += `</tbody><tfoot><tr><td class="c1 solo">Total sucursales</td>${tm.map(v => `<td class="n">${nE(v)}</td>`).join('')}${conAv ? `<td class="n pj">${nE(sum(filas.map(r => r.a)))}</td>` : ''}<td class="n tot">${nE(tt)}</td><td class="n">${nE(ms.length ? tt / ms.length : 0)}</td></tr></tfoot>`;
   $('fpVS').innerHTML = h;
 }
-$('fpVSRng').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (!b) return; S.fpVSn = +b.dataset.n; if (S.fpP) pintarVenSuc(S.fpP); });
+$('fpVSRng').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (!b) return; S.fpVSn = +b.dataset.n; S.fpVSd = S.fpVSh = ''; if (S.fpP) pintarVenSuc(S.fpP); });
+$('fpVSd').addEventListener('change', e => { S.fpVSd = e.target.value; if (S.fpVSh && S.fpVSh < S.fpVSd) S.fpVSh = S.fpVSd; if (S.fpP) pintarVenSuc(S.fpP); });
+$('fpVSh').addEventListener('change', e => { S.fpVSh = e.target.value; if (!S.fpVSd) S.fpVSd = $('fpVSd').value; if (S.fpVSd > S.fpVSh) S.fpVSd = S.fpVSh; if (S.fpP) pintarVenSuc(S.fpP); });
 $('fpVSXls').addEventListener('click', () => { const p = S.fpP; if (!p) return; const { ms, filas, conAv, avT } = venSucDatos(p), r1 = v => Math.round((v || 0) * 100) / 100;
   const cab = ['Sucursal', ...ms.map(et), ...(conAv ? [`${et(avT.mes)} (al ${avT.dia})`] : []), 'Total', 'Promedio mes'];
   const t = [cab, ...filas.map(r => [r.f, ...r.v.map(r1), ...(conAv ? [r1(r.a)] : []), r1(r.t), r1(ms.length ? r.t / ms.length : 0)])];
