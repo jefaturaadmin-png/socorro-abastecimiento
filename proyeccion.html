@@ -2883,10 +2883,10 @@ function pintarVenSuc(p) { S.fpP = p;
   $('fpVSd').innerHTML = hm.map((m, i) => `<option value="${m}" ${i === id ? 'selected' : ''}>${etL(m)}</option>`).join('');
   $('fpVSh').innerHTML = hm.map((m, i) => `<option value="${m}" ${i === ih ? 'selected' : ''}>${etL(m)}</option>`).join('');
   const max = Math.max(0, ...filas.flatMap(r => r.v));
-  let h = `<thead><tr><th class="c1 solo">Sucursal</th>${ms.map(m => `<th>${et(m)}</th>`).join('')}${conAv ? `<th class="pj">${et(avT.mes)} (al ${avT.dia})</th>` : ''}<th class="tot">Total</th><th>Promedio mes</th></tr></thead><tbody>`;
-  for (const r of filas) h += `<tr class="${r.t || r.a ? '' : 'cero'}"><td class="c1 solo">${esc(r.f)}</td>${r.v.map(v => celda(v, max).replace(/>[^<]*<\/td>$/, v ? `>${nE(v)}</td>` : '>·</td>')).join('')}${conAv ? `<td class="n pj">${r.a ? nE(r.a) : '·'}</td>` : ''}<td class="n tot"><b>${nE(r.t)}</b></td><td class="n">${nE(ms.length ? r.t / ms.length : 0)}</td></tr>`;
+  let h = `<thead><tr><th class="c1 solo">Sucursal</th>${ms.map(m => `<th>${et(m)}</th>`).join('')}${conAv ? `<th>${et(avT.mes)} (al ${avT.dia})</th>` : ''}<th class="tot">Total</th><th>Promedio mes</th></tr></thead><tbody>`;
+  for (const r of filas) h += `<tr class="${r.t || r.a ? '' : 'cero'}"><td class="c1 solo">${esc(r.f)}</td>${r.v.map(v => celda(v, max).replace(/>[^<]*<\/td>$/, v ? `>${nE(v)}</td>` : '>·</td>')).join('')}${conAv ? `<td class="n">${r.a ? nE(r.a) : '·'}</td>` : ''}<td class="n tot"><b>${nE(r.t)}</b></td><td class="n">${nE(ms.length ? r.t / ms.length : 0)}</td></tr>`;
   const tm = ms.map((_, i) => sum(filas.map(r => r.v[i]))), tt = sum(tm);
-  h += `</tbody><tfoot><tr><td class="c1 solo">Total sucursales</td>${tm.map(v => `<td class="n">${nE(v)}</td>`).join('')}${conAv ? `<td class="n pj">${nE(sum(filas.map(r => r.a)))}</td>` : ''}<td class="n tot">${nE(tt)}</td><td class="n">${nE(ms.length ? tt / ms.length : 0)}</td></tr></tfoot>`;
+  h += `</tbody><tfoot><tr><td class="c1 solo">Total sucursales</td>${tm.map(v => `<td class="n">${nE(v)}</td>`).join('')}${conAv ? `<td class="n">${nE(sum(filas.map(r => r.a)))}</td>` : ''}<td class="n tot">${nE(tt)}</td><td class="n">${nE(ms.length ? tt / ms.length : 0)}</td></tr></tfoot>`;
   $('fpVS').innerHTML = h;
 }
 $('fpVSRng').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (!b) return; S.fpVSn = +b.dataset.n; S.fpVSd = S.fpVSh = ''; if (S.fpP) pintarVenSuc(S.fpP); });
