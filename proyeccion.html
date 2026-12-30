@@ -370,6 +370,7 @@ body.solo-ficha [data-volver] { display: none }
 .km-tabla tr.rb-f { cursor: pointer } .km-tabla tr.rb-f:hover td { background: #f3f7ff } .km-tabla tr.rb-det td { background: #fafbfc; color: #555 } .km-tabla tfoot td { font-weight: 800; border-top: 2px solid #12b886 } .km-tabla th { position: sticky; top: 0; background: #12b886; color: #fff; z-index: 2; white-space: nowrap }
 .km-tabla td, .km-tabla th { white-space: nowrap; font-size: 12.5px; text-align: left } .km-tabla td.r { text-align: right } body.km-solo .bar .seg { display: none } .km-tabla td.antes { color: #d6336c } .km-tabla td.ing { color: #0b7a3e; font-weight: 700 } .km-tabla td.sal { color: #c92a2a; font-weight: 700 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+.vs-suc{position:relative}.vs-suc>summary{list-style:none;cursor:pointer}.vs-suc>summary::-webkit-details-marker{display:none}.vs-pop{position:absolute;right:0;top:calc(100% + 4px);z-index:20;background:var(--card,#fff);border:1px solid var(--line,#ddd);border-radius:8px;padding:10px;box-shadow:0 6px 20px rgba(0,0,0,.12);width:260px;max-height:360px;overflow:auto}.vs-acc{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.vs-acc .btn{font-size:11px;padding:4px 8px}#fpVSLis label{display:flex;gap:6px;align-items:center;font-size:12px;padding:3px 0;cursor:pointer}
 </style>
 
 <div class="bar">
@@ -463,7 +464,7 @@ body.solo-ficha [data-volver] { display: none }
       <div class="scroll"><table class="cells" id="fpFarm"></table></div>
     </div>
     <div class="card" id="fpVSCard">
-      <div class="ch"><h2>Ventas mensuales por sucursal</h2><div class="controls"><label class="field"><span>Desde</span><select id="fpVSd"></select></label><label class="field"><span>Hasta</span><select id="fpVSh"></select></label><div class="seg" id="fpVSRng" role="group" aria-label="Meses"></div><button type="button" class="btn" id="fpVSXls">Excel</button></div></div>
+      <div class="ch"><h2>Ventas mensuales por sucursal</h2><div class="controls"><label class="field"><span>Desde</span><select id="fpVSd"></select></label><label class="field"><span>Hasta</span><select id="fpVSh"></select></label><div class="seg" id="fpVSRng" role="group" aria-label="Meses"></div><details class="vs-suc" id="fpVSSuc"><summary class="btn">Sucursales</summary><div class="vs-pop"><div class="vs-acc"><button type="button" class="btn" data-vs="todas">Mostrar todas</button><button type="button" class="btn" data-vs="sinv">Ocultar las que no vendieron</button></div><div id="fpVSLis"></div></div></details><button type="button" class="btn" id="fpVSXls">Excel</button></div></div>
       <div class="scroll"><table class="cells" id="fpVS"></table></div>
     </div>
     <div class="card" id="fpFCard" hidden>
@@ -2869,13 +2870,16 @@ function pintarFichaP() {
   $('fpFarm').innerHTML = hf;
   pintarFarm(p, sel); pintarVenSuc(p);
 }
+// sucursales ocultas en «Ventas mensuales por sucursal» (se recuerdan en este equipo)
+const vsOcultas = () => new Set(JSON.parse(localStorage.getItem('fpVSoc') || '[]'));
+const vsGuardar = s => { localStorage.setItem('fpVSoc', JSON.stringify([...s])); if (S.fpP) pintarVenSuc(S.fpP); };
 /* ventas de cada mes en TODAS las sucursales (y el avance del mes en curso), con el total por mes y por sucursal */
 function venSucDatos(p) {
   const o = S.P, hm = o.hfm || [], n = S.fpVSn ?? 12, ih = S.fpVSh && hm.includes(S.fpVSh) ? hm.indexOf(S.fpVSh) : hm.length - 1,
     id = S.fpVSd && hm.includes(S.fpVSd) ? Math.min(hm.indexOf(S.fpVSd), ih) : n ? Math.max(0, ih - n + 1) : 0, ms = hm.slice(id, ih + 1), conv = v => v == null ? null : soles() ? v * p.k : v;
   const avT = avance(p), conAv = avT && !hm.includes(avT.mes) && ih === hm.length - 1;
   const filas = o.farmacias.map(f => { const hv = p.hf?.[f] || [], v = ms.map(m => { const i = hm.indexOf(m); return i >= 0 && hv[i] != null ? conv(hv[i]) : 0; });
-    const a = conAv ? conv(avance(p, f)?.v || 0) : null, tc = v.reduce((s, x) => s + x, 0); return { f, v, a, tc, t: tc + (a || 0) }; }).sort((a, b) => b.t - a.t || a.f.localeCompare(b.f));
+    const a = conAv ? conv(avance(p, f)?.v || 0) : null, tc = v.reduce((s, x) => s + x, 0); return { f, v, a, tc, t: tc + (a || 0) }; }).filter(r => !vsOcultas().has(r.f)).sort((a, b) => b.t - a.t || a.f.localeCompare(b.f));
   return { ms, filas, conAv, avT, n, hm, id, ih }; }
 function pintarVenSuc(p) { S.fpP = p;
   const { ms, filas, conAv, avT, n, hm, id, ih } = venSucDatos(p), nE = v => fmtE(p, v), sum = a => a.reduce((s, x) => s + (x || 0), 0);
@@ -2888,8 +2892,14 @@ function pintarVenSuc(p) { S.fpP = p;
   const tm = ms.map((_, i) => sum(filas.map(r => r.v[i]))), tc = sum(tm), tt = tc + sum(filas.map(r => r.a));
   h += `</tbody><tfoot><tr><td class="c1 solo">Total sucursales</td>${tm.map(v => `<td class="n">${nE(v)}</td>`).join('')}${conAv ? `<td class="n">${nE(sum(filas.map(r => r.a)))}</td>` : ''}<td class="n tot pj">${nE(tt)}</td><td class="n">${nE(ms.length ? tc / ms.length : 0)}</td></tr></tfoot>`;
   $('fpVS').innerHTML = h;
+  const oc = vsOcultas(); $('fpVSSuc').querySelector('summary').textContent = oc.size ? `Sucursales (${oc.size} oculta${oc.size > 1 ? "s" : ""})` : 'Sucursales';
+  $('fpVSLis').innerHTML = S.P.farmacias.slice().sort().map(f => `<label><input type="checkbox" data-vsf="${esc(f)}" ${oc.has(f) ? '' : 'checked'}> ${esc(f)}</label>`).join('');
 }
 $('fpVSRng').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (!b) return; S.fpVSn = +b.dataset.n; S.fpVSd = S.fpVSh = ''; if (S.fpP) pintarVenSuc(S.fpP); });
+$('fpVSLis').addEventListener('change', e => { const f = e.target.dataset.vsf; if (!f) return; const s = vsOcultas(); e.target.checked ? s.delete(f) : s.add(f); vsGuardar(s); });
+$('fpVSSuc').addEventListener('click', e => { const b = e.target.closest('[data-vs]'); if (!b || !S.fpP) return;
+  if (b.dataset.vs === 'todas') return vsGuardar(new Set());
+  const p = S.fpP, s = vsOcultas(); for (const f of S.P.farmacias) { const hv = p.hf?.[f] || [], av = avance(p, f)?.v || 0; if (!hv.some(x => x > 0) && !av) s.add(f); } vsGuardar(s); });
 $('fpVSd').addEventListener('change', e => { S.fpVSd = e.target.value; if (S.fpVSh && S.fpVSh < S.fpVSd) S.fpVSh = S.fpVSd; if (S.fpP) pintarVenSuc(S.fpP); });
 $('fpVSh').addEventListener('change', e => { S.fpVSh = e.target.value; if (!S.fpVSd) S.fpVSd = $('fpVSd').value; if (S.fpVSd > S.fpVSh) S.fpVSd = S.fpVSh; if (S.fpP) pintarVenSuc(S.fpP); });
 $('fpVSXls').addEventListener('click', () => { const p = S.fpP; if (!p) return; const { ms, filas, conAv, avT } = venSucDatos(p), r1 = v => Math.round((v || 0) * 100) / 100;
