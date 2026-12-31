@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612310300";
+const VERSION_PROY = "202612310400";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2902,9 +2902,33 @@ function dabTPintar() { dabTCargar(); dabTOpc(); if (!S.rpClas && !S.dab.clasP) 
       return `<td class="q${cam ? " cam" : ""}${y.u ? " u" : ""}" title="${esc(tip)}"><input type="number" min="0" step="1" value="${q}" data-dtf="${esc(f)}" data-dtc="${esc(p.c)}"><small>st ${nf(y.st)}${du != null ? ` · ${du} d` : " · sin venta"}${q > 0 && y.rit > 0 ? ` · <b>con ${nf(q)}: ${nf(Math.round((y.st + q) / y.rit))} d</b>` : ""}${cam ? ` · rec ${nf(y.sug || 0)}` : ""}${y.u ? " · ⚡" : ""}</small></td>`; });
     tt += tot; return `<tr><td class="p"><a href="#" data-fichap="${esc(p.c)}"><b>${esc(p.n)}</b></a><br><small class="muted">${esc(p.c)} · ${esc(p.l)}${auxDe(p.c, p.l) ? " · " + esc(auxTxt(auxDe(p.c, p.l))) : ""}</small></td><td class="der"><b>${nf(p.drog)}</b></td>${cel.join("")}<td class="der"><b>${nf(tot)}</b>${tot > p.drog ? `<br><small class="falta">faltan ${nf(Math.ceil(tot - p.drog))}</small>` : ""}</td></tr>`; });
   $("dabRes").innerHTML = `<div class="ent-card"><b>${nf(prods.length)}</b><span>productos</span></div><div class="ent-card"><b>${nf(tt)}</b><span>unidades a enviar · S/ ${nf(Math.round(cos))}</span></div><div class="ent-card"><b>${nf(sucs.filter(f => tS.get(f) > 0).length)}</b><span>sucursales reciben</span></div>`;
+  $("dabTSucL").hidden = $("dabTVista").value !== "lista";
+  if ($("dabTVista").value === "lista") return dabTLista(prods, sucs);
   $("dabTabla").className = "tabla dabt";
   $("dabTabla").innerHTML = `<thead><tr><th>Producto</th><th class="der">Drog.</th>${sucs.map(f => `<th class="q">${esc(corto(f))}</th>`).join("")}<th class="der">Total</th></tr></thead><tbody>` +
     (filas.length ? filas.join("") + `<tr class="tot"><td>Total (${nf(prods.length)} productos)</td><td></td>${sucs.map(f => `<td class="q">${nf(tS.get(f) || 0)}</td>`).join("")}<td class="der">${nf(tt)}</td></tr>` : `<tr class="vacia"><td colspan="${sucs.length + 3}">No hay productos con estos filtros.</td></tr>`) + "</tbody>"; }
+// LISTA (como la de una sucursal): una fila por sucursal y producto, con la columna Sucursal al inicio
+function dabTLista(prods, sucs) { const T = S.dabT, fs = $("dabTSucF"), van = $("dabTVan").checked;
+  if (fs.options.length !== sucs.length + 1) { const v = fs.value; fs.innerHTML = '<option value="">Todas</option>' + sucs.map(f => `<option value="${esc(f)}">${esc(corto(f))}</option>`).join(""); fs.value = v; }
+  if (!S.sg?.env && !S.sg?.cargando) sgCargarEnvios().then(() => { if (S.vista === "vDab") pintarDab(); }).catch(() => {});
+  const r1 = v => nf(Math.round((+v || 0) * 10) / 10), fd = s => String(s).slice(0, 10).split("-").reverse().join("/"), l = [];
+  for (const f of sucs) { if (fs.value && f !== fs.value) continue;
+    for (const p of prods) { const y = p.s.get(f), q = dabTQ(p, f); if (!y && !(q > 0)) continue; if (van && !(q > 0)) continue; l.push({ f, p, y, q }); } }
+  const filas = l.map(({ f, p, y, q }) => { const st = y ? y.st : +(S.karStock?.[p.c]?.[f]?.[0] || 0), rit = y?.rit || 0, du = rit > 0 ? Math.round(st / rit) : null, dc = rit > 0 ? Math.round((st + q) / rit) : null;
+    const cam = S.dabTd.has(f + "|" + p.c) && q !== (y ? y.sug || 0 : 0), ue = dabUltEnv(f, p.c), uc = sgUltComp(p.c);
+    const nt = (y?.nt || []).map(t => `<div class="dab-nota">${esc(t).replace(/\n/g, "<br>")}</div>`).join("");
+    return `<tr class="${cam ? "dab-cam" : y?.u ? "dab-u" : ""}"><td><b>${esc(corto(f))}</b></td>
+      <td class="p"><a href="#" data-fichap="${esc(p.c)}" data-fichaf="${esc(f)}"><b>${esc(p.n)}</b></a><br><small class="muted">${esc(p.c)} · ${esc(p.l)}</small>${auxDe(p.c, p.l) ? ` <span class="chip azul">Aux. ${auxDe(p.c, p.l)}</span>` : ""}<div class="lp-fila">${labChip(labPolDe(p.c) ? { m: labPolDe(p.c).siempre?.includes(f) ? "historico" : labPolDe(p.c).modo, t: labPolDe(p.c).tags || [], com: labPolDe(p.c).com || "" } : null, true)}${canjeChip(p.c)}</div>${uc ? `<div class="dab-uc">📥 Último ingreso: <b>${fd(uc.f)}</b>${uc.q ? ` · ${nf(Math.round(uc.q * 10) / 10)} u` : ""}${uc.prov ? ` · ${esc(uc.prov)}` : ""}</div>` : ""}</td>
+      <td class="dabt-q q${cam ? " cam" : ""}"><input type="number" min="0" step="1" value="${q || (y ? 0 : "")}" placeholder="–" data-dtf="${esc(f)}" data-dtc="${esc(p.c)}">${cam ? `<small>rec ${nf(y ? y.sug || 0 : 0)}</small>` : y && y.rec !== y.sug ? `<small>pedía ${nf(y.rec)}</small>` : ""}${y?.u ? "<small>⚡ urgencia</small>" : ""}</td>
+      <td class="der">${r1(st)}</td><td class="der">${du == null ? '<span class="muted">sin venta</span>' : `<b class="${du <= 7 ? "rojo-t" : ""}">${nf(du)} d</b>`}${q > 0 && dc != null ? `<br><small>con ${nf(q)}: ${nf(dc)} d</small>` : ""}</td>
+      <td>${ue ? `<b>${fd(ue.f)}</b><br><small class="muted">${nf(ue.q)} u</small>` : '<span class="muted">sin envíos recientes</span>'}</td>
+      <td class="der">${y ? `${r1(y.ven)}<br><small class="muted">en ${T.N} d</small>` : "–"}</td><td class="der"><b>${r1(p.drog)}</b></td>
+      <td class="dab-nts">${nt || '<span class="muted">–</span>'}</td><td class="der"><b>${nf(y ? y.sug || 0 : 0)}</b><br><small class="muted">${esc(y?.de || "a mano")}</small></td>
+      <td class="dab-pq"><small>${(y?.pq || []).map(t => esc(t).replace(/\n/g, "<br>")).join("<br>")}</small></td></tr>`; });
+  $("dabTabla").className = "tabla dabt dabt-l";
+  $("dabTabla").innerHTML = `<thead><tr><th>Sucursal</th><th>Producto</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th class="der">Stock suc.</th><th class="der">Le alcanza</th><th>Último envío<br><small>a la sucursal</small></th><th class="der">Vendió</th><th class="der">Drog.</th><th>Notas y comentarios</th><th class="der">Recomienda</th><th>Por qué</th></tr></thead><tbody>` +
+    (filas.length ? filas.join("") : '<tr class="vacia"><td colspan="11">No hay productos con estos filtros.</td></tr>') + "</tbody>"; }
+$("dabTVista").addEventListener("change", () => pintarDab()); $("dabTSucF").addEventListener("change", () => pintarDab());
 $("dabTOk").addEventListener("click", dabTCalcular);
 $("dabTHist").addEventListener("change", () => { const id = $("dabTHist").value; if (id) dabTAbrir(id).catch(avisar); });
 ["dabTQ", "dabTVan"].forEach(id => $(id).addEventListener("input", () => pintarDab()));

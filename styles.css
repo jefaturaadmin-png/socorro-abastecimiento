@@ -1010,3 +1010,6 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .dab-cs { color: #1e4d7b; font-weight: 700; background: #e8f0fb; border-radius: 6px; padding: 1px 5px; display: inline-block; margin-top: 3px }
 .dab-cb[open] > summary { display: none } .dab-cb .del-b { white-space: nowrap }
 .dab-uc { font-size: 11px; color: #555; margin-top: 4px } .dab-uc b { color: #1e4d7b }
+.dabt-l td { vertical-align: top; } .dabt-l td.dabt-q { text-align: center; } .dabt-l td.dabt-q input { width: 60px; text-align: center; font-weight: 700; padding: 4px; border: 1px solid var(--borde, #d0d5dd); border-radius: 6px; }
+.dabt-l td.dabt-q.cam input { background: #fff4d6; border-color: #e0a800; } .dabt-l td.dabt-q small { display: block; font-size: 10px; color: #777; }
+.dabt-l .dab-nota { font-size: 11px; background: #eef3fb; border-radius: 6px; padding: 3px 6px; margin-bottom: 3px; } .dabt-l .dab-pq { max-width: 320px; } .dabt-l .dab-nts { max-width: 260px; }
