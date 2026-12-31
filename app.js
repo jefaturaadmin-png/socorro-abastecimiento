@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612310100";
+const VERSION_PROY = "202612310200";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -6387,4 +6387,31 @@ $("plTF").addEventListener("change", async e => { const a = e.target.files[0]; e
     if (!fij.length) return toast("Todas las sucursales ya tienen lo indicado: no hay cantidades fijas que poner.");
     if (!confirm(`¿Poner CANTIDAD FIJA (✋) en el Kardex?\n\n${nf(fij.length)} casillas en ${nf(new Set(fij.map(f => f.c)).size)} productos (${nf(fij.reduce((s, f) => s + f.q, 0))} unidades):\n• en cero → lo indicado en la plantilla\n• con menos → lo que le falta\n• con lo indicado o más → no se pone\n\nLas sucursales lo verán en su atención y Daniel lo usa.`)) return;
     await plPonerFijas(fij);
+  } catch (x) { toast(`«${a.name}»: ${x.message || x}`); } });
+
+// ═════════ ÚLTIMOS INGRESOS DE UNA LISTA ═════════
+// Excel con códigos en la 1.ª columna → cuándo llegó cada producto a droguería: el último ingreso por compra del kardex guardado
+// (fecha, cantidad, proveedor, documento) y los ingresos de los últimos 90 días; el resto de columnas del Excel se copian tal cual.
+$("uiTF").addEventListener("change", async e => { const a = e.target.files[0]; e.target.value = ""; if (!a) return;
+  try { await psXlsxEstilo(); const X = window.XLSX, wb = X.read(await a.arrayBuffer()), f = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: false });
+    const filas = f.filter(r => /^\d{3,6}$/.test(String(r[0]).trim())); if (!filas.length) throw new Error("no se encontraron códigos en la primera columna");
+    toast(`Leyendo las compras del kardex para ${nf(filas.length)} productos…`);
+    const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
+    let w = null; for (let i = 0; i < 240 && !w?.kardexCompras; i++) { try { w = fr.contentWindow; } catch {} if (!w?.kardexCompras) await new Promise(r => setTimeout(r, 500)); }
+    if (!w?.kardexCompras) throw new Error("no se pudo leer el kardex; intente en unos segundos");
+    const cods = new Set(filas.map(r => String(r[0]).trim())), r = await w.kardexCompras("", ""), m = new Map();
+    for (const c of r.compras) if (cods.has(String(c.cod))) (m.get(String(c.cod)) || m.set(String(c.cod), []).get(String(c.cod))).push(c);
+    const d90 = fLoc(new Date(Date.now() - 90 * 864e5)).slice(0, 10), fd = s => String(s).slice(0, 10).split("-").reverse().join("/"), q = c => Math.round(((+c.iE || 0) + (+c.iM || 0) / Math.max(1, +(S.karProd?.[c.cod]?.[1]) || 1)) * 10) / 10;
+    const cab = ["Código", "Producto", "Laboratorio", "Cantidad (su lista)", "Último ingreso", "Días desde que llegó", "Cantidad que ingresó", "Proveedor", "Documento", "Almacén", "Ingresos últimos 90 días", "Stock droguería hoy"];
+    const bd = { top: { style: "thin", color: { rgb: "BBBBBB" } }, bottom: { style: "thin", color: { rgb: "BBBBBB" } }, left: { style: "thin", color: { rgb: "BBBBBB" } }, right: { style: "thin", color: { rgb: "BBBBBB" } } };
+    const th = { font: { bold: true, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: "1E4D7B" } }, border: bd, alignment: { horizontal: "center", vertical: "center", wrapText: true } }, td = { border: bd }, sin = { border: bd, font: { color: { rgb: "A61B1B" }, bold: true } };
+    const A = [cab.map(v => ({ v, t: "s", s: th }))]; let nSin = 0;
+    for (const x of filas) { const c = String(x[0]).trim(), l = (m.get(c) || []).sort((p, s) => String(s.fecha).localeCompare(String(p.fecha))), u = l[0];
+      if (!u) nSin++; const dias = u ? Math.round((Date.now() - new Date(String(u.fecha).slice(0, 10) + "T12:00:00")) / 864e5) : "";
+      const v = [c, x[1] || S.karProd?.[c]?.[0] || "", x[2] || "", x[3] === "" ? "" : +x[3] || x[3], u ? fd(u.fecha) : "sin compras en el kardex", dias, u ? q(u) : "", u ? u.cli || "" : "", u ? `${u.tipo || ""} ${u.doc || ""}`.trim() : "", u ? corto(u.alm || "") || u.alm || "" : "",
+        l.filter(z => String(z.fecha).slice(0, 10) >= d90).map(z => `${fd(z.fecha)}: ${nf(q(z))}`).join(" · "), Math.round((+(S.karStock?.[c]?.["DROGUERIA FS"]?.[0]) || 0) * 10) / 10];
+      A.push(v.map((y, k) => ({ v: y, t: typeof y === "number" ? "n" : "s", s: k === 4 && !u ? sin : td }))); }
+    const ws = X.utils.aoa_to_sheet([]); X.utils.sheet_add_aoa(ws, A); ws["!cols"] = [{ wch: 8 }, { wch: 36 }, { wch: 24 }, { wch: 10 }, { wch: 13 }, { wch: 10 }, { wch: 10 }, { wch: 30 }, { wch: 24 }, { wch: 12 }, { wch: 40 }, { wch: 10 }];
+    const wo = X.utils.book_new(); X.utils.book_append_sheet(wo, ws, "Últimos ingresos"); X.writeFile(wo, `ultimos_ingresos_${hoyISO()}.xlsx`);
+    toast(`✓ ${nf(filas.length)} productos` + (nSin ? ` · ${nf(nSin)} sin compras en el kardex guardado` : ""));
   } catch (x) { toast(`«${a.name}»: ${x.message || x}`); } });
