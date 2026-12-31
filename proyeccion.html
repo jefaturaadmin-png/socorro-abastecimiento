@@ -835,7 +835,8 @@ body.solo-ficha [data-volver] { display: none }
       <div><div class="eyebrow" id="kEyebrow"></div><h1>Kardex · stock actual</h1></div>
       <div class="controls filtros-p">
         <div class="fila-f"><input id="kq" type="search" placeholder="Buscar nombre, código, genérico o familia…" aria-label="Filtrar medicamentos" autocomplete="off">
-          <label class="btn primary" for="fPron" id="btnPron" title="Uno o varios archivos .TXT del kardex de LolFar. Lo repetido se descarta solo.">Subir kardex (.TXT)</label></div>
+          <label class="btn primary" for="fPron" id="btnPron" title="Uno o varios archivos .TXT del kardex de LolFar. Lo repetido se descarta solo.">Subir kardex (.TXT)</label>
+          <button type="button" class="btn" id="btnCorrida" title="Después de subir el kardex del día: anota qué productos se quedaron sin stock en cada sucursal. Daniel aprende de eso (solo sube la seguridad, nunca la baja)" onclick="window.parent?.corridaDiaria ? window.parent.corridaDiaria() : alert('Abra el módulo desde Abastecimiento.')">🧠 Corrida diaria</button></div>
         <div class="fila-f">
           <label class="field"><span>Laboratorio</span><select id="kLab" class="sLab"><option value="">Todos</option></select></label>
           <label class="field"><span>Mostrar</span><select id="kVer"><option value="stock">Con stock</option><option value="drog0">En 0 en droguería y con stock en sucursales</option><option value="cero">Sin stock en ningún lado</option><option value="nuevorep">🆕 Nuevos por repartir (sin venta, o código desde 26000 sin venta en 3 meses)</option><option value="nuevo">🆕 Nuevos: con stock y sin ninguna venta</option><option value="reciente">🌱 Movimiento reciente: empezó a venderse en los últimos 3 meses</option><option value="parado">⏸ Sin movimiento en 6 meses (antes sí vendía)</option><option value="">Todos</option></select></label>

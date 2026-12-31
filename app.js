@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612310200";
+const VERSION_PROY = "202612310300";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2541,6 +2541,7 @@ async function dabCalcular(opt = {}) {
   // NOTAS DE VENTA (Ventas sucursales): lo que vendió sin tener stock en los últimos 90 días
   escucharVns(); for (let i = 0; i < 20 && !S.vns.l; i++) await new Promise(ok => setTimeout(ok, 250)); const vnsD = vnsDemanda(f); for (const k of vnsD.keys()) cods.add(k);
   // lo que en la última atención cerrada TENÍA stock y hoy está en 0: se revisa siempre (el pronóstico falló)
+  const apr = await aprLeer(f, hasta); for (const [c, k] of apr) if (k >= APR_MIN && rep.has(c)) cods.add(c);
   let prev = null; if (!opt.noGuardar) { est("Revisando la última atención cerrada…"); try { prev = await dabPrevia(f); } catch {} }
   if (prev) for (const [c, pv] of prev.M) if (pv.st > 0 && stk(c) <= 0.01) cods.add(c);
   if (opt.filtro) for (const c of [...cods]) if (!opt.filtro(c, prodCat(c)?.n || prod.get(c)?.n || "")) cods.delete(c);   // con comentario: también (aunque sea 0), para revisarlo
@@ -2611,6 +2612,11 @@ async function dabCalcular(opt = {}) {
           else if (cero && !(rec > 0) && ritA > 0) { rec = Math.max(1, Math.ceil(ritA * D - 1e-9)); de += " + quiebre"; por.push(`🔁 está en 0 y vende ${r(ritA * 30)} al mes: se repone para ${D} d (${rec})`); } } }
       if (u && u.est !== "ok" && u.pend > rec) { rec = u.pend; de += " + urgencia"; por.push(`⚡ urgencia pendiente: falta ${u.pend}`); }
       if (asig.get(c) > rec) { rec = asig.get(c); de += " + asignación"; por.push(`🚚 asignado para reparto: falta ${asig.get(c)}`); }
+      // LO APRENDIDO (🧠 corrida diaria): si en el último mes se quedó sin stock varios días, se le dan más días de seguridad. Solo sube, nunca baja.
+      const kq = apr.get(c) || 0;
+      if (kq >= APR_MIN && md !== "no" && md !== "solicitud" && !/No rotó/.test(de)) { const rit = (r?.v || 0) / N, ex = kq >= 4 ? 15 : 7, nq = Math.ceil(rit * (D + ex) - stk(c) - 1e-9);
+        if (rit > 0 && nq > rec) { por.push(`🧠 aprendido: en el último mes se quedó sin stock ${kq} días (corrida diaria) → ${ex} días más de seguridad: ${nq} (daba ${rec})`); rec = nq; de += " + aprendido"; }
+        else if (rit > 0) por.push(`🧠 se quedó sin stock ${kq} días en el último mes (corrida diaria): con lo que va ya le alcanza`); }
     }
     const lpF = labPolDe(c);
     filas.push({ qb, lp: lpF ? { m: lpF.siempre?.includes(f) ? "historico" : lpF.modo, t: lpF.tags || [], com: lpF.com || "" } : null, c, n: x?.n || p?.n || pc?.n || c, l: pc?.ln || "", x, st: stk(c), drog: rpDrog(c) ?? 0, qP, qR, qM, ven: r?.v || 0, rec, de, por, u, nota: m?.nota || "", forz: de.startsWith("Rep") || de.startsWith("Mód") });
@@ -6415,3 +6421,32 @@ $("uiTF").addEventListener("change", async e => { const a = e.target.files[0]; e
     const wo = X.utils.book_new(); X.utils.book_append_sheet(wo, ws, "Últimos ingresos"); X.writeFile(wo, `ultimos_ingresos_${hoyISO()}.xlsx`);
     toast(`✓ ${nf(filas.length)} productos` + (nSin ? ` · ${nf(nSin)} sin compras en el kardex guardado` : ""));
   } catch (x) { toast(`«${a.name}»: ${x.message || x}`); } });
+
+// ═════════ 🧠 CORRIDA DIARIA: Daniel aprende de los quiebres ═════════
+// Después de subir el kardex del día: por sucursal, los productos que vendieron en los últimos 30 días y hoy están en 0 quedan anotados con la
+// fecha del kardex (proy_config/apr_<SUC>: código → fechas). En la atención, si se quedó sin stock APR_MIN días o más en el último mes, se le
+// dan más días de seguridad (7, o 15 desde 4 días). Solo sube: lo que sobra no se baja (la demanda puede subir de golpe).
+const APR_MIN = 2;
+async function aprLeer(f, hasta) { const m = new Map(); try { const d = await getDoc(doc(db, "proy_config", "apr_" + dabK(f))); if (!d.exists()) return m;
+  const l = JSON.parse(d.data().d || "{}"), h0 = new Date(String(hasta).slice(0, 10) + "T12:00:00"); h0.setDate(h0.getDate() - 30); const d30 = fLoc(h0).slice(0, 10);
+  for (const [c, fs] of Object.entries(l)) { const k = fs.filter(x => x > d30 && x <= String(hasta).slice(0, 10)).length; if (k) m.set(c, k); } } catch (e) { console.warn("aprendido", e); } return m; }
+window.corridaDiaria = async () => {
+  if (S.corrida) return toast("La corrida ya está en marcha…"); S.corrida = true;
+  try { toast("🧠 Corrida diaria: leyendo el kardex…"); const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
+    let w = null, o = null; for (let i = 0; i < 240 && !o; i++) { try { w = fr.contentWindow; o = w?.planDatos?.(); } catch {} if (!o) await new Promise(r => setTimeout(r, 500)); }
+    if (!o || !w?.ventaDesde) throw new Error("no se pudo leer el historial de ventas");
+    for (let i = 0; i < 60 && !S.karStock; i++) await new Promise(r => setTimeout(r, 500));
+    const hasta = String(o.dias?.hasta || hoyISO()).slice(0, 10), dd = new Date(hasta + "T12:00:00"); dd.setDate(dd.getDate() - 29); const desde = fLoc(dd).slice(0, 10);
+    const d60 = new Date(hasta + "T12:00:00"); d60.setDate(d60.getDate() - 60); const lim = fLoc(d60).slice(0, 10);
+    const sucs = FARMACIAS.filter(f => /^ALMACEN /.test(f)), res = [];
+    for (const f of sucs) { toast(`🧠 Corrida diaria: ${corto(f)}…`); await new Promise(r => setTimeout(r, 0));
+      const ref = doc(db, "proy_config", "apr_" + dabK(f)), d = await getDoc(ref), l = d.exists() ? JSON.parse(d.data().d || "{}") : {}; let hoy = 0;
+      for (const p of o.p) { let v = null; try { v = w.ventaDesde(p.c, f, desde); } catch {} if (!(v?.q > 0)) continue;
+        if ((+(S.karStock?.[p.c]?.[f]?.[0]) || 0) > 0.01) continue;
+        const fs = l[p.c] || (l[p.c] = []); if (!fs.includes(hasta)) fs.push(hasta); hoy++; }
+      for (const c of Object.keys(l)) { l[c] = l[c].filter(x => x > lim).sort(); if (!l[c].length) delete l[c]; }
+      const rep2 = Object.values(l).filter(fs => fs.filter(x => x > desde).length >= APR_MIN).length;
+      await setDoc(ref, { d: JSON.stringify(l), ult: hasta, por: S.perfil?.nombre || S.perfil?.usuario || "", fecha: new Date().toISOString() });
+      res.push(`${corto(f)}: ${nf(hoy)} sin stock hoy · ${nf(rep2)} repetidos en el mes`); }
+    alert(`🧠 Corrida diaria del kardex al ${hasta.split("-").reverse().join("/")}\n\n${res.join("\n")}\n\nEn la próxima atención, a los que se quedaron sin stock ${APR_MIN} días o más en el último mes se les dan más días de seguridad (solo sube, nunca baja). Si se corre dos veces con el mismo kardex, no se cuenta doble.`);
+  } catch (e) { toast("Corrida diaria: " + (e.message || e)); } finally { S.corrida = false; } };
