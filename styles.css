@@ -1013,3 +1013,4 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .dabt-l td { vertical-align: top; } .dabt-l td.dabt-q { text-align: center; } .dabt-l td.dabt-q input { width: 60px; text-align: center; font-weight: 700; padding: 4px; border: 1px solid var(--borde, #d0d5dd); border-radius: 6px; }
 .dabt-l td.dabt-q.cam input { background: #fff4d6; border-color: #e0a800; } .dabt-l td.dabt-q small { display: block; font-size: 10px; color: #777; }
 .dabt-l .dab-nota { font-size: 11px; background: #eef3fb; border-radius: 6px; padding: 3px 6px; margin-bottom: 3px; } .dabt-l .dab-pq { max-width: 320px; } .dabt-l .dab-nts { max-width: 260px; }
+.dabt-l .del-b { white-space: nowrap } .dabt-l .dabt-suc { white-space: nowrap }
