@@ -464,7 +464,7 @@ body.solo-ficha [data-volver] { display: none }
       <div class="scroll"><table class="cells" id="fpFarm"></table></div>
     </div>
     <div class="card" id="fpVSCard">
-      <div class="ch"><h2>Ventas mensuales por sucursal</h2><div class="controls"><label class="field"><span>Desde</span><select id="fpVSd"></select></label><label class="field"><span>Hasta</span><select id="fpVSh"></select></label><div class="seg" id="fpVSDet" role="group" aria-label="Detalle"><button type="button" data-det="">Meses</button><button type="button" data-det="sem">Semanas</button><button type="button" data-det="dia">Días</button></div><div class="seg" id="fpVSRng" role="group" aria-label="Meses"></div><details class="vs-suc" id="fpVSSuc"><summary class="btn">Sucursales</summary><div class="vs-pop"><div class="vs-acc"><button type="button" class="btn" data-vs="todas">Mostrar todas</button><button type="button" class="btn" data-vs="sinv">Ocultar las que no vendieron</button></div><div id="fpVSLis"></div></div></details><button type="button" class="btn" id="fpVSXls">Excel</button></div></div>
+      <div class="ch"><h2>Ventas mensuales por sucursal</h2><div class="controls"><label class="field"><span>Desde</span><select id="fpVSd"></select></label><label class="field"><span>Hasta</span><select id="fpVSh"></select></label><span id="fpVSDias" hidden style="display:inline-flex;gap:6px;align-items:flex-end"><label class="field"><span>Día desde</span><input type="date" id="fpVSdd"></label><label class="field"><span>Día hasta</span><input type="date" id="fpVSdh"></label><label class="check" style="font-size:12px;white-space:nowrap"><input type="checkbox" id="fpVSsv" checked> solo con venta</label></span><div class="seg" id="fpVSDet" role="group" aria-label="Detalle"><button type="button" data-det="">Meses</button><button type="button" data-det="sem">Semanas</button><button type="button" data-det="dia">Días</button></div><div class="seg" id="fpVSRng" role="group" aria-label="Meses"></div><details class="vs-suc" id="fpVSSuc"><summary class="btn">Sucursales</summary><div class="vs-pop"><div class="vs-acc"><button type="button" class="btn" data-vs="todas">Mostrar todas</button><button type="button" class="btn" data-vs="sinv">Ocultar las que no vendieron</button></div><div id="fpVSLis"></div></div></details><button type="button" class="btn" id="fpVSXls">Excel</button></div></div>
       <div class="scroll"><table class="cells" id="fpVS"></table></div>
     </div>
     <div class="card" id="fpFCard" hidden>
@@ -2884,30 +2884,37 @@ function venSucDatos(p) {
   const det = S.fpVSdet || '';
   if (det && o.dias && p.dv) {   // SEMANAS o DÍAS: de la venta diaria (los últimos ${o.dias.n} días del kardex), dentro de los meses elegidos
     const mm = ms.slice(); if (avT && ih === hm.length - 1 && !mm.includes(avT.mes)) mm.push(avT.mes);
-    const ini = [mm[0] + '-01', o.dias.desde].sort()[1], fin = [addM(mm[mm.length - 1], 1) + '-00', o.dias.hasta].sort()[0];
+    const ini0 = [mm[0] + '-01', o.dias.desde].sort()[1], fin0 = [addM(mm[mm.length - 1], 1) + '-00', o.dias.hasta].sort()[0];
+    const ini = S.fpVSdd && S.fpVSdd > ini0 && S.fpVSdd <= fin0 ? S.fpVSdd : ini0, fin = S.fpVSdh && S.fpVSdh < fin0 && S.fpVSdh >= ini ? S.fpVSdh : fin0;
     const key = d => det === 'dia' ? d : `${d.slice(0, 7)}-S${Math.min(4, Math.floor((+d.slice(8, 10) - 1) / 7) + 1)}`;
     const cols = []; for (let d = new Date(ini + 'T12:00:00'); d.toISOString().slice(0, 10) <= fin; d.setDate(d.getDate() + 1)) { const k = key(d.toISOString().slice(0, 10)); if (cols[cols.length - 1] !== k) cols.push(k); }
     const ix = new Map(cols.map((k, i) => [k, i]));
     const fd = o.farmacias.map(f => { const v = cols.map(() => 0); for (const [i, q] of (p.dv[f] || [])) { const d = fechaDia(i); if (d < ini || d > fin) continue; const j = ix.get(key(d)); if (j != null) v[j] += conv(q); }
       const t = v.reduce((s, x) => s + x, 0); return { f, v, a: null, tc: t, t }; }).filter(r => !vsOcultas().has(r.f)).sort((a, b) => b.t - a.t || a.f.localeCompare(b.f));
-    return { ms: cols, filas: fd, conAv: false, avT, n, hm, id, ih, det, ini, fin, recorta: mm[0] + '-01' < o.dias.desde }; }
+    // sin los días (o semanas) en que ninguna sucursal visible vendió
+    let cs = cols, fd2 = fd; if (S.fpVSsv !== false) { const keep = cols.map((_, j) => fd.some(r => r.v[j])); if (keep.some(Boolean)) { cs = cols.filter((_, j) => keep[j]); fd2 = fd.map(r => ({ ...r, v: r.v.filter((_, j) => keep[j]) })); } }
+    return { ms: cs, filas: fd2, conAv: false, avT, n, hm, id, ih, det, ini, fin, ini0, fin0, nper: cols.length, recorta: mm[0] + '-01' < o.dias.desde }; }
   return { ms, filas, conAv, avT, n, hm, id, ih, det: '' }; }
 function pintarVenSuc(p) { S.fpP = p;
-  const { ms, filas, conAv, avT, n, hm, id, ih, det, ini, recorta } = venSucDatos(p), nE = v => fmtE(p, v), sum = a => a.reduce((s, x) => s + (x || 0), 0);
+  const { ms, filas, conAv, avT, n, hm, id, ih, det, ini, fin, ini0, fin0, recorta, nper } = venSucDatos(p), np = nper || ms.length, nE = v => fmtE(p, v), sum = a => a.reduce((s, x) => s + (x || 0), 0);
   $('fpVSRng').innerHTML = [[6, '6m'], [12, '12m'], [24, '24m'], [0, 'Todo']].map(([k, t]) => `<button type="button" data-n="${k}" aria-pressed="${!S.fpVSd && !S.fpVSh && k === n}">${t}</button>`).join('');
   $('fpVSd').innerHTML = hm.map((m, i) => `<option value="${m}" ${i === id ? 'selected' : ''}>${etL(m)}</option>`).join('');
   $('fpVSh').innerHTML = hm.map((m, i) => `<option value="${m}" ${i === ih ? 'selected' : ''}>${etL(m)}</option>`).join('');
   const max = Math.max(0, ...filas.flatMap(r => r.v));
   const etc = m => det === 'dia' ? `${m.slice(8, 10)}/${m.slice(5, 7)}` : det === 'sem' ? `${et(m.slice(0, 7))} ${m.slice(8)}` : et(m), prom = det === 'dia' ? 'Promedio día' : det === 'sem' ? 'Promedio semana' : 'Promedio mes';
+  $('fpVSDias').hidden = !det; if (det) { const a = $('fpVSdd'), b = $('fpVSdh'); a.min = b.min = ini0; a.max = b.max = fin0; a.value = ini; b.value = fin; $('fpVSsv').checked = S.fpVSsv !== false; }
   $('fpVSDet').querySelectorAll('[data-det]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.det === det)));
   let h = `${S.fpVSdet && !det ? '<caption class="note" style="caption-side:top;text-align:left;padding:4px 8px">Este producto no tiene venta diaria guardada: se muestra por meses.</caption>' : ''}${det && recorta ? `<caption class="note" style="caption-side:top;text-align:left;padding:4px 8px">Por ${det === 'dia' ? 'días' : 'semanas'} solo hay los últimos ${S.P.dias.n} días del kardex: desde el ${ini.split('-').reverse().join('/')}.${det === 'sem' ? ' S1 = días 1–7, S2 = 8–14, S3 = 15–21, S4 = 22 al fin de mes.' : ''}</caption>` : det === 'sem' ? '<caption class="note" style="caption-side:top;text-align:left;padding:4px 8px">S1 = días 1–7, S2 = 8–14, S3 = 15–21, S4 = 22 al fin de mes.</caption>' : ''}<thead><tr><th class="c1 solo">Sucursal</th>${ms.map(m => `<th>${etc(m)}</th>`).join('')}${conAv ? `<th>${et(avT.mes)} (al ${avT.dia})</th>` : ''}<th class="tot pj">Total</th><th>${prom}</th></tr></thead><tbody>`;
-  for (const r of filas) h += `<tr class="${r.t || r.a ? '' : 'cero'}"><td class="c1 solo">${esc(r.f)}</td>${r.v.map(v => celda(v, max).replace(/>[^<]*<\/td>$/, v ? `>${nE(v)}</td>` : '>·</td>')).join('')}${conAv ? `<td class="n">${r.a ? nE(r.a) : '·'}</td>` : ''}<td class="n tot pj"><b>${nE(r.t)}</b></td><td class="n">${nE(ms.length ? r.tc / ms.length : 0)}</td></tr>`;
+  for (const r of filas) h += `<tr class="${r.t || r.a ? '' : 'cero'}"><td class="c1 solo">${esc(r.f)}</td>${r.v.map(v => celda(v, max).replace(/>[^<]*<\/td>$/, v ? `>${nE(v)}</td>` : '>·</td>')).join('')}${conAv ? `<td class="n">${r.a ? nE(r.a) : '·'}</td>` : ''}<td class="n tot pj"><b>${nE(r.t)}</b></td><td class="n">${nE(np ? r.tc / np : 0)}</td></tr>`;
   const tm = ms.map((_, i) => sum(filas.map(r => r.v[i]))), tc = sum(tm), tt = tc + sum(filas.map(r => r.a));
-  h += `</tbody><tfoot><tr><td class="c1 solo">Total sucursales</td>${tm.map(v => `<td class="n">${nE(v)}</td>`).join('')}${conAv ? `<td class="n">${nE(sum(filas.map(r => r.a)))}</td>` : ''}<td class="n tot pj">${nE(tt)}</td><td class="n">${nE(ms.length ? tc / ms.length : 0)}</td></tr></tfoot>`;
+  h += `</tbody><tfoot><tr><td class="c1 solo">Total sucursales</td>${tm.map(v => `<td class="n">${nE(v)}</td>`).join('')}${conAv ? `<td class="n">${nE(sum(filas.map(r => r.a)))}</td>` : ''}<td class="n tot pj">${nE(tt)}</td><td class="n">${nE(np ? tc / np : 0)}</td></tr></tfoot>`;
   $('fpVS').innerHTML = h;
   const oc = vsOcultas(); $('fpVSSuc').querySelector('summary').textContent = oc.size ? `Sucursales (${oc.size} oculta${oc.size > 1 ? "s" : ""})` : 'Sucursales';
   $('fpVSLis').innerHTML = S.P.farmacias.slice().sort().map(f => `<label><input type="checkbox" data-vsf="${esc(f)}" ${oc.has(f) ? '' : 'checked'}> ${esc(f)}</label>`).join('');
 }
+$('fpVSdd').addEventListener('change', e => { S.fpVSdd = e.target.value; if (S.fpP) pintarVenSuc(S.fpP); });
+$('fpVSdh').addEventListener('change', e => { S.fpVSdh = e.target.value; if (S.fpP) pintarVenSuc(S.fpP); });
+$('fpVSsv').addEventListener('change', e => { S.fpVSsv = e.target.checked; if (S.fpP) pintarVenSuc(S.fpP); });
 $('fpVSDet').addEventListener('click', e => { const b = e.target.closest('[data-det]'); if (!b) return; S.fpVSdet = b.dataset.det; if (S.fpP) pintarVenSuc(S.fpP); });
 $('fpVSRng').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (!b) return; S.fpVSn = +b.dataset.n; S.fpVSd = S.fpVSh = ''; if (S.fpP) pintarVenSuc(S.fpP); });
 $('fpVSLis').addEventListener('change', e => { const f = e.target.dataset.vsf; if (!f) return; const s = vsOcultas(); e.target.checked ? s.delete(f) : s.add(f); vsGuardar(s); });
@@ -2916,9 +2923,9 @@ $('fpVSSuc').addEventListener('click', e => { const b = e.target.closest('[data-
   const p = S.fpP, s = vsOcultas(); for (const f of S.P.farmacias) { const hv = p.hf?.[f] || [], av = avance(p, f)?.v || 0; if (!hv.some(x => x > 0) && !av) s.add(f); } vsGuardar(s); });
 $('fpVSd').addEventListener('change', e => { S.fpVSd = e.target.value; if (S.fpVSh && S.fpVSh < S.fpVSd) S.fpVSh = S.fpVSd; if (S.fpP) pintarVenSuc(S.fpP); });
 $('fpVSh').addEventListener('change', e => { S.fpVSh = e.target.value; if (!S.fpVSd) S.fpVSd = $('fpVSd').value; if (S.fpVSd > S.fpVSh) S.fpVSd = S.fpVSh; if (S.fpP) pintarVenSuc(S.fpP); });
-$('fpVSXls').addEventListener('click', () => { const p = S.fpP; if (!p) return; const { ms, filas, conAv, avT, det } = venSucDatos(p), etc = m => det === 'dia' ? m.split('-').reverse().join('/') : det === 'sem' ? `${et(m.slice(0, 7))} ${m.slice(8)}` : et(m), r1 = v => Math.round((v || 0) * 100) / 100;
+$('fpVSXls').addEventListener('click', () => { const p = S.fpP; if (!p) return; const { ms, filas, conAv, avT, det, nper } = venSucDatos(p), np = nper || ms.length, etc = m => det === 'dia' ? m.split('-').reverse().join('/') : det === 'sem' ? `${et(m.slice(0, 7))} ${m.slice(8)}` : et(m), r1 = v => Math.round((v || 0) * 100) / 100;
   const cab = ['Sucursal', ...ms.map(etc), ...(conAv ? [`${et(avT.mes)} (al ${avT.dia})`] : []), 'Total', det === 'dia' ? 'Promedio día' : det === 'sem' ? 'Promedio semana' : 'Promedio mes'];
-  const t = [cab, ...filas.map(r => [r.f, ...r.v.map(r1), ...(conAv ? [r1(r.a)] : []), r1(r.t), r1(ms.length ? r.tc / ms.length : 0)])];
+  const t = [cab, ...filas.map(r => [r.f, ...r.v.map(r1), ...(conAv ? [r1(r.a)] : []), r1(r.t), r1(np ? r.tc / np : 0)])];
   t.push(['Total sucursales', ...ms.map((_, i) => r1(filas.reduce((s, r) => s + r.v[i], 0))), ...(conAv ? [r1(filas.reduce((s, r) => s + (r.a || 0), 0))] : []), r1(filas.reduce((s, r) => s + r.t, 0)), '']);
   bajarTabla(`ventas_sucursales_${p.c}_${S.P.corte}`, t); });
 $('fpDesde').addEventListener('change', e => { S.fpDesde = e.target.value; pintarFichaP(); });
