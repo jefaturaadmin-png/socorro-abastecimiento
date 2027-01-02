@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202701020800";
+const VERSION_PROY = "202701020900";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2544,6 +2544,9 @@ async function dabCalcular(opt = {}) {
   const apr = await aprLeer(f, hasta); for (const [c, k] of apr) if (k >= APR_MIN && rep.has(c)) cods.add(c);
   let prev = null; if (!opt.noGuardar) { est("Revisando la última atención cerrada…"); try { prev = await dabPrevia(f); } catch {} }
   if (prev) for (const [c, pv] of prev.M) if (pv.st > 0 && stk(c) <= 0.01) cods.add(c);
+  // EN CERO y alguna vez lo vendió (aunque sea una fracción, hace años): tiene que volver a tener (al menos 1)
+  const vendioAlgo = c => { const p = prod.get(c); return !!(p && ((p.hf?.[f] || []).some(v => v > 0) || (p.dv?.[f] || []).some(([, q]) => q > 0))); };
+  for (const p of o.p) if (stk(p.c) <= 0.01 && vendioAlgo(p.c)) cods.add(p.c);
   if (opt.filtro) for (const c of [...cods]) if (!opt.filtro(c, prodCat(c)?.n || prod.get(c)?.n || "")) cods.delete(c);   // con comentario: también (aunque sea 0), para revisarlo
   const filas = [];
   for (const c of cods) {
@@ -2631,6 +2634,11 @@ async function dabCalcular(opt = {}) {
         if (rit > 0 && nq > rec) { por.push(`🧠 aprendido: en el último mes se quedó sin stock ${kq} días (corrida diaria) → ${ex} días más de seguridad: ${nq} (daba ${rec})`); rec = nq; de += " + aprendido"; }
         else if (rit > 0) por.push(`🧠 se quedó sin stock ${kq} días en el último mes (corrida diaria): con lo que va ya le alcanza`); }
     }
+    // EN CERO Y YA LO VENDIÓ ANTES (aunque sea una fracción): va al menos 1 para que vuelva a tenerlo.
+    // Salvo lo que se decidió no enviar: bloqueo, nota «no», reemplazo, laboratorio «no atender» / «a solicitud», o lo último enviado no rotó.
+    { const lp0 = labPolDe(c), md0 = lp0 ? (lp0.siempre?.includes(f) ? "historico" : lp0.modo) : null;
+      if (!(rec > 0) && stk(c) <= 0.01 && vendioAlgo(c) && !bloq && !noNota && md0 !== "no" && md0 !== "solicitud" && !/No rotó/.test(de)) {
+        rec = 1; de = "En cero (ya lo vendió)"; por.push(`🔴 está en 0 y ya lo vendió antes (aunque sea en fracción): va 1 para que vuelva a tenerlo`); } }
     // CANTIDAD FIJA del Kardex (✋): es una GUÍA de cuánto debe tener la sucursal, no «enviar eso otra vez».
     // Si ya la tiene, no suma nada (va lo calculado). Si le falta, se completa hasta esa cantidad, salvo que lo último enviado no rotó.
     // Si hay movimiento y lo calculado pide más, va lo calculado.
