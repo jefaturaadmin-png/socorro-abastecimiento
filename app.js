@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202701020300";
+const VERSION_PROY = "202701020400";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2523,10 +2523,10 @@ async function dabCalcular(opt = {}) {
   const pl = new Map(P.filas.filter(x => x.f === f).map(x => [x.c, x])), otros = new Map();
   for (const x of P.filas) if (x.f !== f && x.nec > 0) (otros.get(x.c) || otros.set(x.c, []).get(x.c)).push(x);
   let mod = new Map(); try { mod = new Map((w.atencionSuc?.(f) || []).map(r => [r.c, r])); } catch {}
-  // REPORTE automático: lo vendido en los últimos N días menos el stock de hoy
+  // REPORTE automático: lo vendido en los últimos N días llevado a los D días que se atiende, menos el stock de hoy
   const hasta = o.dias?.hasta || fLoc(new Date()).slice(0, 10), dd = new Date(hasta + "T12:00:00"); dd.setDate(dd.getDate() - (N - 1)); const desde = fLoc(dd).slice(0, 10);
   const prod = new Map(o.p.map(p => [p.c, p])), stk = c => +(S.karStock?.[c]?.[f]?.[0] || 0), rep = new Map(); let cubre = true;
-  for (const p of o.p) { let v = null; try { v = w.ventaDesde(p.c, f, desde); } catch {} if (!v) continue; if (v.cubre === false) cubre = false; if (v.q > 0) rep.set(p.c, { v: v.q, q: redPed(v.q - stk(p.c)) }); }
+  for (const p of o.p) { let v = null; try { v = w.ventaDesde(p.c, f, desde); } catch {} if (!v) continue; if (v.cubre === false) cubre = false; if (v.q > 0) rep.set(p.c, { v: v.q, q: redPed(v.q * D / N - stk(p.c)) }); }
   // URGENCIAS de la sucursal (los días de Atención) y ASIGNACIONES de reparto pendientes: van sí o sí
   // (Daniel: las de los últimos 60 días que SIGUEN pendientes: no las atendidas, ni las parciales que no vendieron lo que llegó, ni las que ya tienen stock)
   const UO = URG_DAB(), desdeU = Date.now() - UO.dias * 864e5, urg = new Map();
@@ -2548,7 +2548,9 @@ async function dabCalcular(opt = {}) {
   const filas = [];
   for (const c of cods) {
     const x = pl.get(c), p = prod.get(c), pc = prodCat(c), r = rep.get(c), m = mod.get(c), u = urg.get(c) || null;
-    const qP = x ? x.nec : 0, qR = r ? r.q : 0, qM = m ? m.pide : 0, por = []; let qb = "";
+    let fj = null; try { fj = w.cantFija?.(f, c) ?? null; } catch {}
+    const fjFalta = fj != null ? Math.max(0, Math.ceil(fj - stk(c) - 1e-9)) : null;
+    const qP = x ? x.nec : 0, qR = r ? r.q : 0, qM = fj != null ? fjFalta : m ? m.pide : 0, por = []; let qb = "";
     let rec = qP, de = "Planificador";
     const noNota = x?.regla?.some(t => /no se pide/.test(t));
     const bloq = x?.regla?.some(t => /^(⛔|🚫)/.test(t));   // solo un bloqueo frena la urgencia (un reemplazo no: puede que ya haya)
@@ -2629,9 +2631,14 @@ async function dabCalcular(opt = {}) {
         if (rit > 0 && nq > rec) { por.push(`🧠 aprendido: en el último mes se quedó sin stock ${kq} días (corrida diaria) → ${ex} días más de seguridad: ${nq} (daba ${rec})`); rec = nq; de += " + aprendido"; }
         else if (rit > 0) por.push(`🧠 se quedó sin stock ${kq} días en el último mes (corrida diaria): con lo que va ya le alcanza`); }
     }
-    // CANTIDAD FIJA puesta a mano en el Kardex (✋): es decisión de Abastecimiento, manda sobre lo calculado (ya descuenta lo que recibió desde que se fijó)
-    { let fj = null; try { fj = w.cantFija?.(f, c) ?? null; } catch {}
-      if (fj != null && !bloq) { const pend = m ? Math.max(0, m.pide || 0) : fj; if (pend !== rec) por.push(`✋ cantidad fija en el Kardex: ${nf(fj)}${pend !== fj ? ` (ya recibió parte: faltan ${nf(pend)})` : ""} → se envía eso (lo calculado daba ${rec})`); rec = pend; de = "Cantidad fija (Kardex)"; } }
+    // CANTIDAD FIJA del Kardex (✋): es una GUÍA de cuánto debe tener la sucursal, no «enviar eso otra vez».
+    // Si ya la tiene, no suma nada (va lo calculado). Si le falta, se completa hasta esa cantidad, salvo que lo último enviado no rotó.
+    // Si hay movimiento y lo calculado pide más, va lo calculado.
+    if (fj != null && !bloq) { const d0 = rec;
+      if (fjFalta <= 0) por.push(`✋ cantidad fija en el Kardex: ${nf(fj)}; ya tiene ${nf(Math.round(stk(c) * 10) / 10)} → no hace falta completar${d0 > 0 ? ` (va lo calculado: ${nf(d0)})` : ""}`);
+      else if (/No rotó/.test(de)) por.push(`✋ cantidad fija en el Kardex: ${nf(fj)} (le faltan ${nf(fjFalta)}), pero lo último enviado no rotó → no se completa`);
+      else if (rec < fjFalta) { por.push(`✋ cantidad fija en el Kardex: ${nf(fj)}; tiene ${nf(Math.round(stk(c) * 10) / 10)} → se completa con ${nf(fjFalta)} (lo calculado daba ${nf(d0)})`); rec = fjFalta; de = "Cantidad fija (Kardex)"; }
+      else por.push(`✋ cantidad fija en el Kardex: ${nf(fj)}; con su movimiento lo calculado pide más (${nf(rec)}) → va lo calculado`); }
     const lpF = labPolDe(c);
     filas.push({ qb, lp: lpF ? { m: lpF.siempre?.includes(f) ? "historico" : lpF.modo, t: lpF.tags || [], com: lpF.com || "" } : null, c, n: x?.n || p?.n || pc?.n || c, l: pc?.ln || "", x, st: stk(c), drog: rpDrog(c) ?? 0, qP, qR, qM, ven: r?.v || 0, rec, de, por, u, nota: m?.nota || "", forz: de.startsWith("Rep") || de.startsWith("Mód") });
   }
@@ -2771,7 +2778,7 @@ function pintarDab() {
   if (S.dab.modo === "env") return dabPintarEnv();
   const l = dabVis(), n1 = v => nf(Math.round(v * 10) / 10);
   $("dabMarca").textContent ||= S.dab.decT ? "decisiones del " + new Date(S.dab.decT).toLocaleString("es-PE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
-  $("dabTabla").innerHTML = `<thead><tr><th>Producto</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th class="der">Stock suc.</th><th class="der">Le alcanza<br><small>(con lo que va)</small></th><th>Último envío<br><small>a la sucursal</small></th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Drog.</th><th>Notas y comentarios</th><th class="der">Reporte<br><small>${R.N} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${R.D} d</small></th><th class="der">Recomienda</th><th>Por qué</th></tr></thead><tbody>` +
+  $("dabTabla").innerHTML = `<thead><tr><th>Producto</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th class="der">Stock suc.</th><th class="der">Le alcanza<br><small>(con lo que va)</small></th><th>Último envío<br><small>a la sucursal</small></th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Drog.</th><th>Notas y comentarios</th><th class="der">Reporte<br><small>venta ${R.N} d → ${R.D} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${R.D} d</small></th><th class="der">Recomienda</th><th>Por qué</th></tr></thead><tbody>` +
     (l.length ? l.slice(0, 1500).map(y => { const d = dabCam(y), pq = [...(dabCorta(y) ? [`⏸️ ya le alcanza ${dabDura(y, 0)} días (más de ${dabTopeD()}): no se atiende (recomendaba ${y.sug})`] : []), ...(y.pq || [])], lk = R.cerrada;
       return `<tr class="${d ? "dab-cam" : y.u ? "dab-u" : y.forz ? "rf-forz" : y.nt?.some(n => n.k !== "lot") ? "dab-n" : ""}"><td class="p"><a href="#" data-fichap="${esc(y.c)}" data-fichaf="${esc(R.f)}"><b>${esc(y.n)}</b></a><br><small class="muted">${esc(y.c)} · ${esc(y.l)}</small>${auxDe(y.c, y.l) ? ` <span class="chip azul">Aux. ${auxDe(y.c, y.l)}</span>` : ""}<div class="lp-fila">${labChip(y.lp, true)}${canjeChip(y.c)}</div>${(u => u ? `<div class="dab-uc" title="Última compra que ingresó a droguería (kardex)">📥 Último ingreso: <b>${u.f.split("-").reverse().join("/")}</b>${u.q ? ` · ${nf(Math.round(u.q * 10) / 10)} u` : ""}${u.prov ? ` · ${esc(u.prov)}` : ""}</div>` : "")(sgUltComp(y.c))}</td>
       <td class="dab-dec">${d ? `<b class="dab-q">${nf(d.q)}</b> <small class="muted">${d.de === "no" ? "no se envía" : "cambiado"} (recomendaba ${nf(dabSug(y))})${d.por ? " · " + esc(d.por) : ""}</small>${lk ? "" : ` <button type="button" class="ab-x rp-desh" data-dabx="${esc(y.c)}" title="Volver a lo recomendado">↺</button>`}`
@@ -2953,7 +2960,7 @@ function dabTLista(prods, sucs) { const T = S.dabT, fs = $("dabTSucF"), van = $(
       <td class="der dab-rec"><b>${nf(sug)}</b><br><small class="muted">${esc(y?.de || "a mano")}</small>${y && y.rec > sug ? `<br><small class="rojo-t">alcanza ${nf(sug)} de ${nf(y.rec)}</small>` : ""}${y?.rep?.length ? `<div class="dab-otras">${y.rep.map(z => `<span class="pl-r ${z.env >= z.nec ? "ok" : z.env > 0 ? "par" : "no"}">${esc(corto(z.f))} ${nf(z.env)}/${nf(z.nec)} <small>(${n1(z.stk)})</small></span>`).join("")}</div>` : ""}</td>
       <td class="pl-pq">${(y?.pq || []).map(t => `<div>${esc(t)}</div>`).join("")}</td></tr>`; });
   $("dabTabla").className = "tabla dabt-l";
-  $("dabTabla").innerHTML = `<thead><tr><th>Sucursal</th><th>Producto</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th class="der">Stock suc.</th><th class="der">Le alcanza<br><small>(con lo que va)</small></th><th>Último envío<br><small>a la sucursal</small></th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Drog.</th><th>Notas y comentarios</th><th class="der">Reporte<br><small>${T.N} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${T.D} d</small></th><th class="der">Recomienda</th><th>Por qué</th></tr></thead><tbody>` +
+  $("dabTabla").innerHTML = `<thead><tr><th>Sucursal</th><th>Producto</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th class="der">Stock suc.</th><th class="der">Le alcanza<br><small>(con lo que va)</small></th><th>Último envío<br><small>a la sucursal</small></th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Drog.</th><th>Notas y comentarios</th><th class="der">Reporte<br><small>venta ${T.N} d → ${T.D} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${T.D} d</small></th><th class="der">Recomienda</th><th>Por qué</th></tr></thead><tbody>` +
     (filas.length ? filas.join("") : '<tr class="vacia"><td colspan="14">No hay productos con estos filtros.</td></tr>') + "</tbody>"; }
 // teclado, «no enviar» y «↺» de la lista de todas las sucursales (la clave es «sucursal|código»)
 const dabTPonerQ = (k, q) => { if (!S.dabT) return; if (S.dabT.cerrado) return toast("🔒 Cuadro cerrado."); const [f, c] = k.split("|"), y = S.dabT.filas.find(z => z.f === f && z.c === c);
