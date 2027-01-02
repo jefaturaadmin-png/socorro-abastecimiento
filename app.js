@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202701020200";
+const VERSION_PROY = "202701020300";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2574,6 +2574,13 @@ async function dabCalcular(opt = {}) {
       if (lp?.com) por.push(`📚 ${lp.com}`);
       if (!labHecho && !(rec > 0) && (qR > 0 || qM > 0)) { rec = qR > 0 && qM > 0 ? Math.max(1, Math.round((qR + qM) / 2)) : qR || qM; de = qR > 0 && qM > 0 ? "Reporte y módulo" : qR > 0 ? "Reporte" : "Módulo";
         por.push(`🟧 el planificador daba 0, pero ${qR > 0 && qM > 0 ? `el reporte dice ${qR} y el módulo ${qM}: el punto medio` : qR > 0 ? `el reporte dice ${qR}` : `el módulo dice ${qM}`}`); }
+      // TOPE POR «ATENDER PARA»: lo que se envía + su stock no debe pasar de lo que de verdad vende en D días (con su MEJOR mes de los últimos 3,
+      // el ritmo del mes en curso o lo vendido en los últimos N días, lo que sea mayor; +10 %). Urgencias, cantidad fija, asignación, notas con cantidad y
+      // notas de venta se suman después y sí pueden pasarlo.
+      if (rec > 0 && !alMenos) { let vt0 = null; try { vt0 = w.ventasRes?.(c, f) || null; } catch {}
+        const mx = Math.max(0, ...(vt0?.meses || []).map(([, v]) => +v || 0)), act = vt0?.dia >= 10 ? (vt0.sem || []).reduce((a, v) => a + v, 0) / vt0.dia * 30 : 0, rv = r ? r.v / N * 30 : 0;
+        const mes = Math.max(mx, act, rv); if (mes > 0) { const top = Math.max(stk(c) < 1 ? 1 : 0, Math.ceil(mes / 30 * D * 1.1 - stk(c) - 1e-9));
+          if (rec > top) { por.push(`✂️ atender para ${D} d: vende como máximo ${nf(Math.round(mes * 10) / 10)} al mes → con ${nf(top)} le alcanza ~${D} d (daba ${rec}, le habría alcanzado ~${Math.round((stk(c) + rec) / (mes / 30))} d)`); rec = top; de += " (tope " + D + " d)"; } } }
       // ¿ROTÓ LO ÚLTIMO QUE SE LE ENVIÓ? si desde su último envío vendió menos de la mitad (y aún tiene stock), no se vuelve a enviar
       const ue = dabUltEnv(f, c); if (ue && ue.q > 0 && rec > 0 && stk(c) >= 1 && !alMenos && !posNota) { let vd = null; try { vd = w.ventaDesde(c, f, ue.f)?.q ?? null; } catch {}
         if (vd != null) { const dd = Math.max(0, Math.round((new Date(hasta + "T12:00:00") - new Date(ue.f + "T12:00:00")) / 864e5)), pct = Math.round(vd / ue.q * 100), fe = ue.f.split("-").reverse().join("/");
