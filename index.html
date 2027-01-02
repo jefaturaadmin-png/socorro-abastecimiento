@@ -16,7 +16,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 <meta name="application-name" content="Abastecimiento">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:ital,wght@0,400;0,600;0,700;0,800;0,900;1,800;1,900&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612310500">
+<link rel="stylesheet" href="styles.css?v=202701020600">
 </head>
 <body>
   <!-- instalar la página como app en el celular -->
@@ -882,6 +882,8 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
         <label class="filtro">Qué calcular <select id="dabTModo"><option value="lin">Por línea / familia</option><option value="cero">🚨 En cero en la sucursal, con stock en droguería y que lo requieren</option><option value="r7">⚡ Urgente: en cero, con urgencia o se acaba en 7 d (para 30 d con venta de 45 d)</option></select></label>
         <label class="filtro">Línea <select id="dabTLin"><option value="">Todas</option></select></label>
         <label class="filtro">Familia <select id="dabTFam"><option value="">Todas</option></select></label>
+        <div class="filtro dab-ex">Sin estas líneas <details id="dabTExL"><summary>ninguna</summary><div class="dab-ex-pop"></div></details></div>
+        <div class="filtro dab-ex">Sin estas sucursales <details id="dabTExS"><summary>ninguna</summary><div class="dab-ex-pop"></div></details></div>
         <button class="btn primario" type="button" id="dabTOk">Calcular todas las sucursales</button>
         <label class="filtro">Buscar <input id="dabTQ" type="search" placeholder="Producto, código, laboratorio…"></label>
         <label class="filtro">Ver como <select id="dabTVista"><option value="">Cuadro (sucursales en columnas)</option><option value="lista">Lista (como por sucursal)</option></select></label>
@@ -1026,6 +1028,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202701020500"></script>
+<script type="module" src="app.js?v=202701020600"></script>
 </body>
 </html>

@@ -1014,3 +1014,10 @@ body.nav-abierta .top .nav button { text-align: left; justify-content: flex-star
 .dabt-l td.dabt-q.cam input { background: #fff4d6; border-color: #e0a800; } .dabt-l td.dabt-q small { display: block; font-size: 10px; color: #777; }
 .dabt-l .dab-nota { font-size: 11px; background: #eef3fb; border-radius: 6px; padding: 3px 6px; margin-bottom: 3px; } .dabt-l .dab-pq { max-width: 320px; } .dabt-l .dab-nts { max-width: 260px; }
 .dabt-l .del-b { white-space: nowrap } .dabt-l .dabt-suc { white-space: nowrap }
+
+.dab-ex{position:relative}
+.dab-ex details>summary{cursor:pointer;list-style:none;border:1px solid var(--borde,#cfd6e0);border-radius:8px;padding:9px 12px;background:#fff;min-width:150px;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dab-ex details[open]>summary{border-color:#1e3a6e}
+.dab-ex-pop{position:absolute;z-index:30;top:100%;left:0;margin-top:4px;background:#fff;border:1px solid #cfd6e0;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.15);padding:8px 10px;max-height:320px;overflow:auto;min-width:240px}
+.dab-ex-pop label{display:flex;gap:6px;align-items:center;padding:3px 0;font-weight:400;white-space:nowrap}
+.dab-ex-pop .dab-ex-b{display:flex;gap:6px;margin-bottom:6px}
