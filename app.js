@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202701020100";
+const VERSION_PROY = "202701020200";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2552,6 +2552,7 @@ async function dabCalcular(opt = {}) {
     let rec = qP, de = "Planificador";
     const noNota = x?.regla?.some(t => /no se pide/.test(t));
     const bloq = x?.regla?.some(t => /^(⛔|🚫)/.test(t));   // solo un bloqueo frena la urgencia (un reemplazo no: puede que ya haya)
+    const posNota = !noNota && x?.regla?.some(t => /^🗒️/.test(t));   // una nota reciente que pide atenderlo («sí se requiere», «atender», «al menos…»)
     if (noNota && u && u.est !== "ok" && u.pend > 0 && !bloq) { rec = u.pend; de = "Urgencia"; por.push(`⚡ urgencia pendiente (falta ${u.pend}): va aunque una nota anterior decía que no`); }
     else if (noNota) { rec = 0; de = "Notas / bloqueo"; por.push(x.regla.find(t => /no se pide/.test(t))); }
     else {
@@ -2562,6 +2563,7 @@ async function dabCalcular(opt = {}) {
       if (md === "demanda" || md === "solicitud" || md === "no") { labHecho = true;
         const dem = qR > 0 && qM > 0 ? Math.max(1, Math.round((qR + qM) / 2)) : qR || qM, antes = rec;
         rec = md === "demanda" ? dem : md === "solicitud" ? qM : 0; if (alMenos && qP > rec) rec = qP;
+        if (md === "solicitud" && posNota && !(rec > 0)) { rec = Math.max(qR, qP, 1); por.push(`🗒️ la sucursal lo pidió en una nota: cuenta como solicitud (${rec})`); }
         de = md === "demanda" ? "Demanda (lab.)" : md === "solicitud" ? "A solicitud (lab.)" : "No atender (lab.)";
         por.push(md === "demanda" ? `🛒 laboratorio POR DEMANDA: se envía lo que vendió / lo que pide la sucursal (${rec}), no el colchón del planificador${antes !== rec ? ` (daba ${antes})` : ""}`
           : md === "solicitud" ? `✋ laboratorio A SOLICITUD: solo si la sucursal lo pide${qM > 0 ? ` (pide ${qM})` : " (no lo pidió)"}` : "⛔ laboratorio marcado «No atender»");
@@ -2573,7 +2575,7 @@ async function dabCalcular(opt = {}) {
       if (!labHecho && !(rec > 0) && (qR > 0 || qM > 0)) { rec = qR > 0 && qM > 0 ? Math.max(1, Math.round((qR + qM) / 2)) : qR || qM; de = qR > 0 && qM > 0 ? "Reporte y módulo" : qR > 0 ? "Reporte" : "Módulo";
         por.push(`🟧 el planificador daba 0, pero ${qR > 0 && qM > 0 ? `el reporte dice ${qR} y el módulo ${qM}: el punto medio` : qR > 0 ? `el reporte dice ${qR}` : `el módulo dice ${qM}`}`); }
       // ¿ROTÓ LO ÚLTIMO QUE SE LE ENVIÓ? si desde su último envío vendió menos de la mitad (y aún tiene stock), no se vuelve a enviar
-      const ue = dabUltEnv(f, c); if (ue && ue.q > 0 && rec > 0 && stk(c) >= 1 && !alMenos) { let vd = null; try { vd = w.ventaDesde(c, f, ue.f)?.q ?? null; } catch {}
+      const ue = dabUltEnv(f, c); if (ue && ue.q > 0 && rec > 0 && stk(c) >= 1 && !alMenos && !posNota) { let vd = null; try { vd = w.ventaDesde(c, f, ue.f)?.q ?? null; } catch {}
         if (vd != null) { const dd = Math.max(0, Math.round((new Date(hasta + "T12:00:00") - new Date(ue.f + "T12:00:00")) / 864e5)), pct = Math.round(vd / ue.q * 100), fe = ue.f.split("-").reverse().join("/");
           if (dd < DIAS_ROT) por.push(`📦 último envío: ${nf(ue.q)} el ${fe} (hace ${dd} d); vendió ${nf(Math.round(vd * 10) / 10)}: es muy reciente para juzgar si rotó (se evalúa desde ${DIAS_ROT} días)`);
           // lo enviado era para D días: en dd días debía venderse su parte (envío × dd / D); «no rotó» = vendió menos de la mitad de ESA parte
@@ -2620,6 +2622,9 @@ async function dabCalcular(opt = {}) {
         if (rit > 0 && nq > rec) { por.push(`🧠 aprendido: en el último mes se quedó sin stock ${kq} días (corrida diaria) → ${ex} días más de seguridad: ${nq} (daba ${rec})`); rec = nq; de += " + aprendido"; }
         else if (rit > 0) por.push(`🧠 se quedó sin stock ${kq} días en el último mes (corrida diaria): con lo que va ya le alcanza`); }
     }
+    // CANTIDAD FIJA puesta a mano en el Kardex (✋): es decisión de Abastecimiento, manda sobre lo calculado (ya descuenta lo que recibió desde que se fijó)
+    { let fj = null; try { fj = w.cantFija?.(f, c) ?? null; } catch {}
+      if (fj != null && !bloq) { const pend = m ? Math.max(0, m.pide || 0) : fj; if (pend !== rec) por.push(`✋ cantidad fija en el Kardex: ${nf(fj)}${pend !== fj ? ` (ya recibió parte: faltan ${nf(pend)})` : ""} → se envía eso (lo calculado daba ${rec})`); rec = pend; de = "Cantidad fija (Kardex)"; } }
     const lpF = labPolDe(c);
     filas.push({ qb, lp: lpF ? { m: lpF.siempre?.includes(f) ? "historico" : lpF.modo, t: lpF.tags || [], com: lpF.com || "" } : null, c, n: x?.n || p?.n || pc?.n || c, l: pc?.ln || "", x, st: stk(c), drog: rpDrog(c) ?? 0, qP, qR, qM, ven: r?.v || 0, rec, de, por, u, nota: m?.nota || "", forz: de.startsWith("Rep") || de.startsWith("Mód") });
   }
@@ -2720,7 +2725,7 @@ const dabDec = c => { const d = S.dab.dec.get(c); return d && (!S.dab.res?.fecha
 /* Lo que se atiende: lo recomendado, salvo que usted lo haya cambiado (o puesto ✕). */
 /* NO ATENDER si ya le alcanza más de N días (con su stock, a su ritmo de venta). Las urgencias y asignaciones pendientes van igual */
 const dabTopeD = () => +S.dab.tope || 0;
-const dabCorta = y => { const t = dabTopeD(); if (!t || !(y.sug > 0) || (y.u && y.u.est !== "ok") || /asignaci/.test(y.de || "")) return false; const a = dabDura(y, 0); return a != null && a > t; };
+const dabCorta = y => { const t = dabTopeD(); if (!t || !(y.sug > 0) || (y.u && y.u.est !== "ok") || /asignaci|Cantidad fija/.test(y.de || "")) return false; const a = dabDura(y, 0); return a != null && a > t; };
 const dabSug = y => dabCorta(y) ? 0 : y.sug || 0;
 const dabCam = y => { const d = dabDec(y.c); return d && d.de !== "ok" && (d.de === "no" || +d.q !== dabSug(y)) ? d : null; };
 const dabFin = y => { const d = dabCam(y); return d ? +d.q || 0 : dabSug(y) || 0; };
@@ -2863,7 +2868,7 @@ async function dabTCalcular() {
       for (const y of r.filas) { const rit = y.fc > 0 ? y.fc : y.ven > 0 ? y.ven / N : 0, u = !!(y.u && y.u.est !== "ok"), pq = [...(y.pq || [])]; let rec = y.rec || 0;
         if (modo === "cero" && !(rec > 0) && !u && !(y.ven > 0)) continue;   // en cero pero no lo requiere (ni movimiento, ni cálculo, ni urgencia)
         if (modo === "cero") pq.unshift(`🚨 en cero en ${corto(f)}; droguería tiene ${nf(y.drog)} · ${[rec > 0 ? "lo requiere por cálculo" : "", y.ven > 0 ? `vendió ${nf(y.ven)} en ${N} d` : "", u ? "tiene urgencia" : ""].filter(Boolean).join(" · ")}`);
-        if (tope && rec > 0 && rit > 0 && y.st / rit > tope && !u && !/asignaci/.test(y.de || "")) { pq.unshift(`⏸️ ya le alcanza ${Math.round(y.st / rit)} días (más de ${tope}): no se atiende (recomendaba ${rec})`); rec = 0; }
+        if (tope && rec > 0 && rit > 0 && y.st / rit > tope && !u && !/asignaci|Cantidad fija/.test(y.de || "")) { pq.unshift(`⏸️ ya le alcanza ${Math.round(y.st / rit)} días (más de ${tope}): no se atiende (recomendaba ${rec})`); rec = 0; }
         filas.push({ f, c: y.c, n: y.n, l: y.l, st: y.st, drog: y.drog, ven: y.ven, rit: Math.round(rit * 1000) / 1000, rec, de: y.de, u, pq: pq.slice(0, 14), nt: (y.nt || []).map(n => n.t),
           nk: (y.nt || []).map(n => [n.k, n.t, n.q || ""]), qP: y.qP || 0, qR: y.qR || 0, qM: y.qM || 0, vt: y.vt || null, ue: y.ue ?? null, lp: y.lp || null, fc: y.fc ?? null, rec0: y.rec || 0, puede: y.puede ?? null, rep: y.rep || null }); }
     }
