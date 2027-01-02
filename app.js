@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202701020900";
+const VERSION_PROY = "202701021000";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2891,6 +2891,22 @@ function dabTGuardarDec() { clearTimeout(S.dabTtm); $("dabTMarca").textContent =
 const dabTNom = T => [T.modo === "cero" ? "🚨 En cero con stock en droguería" : T.modo === "r7" ? "⚡ Urgente (en cero, urgencia o se acaba en 7 d)" : "", T.lin, T.fam, T.exL?.length ? "sin " + T.exL.join(", ") : "", T.exS?.length ? "sin " + T.exS.map(corto).join(", ") : ""].filter(Boolean).join(" · ") || "todo";
 // ⚡ URGENTE, SIMPLE (sin las demás lógicas): de TODAS las sucursales, lo que está en 0, tiene urgencia pendiente o se le acaba en menos de 7 días,
 // y droguería tiene. Cantidad: para 30 días con lo vendido en los últimos 45 días, menos su stock (urgencia sin venta: lo que pidió)
+// ¿POR QUÉ NO ALCANZÓ SU ÚLTIMA ENTREGA? (para «⚡ Urgente»): 1 la factura llegó después de su entrega · 2 vendió de más (lo de un mes en menos)
+// · 3 no se le envió · 4 se le envió poco · 5 sin causa clara. Devuelve [[n, texto], …]
+const DAB_CAU = { 1: "Factura llegó después", 2: "Vendió de más", 3: "No se le envió", 4: "Se envió poco", 5: "Sin causa clara" };
+function dabCausas(f, c, st, rit, w, vt) {
+  const hoy = fLoc(new Date()).slice(0, 10), dia = s => Math.round((new Date(hoy + "T12:00:00") - new Date(String(s).slice(0, 10) + "T12:00:00")) / 864e5), fd = s => String(s).slice(0, 10).split("-").reverse().join("/");
+  const ue = dabUltEnv(f, c), uc = sgUltComp(c), out = [], n1 = v => nf(Math.round(v * 10) / 10);
+  const ms = (vt?.meses || []).map(([, v]) => +v || 0), mensual = ms.length && ms.some(v => v > 0) ? ms.reduce((a, v) => a + v, 0) / ms.length : rit * 30;
+  const dd = ue ? dia(ue.f) : null;
+  if (uc && dia(uc.f) <= 60 && (!ue || uc.f > ue.f)) out.push([1, `la factura ingresó el ${fd(uc.f)} (${nf(uc.q)} u${uc.prov ? " · " + uc.prov : ""}), después de su última entrega${ue ? ` (${fd(ue.f)})` : ""}: droguería no tenía cuando se le atendió`]);
+  let vd = null; if (ue) try { vd = +(w?.ventaDesde?.(c, f, ue.f)?.q ?? NaN); } catch {}
+  const de2 = ue && dd < 30 && mensual > 0 && vd >= mensual - 1e-9;
+  if (de2) out.push([2, `desde su entrega del ${fd(ue.f)} (${nf(ue.q)} u) vendió ${n1(vd)} en ${nf(dd)} d: lo de un mes o más (vende ~${n1(mensual)} al mes)`]);
+  if ((!ue || dd > 30) && !out.some(([k]) => k === 1)) out.push([3, ue ? `su última entrega fue el ${fd(ue.f)} (hace ${nf(dd)} d): no se le envió en el último mes` : "no tiene envíos recientes: no se le envió"]);
+  if (ue && dd <= 30 && !de2 && mensual > 0 && ue.q < mensual * .8) out.push([4, `en su entrega del ${fd(ue.f)} se le envió ${nf(ue.q)} y vende ~${n1(mensual)} al mes: se envió poco`]);
+  if (!out.length) out.push([5, ue ? `se le entregó ${nf(ue.q)} el ${fd(ue.f)} y no se ve una causa clara (revisar)` : "sin datos de entregas"]);
+  return out; }
 async function dabTRapido(li, fa) {
   const exS = new Set(dabTExVal("dabTExS")), exL = new Set(dabTExVal("dabTExL"));
   const sucs = FARMACIAS.filter(f => /^ALMACEN /.test(f) && !exS.has(f)), est = t => $("dabEst").textContent = t, filas = [], DR = 30, NR = 45, LIM = 7;
@@ -2921,8 +2937,9 @@ async function dabTRapido(li, fa) {
         const pq = [`⚡ ${[cero ? "en cero" : "", acaba ? `se le acaba en ~${Math.max(0, Math.round(dias))} d` : "", urgN ? `urgencia pendiente (pidió ${nf(u.q)}${u.llego ? `, llegó ${nf(u.llego)}` : ""})` : ""].filter(Boolean).join(" · ")}`,
           rit > 0 ? `📊 vendió ${nf(Math.round(v * 10) / 10)} en ${NR} d → para ${DR} d: ${nf(Math.round(rit * DR * 10) / 10)} − stock ${nf(Math.round(st * 10) / 10)} = ${nf(rec)}` : `📊 sin ventas en ${NR} d: va lo que pidió en la urgencia (${nf(rec)})`];
         const pc = prodCat(c);
+        const vt0 = (() => { try { return w.ventasRes?.(c, f) || null; } catch { return null; } })();
         filas.push({ f, c, n, l: pc?.ln || "", st, drog, ven: Math.round(v * 1000) / 1000, rit: Math.round(rit * 1000) / 1000, rec, de: urgN ? "Urgencia" : cero ? "En cero" : "Se acaba en 7 d", u: !!urgN, pq, nt: [], nk: [],
-          qP: 0, qR: rit > 0 ? Math.max(0, Math.ceil(rit * DR - st - 1e-9)) : 0, qM: 0, vt: (() => { try { return w.ventasRes?.(c, f) || null; } catch { return null; } })(), ue: null, lp: null, fc: rit, rec0: rec, puede: null, rep: null }); } }
+          qP: 0, qR: rit > 0 ? Math.max(0, Math.ceil(rit * DR - st - 1e-9)) : 0, qM: 0, vt: vt0, ue: null, lp: null, fc: rit, rec0: rec, puede: null, rep: null, cau: dabCausas(f, c, st, rit, w, vt0) }); } }
     // NOTAS Y COMENTARIOS igual que en la atención de cada sucursal (urgencias, recepciones, vencimientos, módulo, notas de venta, canjes,
     // modo del laboratorio, último envío, lo que dijo la sucursal…): se leen de Daniel por sucursal, solo para estos productos. La cantidad sigue siendo la simple.
     const porF = new Map(); for (const y of filas) (porF.get(y.f) || porF.set(y.f, new Map()).get(y.f)).set(y.c, y);
@@ -2992,6 +3009,16 @@ function dabTVis() { const T = S.dabT; if (!T) return { prods: [], sucs: [] }; c
   let prods = [...m.values()]; if (van) prods = prods.filter(p => FARMACIAS.some(f => dabTQ(p, f) > 0));
   prods.sort((a, b) => a.l.localeCompare(b.l, "es") || a.n.localeCompare(b.n, "es"));
   const exS = new Set(T.exS || []); return { prods, sucs: FARMACIAS.filter(f => /^ALMACEN /.test(f) && !exS.has(f)) }; }
+// INDICADORES de «⚡ Urgente»: cuántos productos (y unidades a enviar) por cada causa, por sucursal
+function dabCauInd(T, sucs) { const ks = [1, 2, 3, 4, 5], m = new Map(), tot = new Map(ks.map(k => [k, { n: 0, q: 0 }])); let N0 = 0;
+  for (const y of T.filas) { if (!sucs.includes(y.f)) continue; N0++; const r = m.get(y.f) || m.set(y.f, new Map(ks.map(k => [k, { n: 0, q: 0 }]))).get(y.f), q = dabTFin(y);
+    for (const k of new Set((y.cau || []).map(([k2]) => k2))) { r.get(k).n++; r.get(k).q += q; tot.get(k).n++; tot.get(k).q += q; } }
+  if (!N0) return ""; const pc = n => N0 ? Math.round(n / N0 * 100) : 0, cel = x => `<td class="der">${x.n ? `<b>${nf(x.n)}</b> <small class="muted">· ${nf(x.q)} u</small>` : '<span class="muted">–</span>'}</td>`;
+  return `<details class="dab-ind" open><summary>📊 Indicadores: por qué no alcanzó la última entrega · ${nf(N0)} productos-sucursal</summary>
+    <div class="dab-ind-k">${ks.map(k => `<div class="cau cau-${k}"><b>${k}. ${esc(DAB_CAU[k])}</b><span><b>${nf(tot.get(k).n)}</b> (${pc(tot.get(k).n)} %) · ${nf(tot.get(k).q)} u</span></div>`).join("")}</div>
+    <div class="tabla-scroll"><table class="tabla dab-ind-t"><thead><tr><th>Sucursal</th>${ks.map(k => `<th class="der"><span class="cau-p cau-${k}">${k}</span> ${esc(DAB_CAU[k])}</th>`).join("")}</tr></thead>
+    <tbody>${[...m].sort((a, b) => corto(a[0]).localeCompare(corto(b[0]), "es")).map(([f, r]) => `<tr><td><b>${esc(corto(f))}</b></td>${ks.map(k => cel(r.get(k))).join("")}</tr>`).join("")}</tbody></table></div>
+    <small class="muted">Un producto puede tener más de una causa. Productos-sucursal = cada producto en cada sucursal. Las unidades son las que van en este cuadro.</small></details>`; }
 function dabTPintar() { dabTCargar(); dabTOpc(); if (!S.rpClas && !S.dab.clasP) S.dab.clasP = window.cargarClasificacion?.().then(c => { S.rpClas = c; if (S.vista === "vDab") pintarDab(); }).catch(() => {});
   const T = S.dabT; $("dabRes").innerHTML = "";
   if (!T) { $("dabTabla").innerHTML = '<tbody><tr class="vacia"><td>Elija <b>qué calcular</b>: por <b>línea / familia</b> (por ejemplo PAÑALES), o <b>🚨 los que están en cero</b> en la sucursal con stock en droguería y que lo requieren (por movimiento, por cálculo o por urgencia; se puede juntar con una línea). Luego presione «Calcular todas las sucursales»: se calcula cada sucursal con las mismas reglas de Daniel, solo esos productos, y lo de droguería se reparte entre todas.</td></tr></tbody>'; return; }
@@ -3005,6 +3032,7 @@ function dabTPintar() { dabTCargar(); dabTOpc(); if (!S.rpClas && !S.dab.clasP) 
       return `<td class="q${cam ? " cam" : ""}${y.u ? " u" : ""}" title="${esc(tip)}"><input type="number" min="0" step="1" value="${q}" data-dtf="${esc(f)}" data-dtc="${esc(p.c)}"><small>st ${nf(y.st)}${du != null ? ` · ${du} d` : " · sin venta"}${q > 0 && y.rit > 0 ? ` · <b>con ${nf(q)}: ${nf(Math.round((y.st + q) / y.rit))} d</b>` : ""}${cam ? ` · rec ${nf(y.sug || 0)}` : ""}${y.u ? " · ⚡" : ""}</small></td>`; });
     tt += tot; return `<tr><td class="p"><a href="#" data-fichap="${esc(p.c)}"><b>${esc(p.n)}</b></a><br><small class="muted">${esc(p.c)} · ${esc(p.l)}${auxDe(p.c, p.l) ? " · " + esc(auxTxt(auxDe(p.c, p.l))) : ""}</small></td><td class="der"><b>${nf(p.drog)}</b></td>${cel.join("")}<td class="der"><b>${nf(tot)}</b>${tot > p.drog ? `<br><small class="falta">faltan ${nf(Math.ceil(tot - p.drog))}</small>` : ""}</td></tr>`; });
   $("dabRes").innerHTML = `<div class="ent-card"><b>${nf(prods.length)}</b><span>productos</span></div><div class="ent-card"><b>${nf(tt)}</b><span>unidades a enviar · S/ ${nf(Math.round(cos))}</span></div><div class="ent-card"><b>${nf(sucs.filter(f => tS.get(f) > 0).length)}</b><span>sucursales reciben</span></div>`;
+  if (T.modo === "r7") $("dabRes").innerHTML += dabCauInd(T, sucs);
   $("dabTSucL").hidden = $("dabTVista").value !== "lista";
   if ($("dabTVista").value === "lista") return dabTLista(prods, sucs);
   $("dabTabla").className = "tabla dabt";
@@ -3034,14 +3062,15 @@ function dabTLista(prods, sucs) { const T = S.dabT, fs = $("dabTSucF"), van = $(
       <td class="dab-ue">${ue === undefined ? '<span class="muted">leyendo kardex…</span>' : !ue ? '<span class="muted">sin envíos recientes</span>' : `<b>${fd(ue.f)}</b><br><small class="${dUe > 60 ? "rojo-t" : "muted"}">${nf(ue.q)} u · hace ${nf(dUe)} d</small>`}</td>
       <td class="sg-vta">${dabVtTxt(vt)}</td>
       <td class="der">${p.drog >= 1 ? `<b>${n1(p.drog)}</b>` : `<span class="rojo-t">${n1(p.drog)}</span>`}</td>
-      <td class="rp-notas">${nts.join("")}</td>
+      <td class="rp-notas">${nts.join("")}</td>${T.modo === "r7" ? `
+      <td class="dab-cau">${(y?.cau || []).map(([k2, t]) => `<div class="cau cau-${k2}"><b>${k2}. ${esc(DAB_CAU[k2])}</b><br><small>${esc(t)}</small></div>`).join("")}</td>` : ""}
       <td class="der">${y?.qR ? nf(y.qR) : '<span class="muted">0</span>'}${y?.ven ? `<br><small class="muted">vendió ${n1(y.ven)}</small>` : ""}</td>
       <td class="der">${y?.qM ? nf(y.qM) : '<span class="muted">0</span>'}</td>
       <td class="der">${y?.qP ? nf(y.qP) : '<span class="muted">0</span>'}</td>
       <td class="der dab-rec"><b>${nf(sug)}</b><br><small class="muted">${esc(y?.de || "a mano")}</small>${y && y.rec > sug ? `<br><small class="rojo-t">alcanza ${nf(sug)} de ${nf(y.rec)}</small>` : ""}${y?.rep?.length ? `<div class="dab-otras">${y.rep.map(z => `<span class="pl-r ${z.env >= z.nec ? "ok" : z.env > 0 ? "par" : "no"}">${esc(corto(z.f))} ${nf(z.env)}/${nf(z.nec)} <small>(${n1(z.stk)})</small></span>`).join("")}</div>` : ""}</td>
       <td class="pl-pq">${(y?.pq || []).map(t => `<div>${esc(t)}</div>`).join("")}</td></tr>`; });
   $("dabTabla").className = "tabla dabt-l";
-  $("dabTabla").innerHTML = `<thead><tr><th>Sucursal</th><th>Producto</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th class="der">Stock suc.</th><th class="der">Le alcanza<br><small>(con lo que va)</small></th><th>Último envío<br><small>a la sucursal</small></th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Drog.</th><th>Notas y comentarios</th><th class="der">Reporte<br><small>venta ${T.N} d → ${T.D} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${T.D} d</small></th><th class="der">Recomienda</th><th>Por qué</th></tr></thead><tbody>` +
+  $("dabTabla").innerHTML = `<thead><tr><th>Sucursal</th><th>Producto</th><th>Se atiende<br><small>(cambie solo si quiere)</small></th><th class="der">Stock suc.</th><th class="der">Le alcanza<br><small>(con lo que va)</small></th><th>Último envío<br><small>a la sucursal</small></th><th>Ventas (3 meses · este mes por semanas)</th><th class="der">Drog.</th><th>Notas y comentarios</th>${T.modo === "r7" ? "<th>¿Por qué no alcanzó<br><small>su última entrega?</small></th>" : ""}<th class="der">Reporte<br><small>venta ${T.N} d → ${T.D} d − stock</small></th><th class="der">Módulo<br><small>suc.</small></th><th class="der">Planif.<br><small>${T.D} d</small></th><th class="der">Recomienda</th><th>Por qué</th></tr></thead><tbody>` +
     (filas.length ? filas.join("") : '<tr class="vacia"><td colspan="14">No hay productos con estos filtros.</td></tr>') + "</tbody>"; }
 // teclado, «no enviar» y «↺» de la lista de todas las sucursales (la clave es «sucursal|código»)
 const dabTPonerQ = (k, q) => { if (!S.dabT) return; if (S.dabT.cerrado) return toast("🔒 Cuadro cerrado."); const [f, c] = k.split("|"), y = S.dabT.filas.find(z => z.f === f && z.c === c);
