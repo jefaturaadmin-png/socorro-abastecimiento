@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202701020600";
+const VERSION_PROY = "202701020700";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2904,10 +2904,12 @@ async function dabTRapido(li, fa) {
       for (const c of cods) { const drog = rpDrog(c) ?? 0; if (drog < 1) continue; const n = nom.get(c) || prodCat(c)?.n || c; if (!filtro(c, n)) continue;
         const st = +(S.karStock?.[c]?.[f]?.[0] || 0); let v = 0; try { v = +(w.ventaDesde(c, f, desde)?.q || 0); } catch {}
         const rit = v / NR, dias = rit > 0 ? st / rit : null;
-        let u = null; try { u = urgEst(f, c, { dias: 60 }); } catch {} if (u && !((u.est === "falta" || u.est === "parcial" || u.est == null) && u.pend > 0)) u = null;
-        const cero = st < 1 && v > 0, acaba = st >= 1 && dias != null && dias < LIM, urgN = u && (rit === 0 || st < 1 || (dias != null && dias < LIM));
+        // urgencia: solo si SIGUE pendiente y de verdad lo requiere (no la que llegó y no rotó, ni la que ya tiene stock que le alcanza 7 d)
+        let u = null; try { u = urgEst(f, c, { dias: 60, rot: true, cob: LIM }); } catch {} if (u && !((u.est === "falta" || u.est === "parcial" || u.est == null) && u.pend > 0)) u = null;
+        const cero0 = st <= 0.01;   // EN CERO de verdad: ni una fracción (0.8 de caja no es cero)
+        const cero = cero0 && v > 0, acaba = !cero0 && dias != null && dias <= LIM, urgN = u && (cero0 || rit === 0 || (dias != null && dias <= LIM));
         if (!cero && !acaba && !urgN) continue;
-        let rec = rit > 0 ? Math.ceil(rit * DR - st - 1e-9) : 0; if (urgN) rec = Math.max(rec, u.pend); if (st < 1) rec = Math.max(rec, 1); if (!(rec > 0)) continue;
+        let rec = rit > 0 ? Math.ceil(rit * DR - st - 1e-9) : 0; if (urgN) rec = Math.max(rec, u.pend); if (cero0) rec = Math.max(rec, 1); if (!(rec > 0)) continue;
         const pq = [`⚡ ${[cero ? "en cero" : "", acaba ? `se le acaba en ~${Math.max(0, Math.round(dias))} d` : "", urgN ? `urgencia pendiente (pidió ${nf(u.q)}${u.llego ? `, llegó ${nf(u.llego)}` : ""})` : ""].filter(Boolean).join(" · ")}`,
           rit > 0 ? `📊 vendió ${nf(Math.round(v * 10) / 10)} en ${NR} d → para ${DR} d: ${nf(Math.round(rit * DR * 10) / 10)} − stock ${nf(Math.round(st * 10) / 10)} = ${nf(rec)}` : `📊 sin ventas en ${NR} d: va lo que pidió en la urgencia (${nf(rec)})`];
         const pc = prodCat(c);
