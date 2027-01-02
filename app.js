@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202701020400";
+const VERSION_PROY = "202701020500";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2867,9 +2867,56 @@ const dabTFin = y => { const k = y.f + "|" + y.c; return S.dabTd.has(k) ? +S.dab
 function dabTGuardarDec() { clearTimeout(S.dabTtm); $("dabTMarca").textContent = "guardando…";
   S.dabTtm = setTimeout(async () => { try { await setDoc(doc(db, "proy_config", dabTDocs(S.dabT?.id || "v1").d), { snap: S.dabT?.fecha || "", datos: JSON.stringify([...S.dabTd]), actualizado: new Date().toISOString() }); $("dabTMarca").textContent = "✓ guardado"; }
     catch (e) { $("dabTMarca").textContent = ""; avisar(e); } }, 600); }
-const dabTNom = T => [T.modo === "cero" ? "🚨 En cero con stock en droguería" : "", T.lin, T.fam].filter(Boolean).join(" · ") || "todo";
+const dabTNom = T => [T.modo === "cero" ? "🚨 En cero con stock en droguería" : T.modo === "r7" ? "⚡ Urgente (en cero, urgencia o se acaba en 7 d)" : "", T.lin, T.fam].filter(Boolean).join(" · ") || "todo";
+// ⚡ URGENTE, SIMPLE (sin las demás lógicas): de TODAS las sucursales, lo que está en 0, tiene urgencia pendiente o se le acaba en menos de 7 días,
+// y droguería tiene. Cantidad: para 30 días con lo vendido en los últimos 45 días, menos su stock (urgencia sin venta: lo que pidió)
+async function dabTRapido(li, fa) {
+  const sucs = FARMACIAS.filter(f => /^ALMACEN /.test(f)), est = t => $("dabEst").textContent = t, filas = [], DR = 30, NR = 45, LIM = 7;
+  const filtro = (c, n) => { if (!li && !fa) return true; const k = rpClasDe(n || prodCat(c)?.n || ""); return (!li || k.t === li) && (!fa || k.f === fa); };
+  $("dabTOk").disabled = true;
+  try {
+    const fr = $("fichaFrame"); if (!fr.src) fr.src = "proyeccion.html?solo=ficha&v=" + VERSION_PROY;
+    est("Leyendo el historial de ventas…"); let o = null, w = null;
+    for (let i = 0; i < 240 && !o; i++) { try { w = fr.contentWindow; o = w?.planDatos?.(); } catch {} if (!o) await new Promise(ok => setTimeout(ok, 500)); }
+    if (!o) return est("No se pudo leer el historial. Intente de nuevo en unos segundos.");
+    for (let i = 0; i < 60 && !S.karStock; i++) { est("Leyendo el stock del kardex…"); await new Promise(ok => setTimeout(ok, 500)); }
+    est("Leyendo urgencias y envíos…"); try { await Promise.race([S.pedListo, new Promise(ok => setTimeout(ok, 8000))]); } catch {}
+    if (!S.sg.env && !S.sg.cargando) sgCargarEnvios().catch(() => {});
+    for (let i = 0; i < 360 && !S.sg.env; i++) { est("Leyendo los envíos del kardex… " + ($("sgEst").textContent.match(/\d+ %/)?.[0] || "")); await new Promise(ok => setTimeout(ok, 500)); }
+    const hasta = o.dias?.hasta || fLoc(new Date()).slice(0, 10), dd = new Date(hasta + "T12:00:00"); dd.setDate(dd.getDate() - (NR - 1)); const desde = fLoc(dd).slice(0, 10);
+    const nom = new Map(o.p.map(p => [p.c, p.n])), d60 = Date.now() - 60 * 864e5;
+    for (const [i, f] of sucs.entries()) { est(`${corto(f)} (${i + 1} de ${sucs.length})…`); await new Promise(ok => setTimeout(ok, 0));
+      const cods = new Set(o.p.map(p => p.c)); for (const d of S.ped?.datos || []) if (d.suc === f && d.cod && d.f && +d.f >= d60) cods.add(d.cod);
+      for (const c of cods) { const drog = rpDrog(c) ?? 0; if (drog < 1) continue; const n = nom.get(c) || prodCat(c)?.n || c; if (!filtro(c, n)) continue;
+        const st = +(S.karStock?.[c]?.[f]?.[0] || 0); let v = 0; try { v = +(w.ventaDesde(c, f, desde)?.q || 0); } catch {}
+        const rit = v / NR, dias = rit > 0 ? st / rit : null;
+        let u = null; try { u = urgEst(f, c, { dias: 60 }); } catch {} if (u && !((u.est === "falta" || u.est === "parcial" || u.est == null) && u.pend > 0)) u = null;
+        const cero = st < 1 && v > 0, acaba = st >= 1 && dias != null && dias < LIM, urgN = u && (rit === 0 || st < 1 || (dias != null && dias < LIM));
+        if (!cero && !acaba && !urgN) continue;
+        let rec = rit > 0 ? Math.ceil(rit * DR - st - 1e-9) : 0; if (urgN) rec = Math.max(rec, u.pend); if (st < 1) rec = Math.max(rec, 1); if (!(rec > 0)) continue;
+        const pq = [`⚡ ${[cero ? "en cero" : "", acaba ? `se le acaba en ~${Math.max(0, Math.round(dias))} d` : "", urgN ? `urgencia pendiente (pidió ${nf(u.q)}${u.llego ? `, llegó ${nf(u.llego)}` : ""})` : ""].filter(Boolean).join(" · ")}`,
+          rit > 0 ? `📊 vendió ${nf(Math.round(v * 10) / 10)} en ${NR} d → para ${DR} d: ${nf(Math.round(rit * DR * 10) / 10)} − stock ${nf(Math.round(st * 10) / 10)} = ${nf(rec)}` : `📊 sin ventas en ${NR} d: va lo que pidió en la urgencia (${nf(rec)})`];
+        const pc = prodCat(c);
+        filas.push({ f, c, n, l: pc?.ln || "", st, drog, ven: Math.round(v * 1000) / 1000, rit: Math.round(rit * 1000) / 1000, rec, de: urgN ? "Urgencia" : cero ? "En cero" : "Se acaba en 7 d", u: !!urgN, pq, nt: [], nk: [],
+          qP: 0, qR: rit > 0 ? Math.max(0, Math.ceil(rit * DR - st - 1e-9)) : 0, qM: 0, vt: (() => { try { return w.ventasRes?.(c, f) || null; } catch { return null; } })(), ue: null, lp: null, fc: rit, rec0: rec, puede: null, rep: null }); } }
+    // REPARTO de droguería entre todas: si no alcanza, primero la que se quedaría sin stock antes
+    const porC = new Map(); for (const y of filas) (porC.get(y.c) || porC.set(y.c, []).get(y.c)).push(y);
+    for (const l of porC.values()) { const d = Math.max(0, Math.floor((l[0].drog || 0) + 1e-9)), tot = l.reduce((a, y) => a + y.rec, 0);
+      for (const y of l) y.sug = y.rec; if (tot <= d) continue; for (const y of l) y.sug = 0;
+      let q = d; while (q > 0) { let b = null, bc = Infinity; for (const y of l) { if (y.sug >= y.rec) continue; const cv = (y.st + y.sug) / Math.max(y.rit, 1e-6); if (cv < bc) { bc = cv; b = y; } } if (!b) break; b.sug++; q--; }
+      for (const y of l) y.pq.unshift(`⚖️ droguería tiene ${nf(d)} y las sucursales piden ${nf(tot)}: reparto por riesgo → ${nf(y.sug)} de ${nf(y.rec)}`); }
+    est("Guardando el cuadro…");
+    const T = { tipo: "dabT", fecha: new Date().toISOString(), por: dabQuien(), modo: "r7", lin: li, fam: fa, D: DR, N: NR, tope: 0, mas: "[]" }, js = JSON.stringify(filas), n = Math.ceil(js.length / 400000) || 1;
+    const id = "c" + Date.now().toString(36), DD = dabTDocs(id);
+    for (let i = 0; i < n; i++) await setDoc(doc(db, "proy_config", DD.p(i)), { d: js.slice(i * 400000, (i + 1) * 400000) });
+    await setDoc(doc(db, "proy_config", DD.m), { ...T, partes: n });
+    S.dabT = { ...T, id, partes: n, filas }; S.dabTd = new Map(); await setDoc(doc(db, "proy_config", DD.d), { snap: T.fecha, datos: "[]", actualizado: T.fecha });
+    S.dabTL.push({ id, fecha: T.fecha, por: T.por, nom: dabTNom(T), uds: filas.reduce((s2, y) => s2 + (y.sug || 0), 0) });
+    await setDoc(doc(db, "proy_config", "dabTh"), { tipo: "dabTh", lista: JSON.stringify(S.dabTL), actualizado: T.fecha }); dabTHistPintar();
+    est(""); toast(`Urgente: ${filas.length} productos-sucursal. Guardado en «Cuadros guardados».`);
+  } catch (e) { avisar(e); est("Error: " + (e.message || e)); } finally { $("dabTOk").disabled = false; pintarDab(); } }
 async function dabTCalcular() {
-  const li = $("dabTLin").value, fa = $("dabTFam").value, modo = $("dabTModo").value; if (modo !== "cero" && !li && !fa) return toast("Elija la línea o la familia (por ejemplo PAÑALES).");
+  const li = $("dabTLin").value, fa = $("dabTFam").value, modo = $("dabTModo").value; if (modo === "r7") return dabTRapido(li, fa); if (modo !== "cero" && !li && !fa) return toast("Elija la línea o la familia (por ejemplo PAÑALES).");
   const sucs = FARMACIAS.filter(f => /^ALMACEN /.test(f)), ctx = {}, est = t => $("dabEst").textContent = t, filas = [], tope = +$("dabTope").value || 0;
   const filtro = (c, n) => { if (!li && !fa) return true; const k = rpClasDe(n || prodCat(c)?.n || ""); return (!li || k.t === li) && (!fa || k.f === fa); };
   // «en cero»: solo lo que la sucursal tiene en 0 y droguería sí tiene

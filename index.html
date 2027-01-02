@@ -879,7 +879,7 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
       </div>
       <div class="filtros sg-fil dab-todas-box" id="dabTodas" hidden>
         <label class="filtro">Cuadros guardados <select id="dabTHist"><option value="">(todavía ninguno)</option></select></label>
-        <label class="filtro">Qué calcular <select id="dabTModo"><option value="lin">Por línea / familia</option><option value="cero">🚨 En cero en la sucursal, con stock en droguería y que lo requieren</option></select></label>
+        <label class="filtro">Qué calcular <select id="dabTModo"><option value="lin">Por línea / familia</option><option value="cero">🚨 En cero en la sucursal, con stock en droguería y que lo requieren</option><option value="r7">⚡ Urgente: en cero, con urgencia o se acaba en 7 d (para 30 d con venta de 45 d)</option></select></label>
         <label class="filtro">Línea <select id="dabTLin"><option value="">Todas</option></select></label>
         <label class="filtro">Familia <select id="dabTFam"><option value="">Todas</option></select></label>
         <button class="btn primario" type="button" id="dabTOk">Calcular todas las sucursales</button>
@@ -1026,6 +1026,6 @@ if (new URLSearchParams(location.search).get("m") === "nuevos") document.querySe
 
 <div class="toast" id="toast" hidden></div>
 <script src="fx.js?v=202611050400"></script>
-<script type="module" src="app.js?v=202701020400"></script>
+<script type="module" src="app.js?v=202701020500"></script>
 </body>
 </html>
