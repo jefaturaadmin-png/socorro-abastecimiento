@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202612310700";
+const VERSION_PROY = "202701020100";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2576,8 +2576,10 @@ async function dabCalcular(opt = {}) {
       const ue = dabUltEnv(f, c); if (ue && ue.q > 0 && rec > 0 && stk(c) >= 1 && !alMenos) { let vd = null; try { vd = w.ventaDesde(c, f, ue.f)?.q ?? null; } catch {}
         if (vd != null) { const dd = Math.max(0, Math.round((new Date(hasta + "T12:00:00") - new Date(ue.f + "T12:00:00")) / 864e5)), pct = Math.round(vd / ue.q * 100), fe = ue.f.split("-").reverse().join("/");
           if (dd < DIAS_ROT) por.push(`📦 último envío: ${nf(ue.q)} el ${fe} (hace ${dd} d); vendió ${nf(Math.round(vd * 10) / 10)}: es muy reciente para juzgar si rotó (se evalúa desde ${DIAS_ROT} días)`);
-          else if (vd < ue.q * .5) { por.push(`📦 último envío: ${nf(ue.q)} el ${fe} (hace ${dd} d); desde entonces vendió ${nf(Math.round(vd * 10) / 10)} (${pct}%) → no rotó lo enviado: no se vuelve a enviar (daba ${rec})`); rec = 0; de = "No rotó lo enviado"; }
-          else por.push(`📦 último envío: ${nf(ue.q)} el ${fe}; vendió ${nf(Math.round(vd * 10) / 10)} (${pct}%) → sí rotó`); } }
+          // lo enviado era para D días: en dd días debía venderse su parte (envío × dd / D); «no rotó» = vendió menos de la mitad de ESA parte
+          else { const esp = ue.q * Math.min(1, dd / D), r1v = v => nf(Math.round(v * 10) / 10);
+            if (vd < esp * .5) { por.push(`📦 último envío: ${nf(ue.q)} el ${fe} (hace ${dd} d), para ${D} d; en ${dd} d debía vender ~${r1v(esp)} y vendió ${r1v(vd)} → no rotó lo enviado: no se vuelve a enviar (daba ${rec})`); rec = 0; de = "No rotó lo enviado"; }
+            else por.push(`📦 último envío: ${nf(ue.q)} el ${fe} (hace ${dd} d), para ${D} d; en ${dd} d debía vender ~${r1v(esp)} y vendió ${r1v(vd)} (${pct}% del envío) → sí rota`); } } }
       const nvD = vnsD.get(c); if (nvD) { const fal = Math.ceil(nvD.q - stk(c) - 1e-9);
         por.push(`🧾 ${nvD.n} nota${nvD.n > 1 ? "s" : ""} de venta en 90 días: vendió ${nf(Math.round(nvD.q * 10) / 10)} sin tener stock (${[...nvD.ca].map(([k, n]) => (VNS_CAUSAS[k] || VNS_CAUSAS.otro)[1] + (n > 1 ? " ×" + n : "")).join(", ")})`);
         if (md !== "no" && fal > rec) { rec = fal; de += " + notas de venta"; } }
