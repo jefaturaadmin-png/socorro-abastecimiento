@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202701020700";
+const VERSION_PROY = "202701020800";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2915,6 +2915,15 @@ async function dabTRapido(li, fa) {
         const pc = prodCat(c);
         filas.push({ f, c, n, l: pc?.ln || "", st, drog, ven: Math.round(v * 1000) / 1000, rit: Math.round(rit * 1000) / 1000, rec, de: urgN ? "Urgencia" : cero ? "En cero" : "Se acaba en 7 d", u: !!urgN, pq, nt: [], nk: [],
           qP: 0, qR: rit > 0 ? Math.max(0, Math.ceil(rit * DR - st - 1e-9)) : 0, qM: 0, vt: (() => { try { return w.ventasRes?.(c, f) || null; } catch { return null; } })(), ue: null, lp: null, fc: rit, rec0: rec, puede: null, rep: null }); } }
+    // NOTAS Y COMENTARIOS igual que en la atención de cada sucursal (urgencias, recepciones, vencimientos, módulo, notas de venta, canjes,
+    // modo del laboratorio, último envío, lo que dijo la sucursal…): se leen de Daniel por sucursal, solo para estos productos. La cantidad sigue siendo la simple.
+    const porF = new Map(); for (const y of filas) (porF.get(y.f) || porF.set(y.f, new Map()).get(y.f)).set(y.c, y);
+    const ctx = {}; let k0 = 0;
+    for (const [f, m] of porF) { k0++; let r = null;
+      try { r = await dabCalcular({ f, ctx, D: DR, N: NR, filtro: c => m.has(c), noGuardar: true, est: t => est(`Notas y comentarios · ${corto(f)} (${k0} de ${porF.size}) · ${t}`) }); } catch (e) { console.error(e); }
+      for (const z of r?.filas || []) { const y = m.get(z.c); if (!y) continue;
+        Object.assign(y, { nt: (z.nt || []).map(n => n.t), nk: (z.nt || []).map(n => [n.k, n.t, n.q || ""]), qP: z.qP || 0, qM: z.qM || 0, ue: z.ue ?? null, lp: z.lp || null, vt: z.vt || y.vt, rep: z.rep || null, puede: z.puede ?? null });
+        if (z.de && z.de !== y.de) y.pq.push(`ℹ️ en la atención por sucursal (Daniel) daba ${nf(z.rec || 0)} · ${z.de}`); } }
     // REPARTO de droguería entre todas: si no alcanza, primero la que se quedaría sin stock antes
     const porC = new Map(); for (const y of filas) (porC.get(y.c) || porC.set(y.c, []).get(y.c)).push(y);
     for (const l of porC.values()) { const d = Math.max(0, Math.floor((l[0].drog || 0) + 1e-9)), tot = l.reduce((a, y) => a + y.rec, 0);
