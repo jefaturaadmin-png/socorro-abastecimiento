@@ -26,7 +26,7 @@ const deleteDoc = (...a) => S.prev ? Promise.reject(PREVIA) : fsDelete(...a);
 const writeBatch = d => { const b = fsBatch(d); if (S.prev) b.commit = () => Promise.reject(PREVIA); return b; };
 
 // Cambiar al publicar cambios en proyeccion.html / proyeccion.js, para que el navegador no use la copia vieja.
-const VERSION_PROY = "202701021000";
+const VERSION_PROY = "202701021100";
 const VERSION_COMP = "202611031900";
 // versión de este app.js (la de index.html → app.js?v=…), para saber si se publicó una más nueva
 const VERSION_APP = (() => { try { return new URL(import.meta.url).searchParams.get("v") || ""; } catch { return ""; } })();
@@ -2894,18 +2894,22 @@ const dabTNom = T => [T.modo === "cero" ? "🚨 En cero con stock en droguería"
 // ¿POR QUÉ NO ALCANZÓ SU ÚLTIMA ENTREGA? (para «⚡ Urgente»): 1 la factura llegó después de su entrega · 2 vendió de más (lo de un mes en menos)
 // · 3 no se le envió · 4 se le envió poco · 5 sin causa clara. Devuelve [[n, texto], …]
 const DAB_CAU = { 1: "Factura llegó después", 2: "Vendió de más", 3: "No se le envió", 4: "Se envió poco", 5: "Sin causa clara" };
-function dabCausas(f, c, st, rit, w, vt) {
+// «su última entrega» = la ÚLTIMA ATENCIÓN CERRADA de la sucursal en Daniel (fecha y lo que se decidió enviar). Si no hay, el último envío del kardex.
+function dabCausas(f, c, st, rit, w, vt, prev) {
   const hoy = fLoc(new Date()).slice(0, 10), dia = s => Math.round((new Date(hoy + "T12:00:00") - new Date(String(s).slice(0, 10) + "T12:00:00")) / 864e5), fd = s => String(s).slice(0, 10).split("-").reverse().join("/");
-  const ue = dabUltEnv(f, c), uc = sgUltComp(c), out = [], n1 = v => nf(Math.round(v * 10) / 10);
+  const uc = sgUltComp(c), out = [], n1 = v => nf(Math.round(v * 10) / 10);
   const ms = (vt?.meses || []).map(([, v]) => +v || 0), mensual = ms.length && ms.some(v => v > 0) ? ms.reduce((a, v) => a + v, 0) / ms.length : rit * 30;
-  const dd = ue ? dia(ue.f) : null;
-  if (uc && dia(uc.f) <= 60 && (!ue || uc.f > ue.f)) out.push([1, `la factura ingresó el ${fd(uc.f)} (${nf(uc.q)} u${uc.prov ? " · " + uc.prov : ""}), después de su última entrega${ue ? ` (${fd(ue.f)})` : ""}: droguería no tenía cuando se le atendió`]);
-  let vd = null; if (ue) try { vd = +(w?.ventaDesde?.(c, f, ue.f)?.q ?? NaN); } catch {}
-  const de2 = ue && dd < 30 && mensual > 0 && vd >= mensual - 1e-9;
-  if (de2) out.push([2, `desde su entrega del ${fd(ue.f)} (${nf(ue.q)} u) vendió ${n1(vd)} en ${nf(dd)} d: lo de un mes o más (vende ~${n1(mensual)} al mes)`]);
-  if ((!ue || dd > 30) && !out.some(([k]) => k === 1)) out.push([3, ue ? `su última entrega fue el ${fd(ue.f)} (hace ${nf(dd)} d): no se le envió en el último mes` : "no tiene envíos recientes: no se le envió"]);
-  if (ue && dd <= 30 && !de2 && mensual > 0 && ue.q < mensual * .8) out.push([4, `en su entrega del ${fd(ue.f)} se le envió ${nf(ue.q)} y vende ~${n1(mensual)} al mes: se envió poco`]);
-  if (!out.length) out.push([5, ue ? `se le entregó ${nf(ue.q)} el ${fd(ue.f)} y no se ve una causa clara (revisar)` : "sin datos de entregas"]);
+  let A = null, q = null, txt = "";
+  if (prev?.e?.fecha) { A = fLoc(new Date(prev.e.fecha)).slice(0, 10); const pv = prev.M.get(c); q = pv ? pv.q : 0; txt = `su última atención (cerrada el ${fd(A)})`; }
+  else { const ue = dabUltEnv(f, c); if (ue) { A = ue.f; q = ue.q; txt = `su último envío (${fd(A)})`; } }
+  const dd = A ? dia(A) : null;
+  if (uc && dia(uc.f) <= 60 && (!A || uc.f > A)) out.push([1, `la factura ingresó el ${fd(uc.f)} (${nf(uc.q)} u${uc.prov ? " · " + uc.prov : ""}), después de ${txt || "su última atención"}: droguería no tenía cuando se le atendió`]);
+  let vd = null; if (A) try { vd = +(w?.ventaDesde?.(c, f, A)?.q ?? NaN); } catch {}
+  const de2 = A && dd < 30 && mensual > 0 && vd >= mensual - 1e-9;
+  if (de2) out.push([2, `desde ${txt}${q > 0 ? ` (se le envió ${nf(q)})` : ""} vendió ${n1(vd)} en ${nf(dd)} d: lo de un mes o más (vende ~${n1(mensual)} al mes)`]);
+  if (!out.some(([k]) => k === 1) && (!A || !(q > 0))) out.push([3, A ? `en ${txt} no se le envió este producto` : "no tiene atenciones cerradas ni envíos: no se le envió"]);
+  if (A && q > 0 && !de2 && mensual > 0 && q < mensual * .8) out.push([4, `en ${txt} se le envió ${nf(q)} y vende ~${n1(mensual)} al mes: se envió poco`]);
+  if (!out.length) out.push([5, `en ${txt} se le envió ${nf(q)} y no se ve una causa clara (revisar)`]);
   return out; }
 async function dabTRapido(li, fa) {
   const exS = new Set(dabTExVal("dabTExS")), exL = new Set(dabTExVal("dabTExL"));
@@ -2925,6 +2929,7 @@ async function dabTRapido(li, fa) {
     const nom = new Map(o.p.map(p => [p.c, p.n])), d60 = Date.now() - 60 * 864e5;
     for (const [i, f] of sucs.entries()) { est(`${corto(f)} (${i + 1} de ${sucs.length})…`); await new Promise(ok => setTimeout(ok, 0));
       const cods = new Set(o.p.map(p => p.c)); for (const d of S.ped?.datos || []) if (d.suc === f && d.cod && d.f && +d.f >= d60) cods.add(d.cod);
+      let prev = null; try { prev = await dabPrevia(f); } catch {}   // su última atención cerrada (= su última entrega)
       for (const c of cods) { const drog = rpDrog(c) ?? 0; if (drog < 1) continue; const n = nom.get(c) || prodCat(c)?.n || c; if (!filtro(c, n)) continue;
         const st = +(S.karStock?.[c]?.[f]?.[0] || 0); let v = 0; try { v = +(w.ventaDesde(c, f, desde)?.q || 0); } catch {}
         const rit = v / NR, dias = rit > 0 ? st / rit : null;
@@ -2939,7 +2944,7 @@ async function dabTRapido(li, fa) {
         const pc = prodCat(c);
         const vt0 = (() => { try { return w.ventasRes?.(c, f) || null; } catch { return null; } })();
         filas.push({ f, c, n, l: pc?.ln || "", st, drog, ven: Math.round(v * 1000) / 1000, rit: Math.round(rit * 1000) / 1000, rec, de: urgN ? "Urgencia" : cero ? "En cero" : "Se acaba en 7 d", u: !!urgN, pq, nt: [], nk: [],
-          qP: 0, qR: rit > 0 ? Math.max(0, Math.ceil(rit * DR - st - 1e-9)) : 0, qM: 0, vt: vt0, ue: null, lp: null, fc: rit, rec0: rec, puede: null, rep: null, cau: dabCausas(f, c, st, rit, w, vt0) }); } }
+          qP: 0, qR: rit > 0 ? Math.max(0, Math.ceil(rit * DR - st - 1e-9)) : 0, qM: 0, vt: vt0, ue: null, lp: null, fc: rit, rec0: rec, puede: null, rep: null, cau: dabCausas(f, c, st, rit, w, vt0, prev) }); } }
     // NOTAS Y COMENTARIOS igual que en la atención de cada sucursal (urgencias, recepciones, vencimientos, módulo, notas de venta, canjes,
     // modo del laboratorio, último envío, lo que dijo la sucursal…): se leen de Daniel por sucursal, solo para estos productos. La cantidad sigue siendo la simple.
     const porF = new Map(); for (const y of filas) (porF.get(y.f) || porF.set(y.f, new Map()).get(y.f)).set(y.c, y);
